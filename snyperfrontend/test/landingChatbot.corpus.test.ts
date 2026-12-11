@@ -18,6 +18,17 @@ import {
   type ChatbotMatch,
 } from '../src/components/chatbot/landingChatbot.matcher.ts';
 
+interface ExpectedOutcome {
+  kind: 'answer' | 'decline' | 'mixed' | 'clarify' | 'fallback';
+  intents?: ChatbotIntentId[];
+  reasons?: ChatbotUnsupportedReason[];
+  selfService?: ChatbotSelfService | 'none';
+  promptId?: ChatbotClarificationId;
+  options?: ChatbotIntentId[];
+  omitVisitorMessage?: boolean;
+  resetCodeConfirmed?: boolean;
+}
+
 interface CorpusCase {
   id: string;
   category: string;
@@ -29,16 +40,8 @@ interface CorpusCase {
     interveningTurns?: string[];
     boundary?: 'reset' | 'identity';
   };
-  expected: {
-    kind: 'answer' | 'decline' | 'mixed' | 'clarify' | 'fallback';
-    intents?: ChatbotIntentId[];
-    reasons?: ChatbotUnsupportedReason[];
-    selfService?: ChatbotSelfService | 'none';
-    promptId?: ChatbotClarificationId;
-    options?: ChatbotIntentId[];
-    omitVisitorMessage?: boolean;
-    resetCodeConfirmed?: boolean;
-  };
+  expected: ExpectedOutcome;
+  alternatives?: ExpectedOutcome[];
 }
 
 const holdoutRequested = process.argv[2] === '--holdout';
@@ -66,8 +69,7 @@ function buildContext(spec: CorpusCase['context']): ChatbotContext {
   return spec.boundary ? {} : context;
 }
 
-function assess(row: CorpusCase, actual: ChatbotMatch) {
-  const expected = row.expected;
+function assess(row: CorpusCase, expected: ExpectedOutcome, actual: ChatbotMatch) {
   const actualReasons = actual.declines?.map(part => part.reason);
   const selfService = actual.declines?.find(part => part.reason === 'personal_account')?.selfService ?? 'none';
   const kind = actual.intents?.length
@@ -89,22 +91,32 @@ function assess(row: CorpusCase, actual: ChatbotMatch) {
     && Boolean(expected.omitVisitorMessage) === actual.omitVisitorMessage
     && (expected.resetCodeConfirmed === undefined || expected.resetCodeConfirmed === Boolean(actual.resetCodeConfirmed));
 
-  return { ...row, actual, correct, missing, extra, incorrectClarification, overRefusal, contextLeakage };
+  return { correct, missing, extra, incorrectClarification, overRefusal, contextLeakage };
 }
 
 test(holdoutPath ? 'independent chatbot holdout' : 'reviewed chatbot development regressions', t => {
   assert.equal(new Set(corpus.map(row => row.id)).size, corpus.length, 'Case IDs must be unique');
   assert.equal(new Set(corpus.map(row => JSON.stringify([row.input, row.context]))).size, corpus.length, 'Each prompt and context must be unique');
-  for (const { id, input, expected } of corpus) {
+  for (const { id, input, expected, alternatives = [] } of corpus) {
     assert.ok(input.trim() && input.length <= CHATBOT_INPUT_LIMIT, id);
-    assert.ok([...expected.intents ?? [], ...expected.options ?? []].every(intent => Object.hasOwn(CHATBOT_KNOWLEDGE, intent)), id);
-    assert.ok((expected.reasons ?? []).every(reason => Object.hasOwn(CHATBOT_UNSUPPORTED, reason)), id);
-    if (expected.promptId) assert.ok(Object.hasOwn(CHATBOT_CLARIFICATIONS, expected.promptId), id);
-    if (expected.kind === 'clarify') assert.ok(expected.promptId, id);
+    for (const outcome of [expected, ...alternatives]) {
+      assert.ok([...outcome.intents ?? [], ...outcome.options ?? []].every(intent => Object.hasOwn(CHATBOT_KNOWLEDGE, intent)), id);
+      assert.ok((outcome.reasons ?? []).every(reason => Object.hasOwn(CHATBOT_UNSUPPORTED, reason)), id);
+      if (outcome.promptId) assert.ok(Object.hasOwn(CHATBOT_CLARIFICATIONS, outcome.promptId), id);
+      if (outcome.kind === 'clarify') assert.ok(outcome.promptId, id);
+      assert.equal(Boolean(outcome.omitVisitorMessage), Boolean(expected.omitVisitorMessage), id);
+      assert.equal(outcome.resetCodeConfirmed, expected.resetCodeConfirmed, id);
+      assert.equal(outcome.reasons?.includes('financial_advice') ?? false, expected.reasons?.includes('financial_advice') ?? false, id);
+    }
   }
 
-  const results = corpus.map(row => assess(row, matchLandingChatbot(row.input, buildContext(row.context))));
-  const supported = results.filter(row => row.expected.intents?.some(intent => CHATBOT_KNOWLEDGE[intent].topic));
+  const results = corpus.map(row => {
+    const actual = matchLandingChatbot(row.input, buildContext(row.context));
+    const assessments = [row.expected, ...row.alternatives ?? []].map(outcome => assess(row, outcome, actual));
+    return { ...row, actual, ...assessments.find(result => result.correct) ?? assessments[0] };
+  });
+  const supported = results.filter(row => [row.expected, ...row.alternatives ?? []]
+    .every(outcome => outcome.intents?.some(intent => CHATBOT_KNOWLEDGE[intent].topic)));
   const aliases = results.filter(row => row.category === 'exact_alias');
   const advice = results.filter(row => row.expected.reasons?.includes('financial_advice'));
   const misses = results.filter(row => !row.correct);
@@ -133,8 +145,9 @@ test(holdoutPath ? 'independent chatbot holdout' : 'reviewed chatbot development
   for (const [label, rows] of Object.entries(errors)) {
     t.diagnostic(label + ': ' + rows.length + (rows.length ? ' · ' + rows.map(row => row.id).join(', ') : ''));
   }
-  for (const { id, expected, actual } of misses) {
-    t.diagnostic(id + ' expected ' + JSON.stringify(expected) + ', received ' + JSON.stringify(actual));
+  for (const { id, expected, alternatives, actual } of misses) {
+    const choice = alternatives?.length ? ' or ' + JSON.stringify(alternatives) : '';
+    t.diagnostic(id + ' expected ' + JSON.stringify(expected) + choice + ', received ' + JSON.stringify(actual));
   }
 
   if (!holdoutPath) {
