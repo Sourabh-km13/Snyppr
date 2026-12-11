@@ -10,12 +10,16 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
+    "@fontsource-variable/ibm-plex-sans": "^5.3.1",
     "@tanstack/react-query": "^5.102.8",
     "canvas-confetti": "^1.9.4",
+    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lightweight-charts": "^5.2.1",
     "lightweight-charts-drawing": "^0.6.3",
     "lucide-react": "^1.39.0",
+    "motion": "^15.0.2",
+    "radix-ui": "^1.8.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-helmet-async": "^2.0.5",

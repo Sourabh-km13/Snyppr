@@ -14,6 +14,13 @@ import { createDatabase } from './db/client.ts';
 import { scheduleDatabaseMaintenance } from './db/maintenance.ts';
 import { createUsersRouter } from './modules/users/users.routes.ts';
 
+import { createSetupRouter } from './modules/trade-setups/setup.routes.ts';
+import { startSetupTracking } from './modules/trade-setups/setup-tracking.service.ts';
+
+import { startSetupAnalysis } from './modules/trade-setups/setup-analysis.service.ts';
+
+import { readSetupTelegram, startSetupTelegram } from './modules/trade-setups/setup-telegram.service.ts';
+
 loadEnvironment({ quiet: true });
 
 function start() {
@@ -36,10 +43,17 @@ function start() {
   const usersRouter = createUsersRouter(db, sessions);
   const adminRouter = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl)
     ? createAdminRouter(db, sessions) : undefined;
-  const app = createApp({ logger, authRouter, usersRouter, adminRouter, checkDatabase: () => pool.query('SELECT 1') });
+  const telegram = readSetupTelegram(process.env);
+  const app = createApp({ logger, authRouter, usersRouter, adminRouter, setupRouter: createSetupRouter(db, sessions, telegram), checkDatabase: () => pool.query('SELECT 1') });
+  let stopTelegram: (() => Promise<void>) | undefined;
+  let stopAnalysis: (() => Promise<void>) | undefined;
+  let stopTracking: (() => Promise<void>) | undefined;
   let stopCleanup: (() => Promise<void>) | undefined;
   const server = app.listen(config.port, config.host, () => {
     stopCleanup = scheduleDatabaseMaintenance(db, logger);
+    stopTracking = startSetupTracking(db, logger);
+    stopAnalysis = startSetupAnalysis(db, logger, process.env);
+    stopTelegram = startSetupTelegram(db, logger, telegram);
     logger.info({ port: config.port, host: config.host }, 'Backend listening');
   });
 
@@ -53,7 +67,7 @@ function start() {
   const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    const cleanup = stopCleanup?.();
+    const cleanup = Promise.all([stopCleanup?.(), stopTracking?.(), stopAnalysis?.(), stopTelegram?.()]);
     server.close(() => {
       void Promise.resolve(cleanup).then(() => pool.end()).catch(() => {
         logger.error('Failed to close PostgreSQL connections');
