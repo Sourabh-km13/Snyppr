@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
+  CHATBOT_BRAND,
   CHATBOT_FALLBACK,
   CHATBOT_KNOWLEDGE,
   CHATBOT_LINKS,
@@ -29,6 +30,33 @@ test('normalizes case, punctuation, apostrophes, whitespace, and compatible Unic
   assert.deepEqual(matchLandingChatbot('  ＳＩＧＮ   ＩＮ！  '), { kind: 'answer', intent: 'sign_in' });
   assert.deepEqual(matchLandingChatbot('Where can I find AI–Copilot?'), { kind: 'answer', intent: 'copilot' });
   assert.deepEqual(matchLandingChatbot('I can’t log in at all'), { kind: 'answer', intent: 'sign_in' });
+});
+
+test('uses Snyperr in visitor-facing copy and recognizes the product name', () => {
+  assert.equal(CHATBOT_BRAND, 'Snyperr');
+  assert.deepEqual(matchLandingChatbot('What is Snyperr?'), { kind: 'answer', intent: 'about' });
+  assert.deepEqual(matchLandingChatbot('How does Snyperr work?'), { kind: 'answer', intent: 'about' });
+  assert.deepEqual(matchLandingChatbot('What is TradeBeast?'), { kind: 'fallback' });
+
+  const publicCopy = [
+    ...Object.values(CHATBOT_KNOWLEDGE).map(({ question, text }) => `${question} ${text}`),
+    ...Object.values(CHATBOT_UNSUPPORTED).map(({ text }) => text),
+    ...Object.values(CHATBOT_LINKS).map(({ label }) => label),
+    CHATBOT_WELCOME.text,
+    CHATBOT_FALLBACK.text,
+  ];
+  for (const line of publicCopy) {
+    assert.doesNotMatch(line, /\b(?:snyper|snyprr|trade\s*beast)\b/iu);
+  }
+});
+
+test('flags obvious contact details without returning them in the match', () => {
+  for (const input of [
+    'My email is chat-check@example.test. How do I reset my password?',
+    'Call me at +1 (202) 555-0147 for my subscription',
+  ]) {
+    assert.deepEqual(matchLandingChatbot(input), { kind: 'unsupported', reason: 'personal_information' });
+  }
 });
 
 const supportedCases: ReadonlyArray<readonly [string, ChatbotIntentId]> = [

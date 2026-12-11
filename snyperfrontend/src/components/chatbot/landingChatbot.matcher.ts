@@ -22,7 +22,8 @@ const TOKEN_GROUP_SCORE = 4;
 const INTENTS = Object.keys(CHATBOT_KNOWLEDGE) as ChatbotIntentId[];
 
 function normalize(input: string): string[] {
-  return input.normalize('NFKC').toLowerCase().replace(/['’]/gu, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+  const tokens = input.normalize('NFKC').toLowerCase().replace(/['’]/gu, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+  return tokens.map(token => token === 'snyper' || token === 'snyprr' ? 'snyperr' : token);
 }
 
 const EXACT_ALIASES = new Map<string, ChatbotIntentId>();
@@ -70,8 +71,7 @@ const CORRECTABLE_WORDS = [
   'copilot', 'dashboard', 'password', 'premium', 'recommend', 'signals', 'standard', 'subscription',
 ];
 const CURATED_TYPOS = new Map([
-  ['snypr', 'snyper'],
-  ['snyprr', 'snyper'],
+  ['snypr', 'snyperr'],
   ['subscrptions', 'subscriptions'],
 ]);
 
@@ -81,7 +81,7 @@ function scopeRestriction(text: string, tokens: ReadonlySet<string>): ChatbotUns
   const asksForDecision = /\b(?:should|recommend|suggest|which|when|good buy|best time|tell me|what to|how do i|how should i)\b/u.test(text);
 
   const asksAboutBuying = /\b(?:should i|would you) (?:buy|sell|short|long)\b/u.test(text);
-  const namesPlan = /\b(?:snyper|(?:free|standard|premium) plan|subscriptions?)\b/u.test(text);
+  const namesPlan = /\b(?:snyperr|(?:free|standard|premium) plan|subscriptions?)\b/u.test(text);
   const asksForMarketAdvice = namesMarket && (
     /\b(?:recommend|suggest|pick|predict|forecast|price outlook)\b/u.test(text)
     || (requestsTrade && (asksForDecision || /^(?:please )?(?:buy|sell|short|long)\b/u.test(text)))
@@ -153,6 +153,10 @@ function scoreEvidence(text: string, tokens: ReadonlySet<string>, evidence: Chat
 
 export function matchLandingChatbot(input: string, previous: ChatbotContext = null): ChatbotMatch {
   if (input.length > CHATBOT_INPUT_LIMIT) return { kind: 'fallback' };
+
+  const hasEmail = /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/iu.test(input);
+  const hasPhone = input.match(/\d[\d(). -]{8,}\d/gu)?.some(part => part.replace(/\D/gu, '').length >= 10);
+  if (hasEmail || hasPhone) return { kind: 'unsupported', reason: 'personal_information' };
 
   const tokens = normalize(input);
   if (tokens.length === 0) return { kind: 'fallback' };

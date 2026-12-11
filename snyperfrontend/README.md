@@ -11,3 +11,9 @@ Follow the [repository setup guide](../README.md) for a fresh checkout with Post
 3. To use the local admin screens, run `npm run db:seed:dev` in the backend folder and use the [development admin account](../snyper%20backend/README.md#local-admin-account) on the normal sign-in form.
 
 Signup and password recovery send codes through the configured Resend or Gmail sender. Run `npm run typecheck` and `npm run build` to check the frontend locally.
+
+## Landing chat
+
+Snyperr chat offers product navigation, plan information, and general account guidance on the public landing page. It processes questions locally using the [curated FAQ and route list](src/components/chatbot/landingChatbot.knowledge.ts).
+
+Minimizing keeps the draft and conversation in memory. Resetting the chat, refreshing, leaving the landing page, or changing authentication identity starts a fresh conversation. Run `npm run test:chatbot` with Node 24 to check the matcher.
