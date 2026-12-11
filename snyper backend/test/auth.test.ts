@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { eq } from 'drizzle-orm';
+import { pino } from 'pino';
+import { createApp } from '../src/app.ts';
+import { purgeTemporaryCredentials } from '../src/modules/auth/services/credential-cleanup.service.ts';
+import { opaqueTokenHash } from '../src/modules/auth/utils/credential.util.ts';
+import type { OtpMailer } from '../src/modules/auth/utils/otp-email.util.ts';
+import { createAuthRouter } from '../src/modules/auth/auth.routes.ts';
+import { otpChallenges } from '../src/db/schemas/otp-challenges.schema.ts';
+import { otpRateEvents } from '../src/db/schemas/otp-rate-events.schema.ts';
+import { signupGrants } from '../src/db/schemas/signup-grants.schema.ts';
+import { createAuthService } from '../src/modules/auth/services/auth.service.ts';
+import { createSessionService } from '../src/modules/auth/services/session.service.ts';
+import { subscriptions } from '../src/db/schemas/subscriptions.schema.ts';
+import { users } from '../src/db/schemas/users.schema.ts';
+import { useTestDatabase } from './database-fixture.ts';
+
+const { db, pool } = useTestDatabase();
+const origin = 'https://app.example.test';
+const ip = '192.0.2.10';
+const logger = pino({ level: 'silent' });
+const signupInput = { fullName: 'Auth Test', phone: '+919876543210', password: 'Auth password 12' };
+
+function setup(mailer?: OtpMailer) {
+  const sent: Parameters<OtpMailer['send']>[0][] = [];
+  let time = Date.now();
+  const auth = createAuthService({
+    db, logger, secret: Buffer.alloc(32, 7), clock: () => new Date(time),
+    mailer: mailer ?? { async send(delivery) { sent.push(delivery); } },
+  });
+  return {
+    auth, sent,
+    move(minutes: number) { time += minutes * 60_000; },
+    lastCode() {
+      const last = sent.at(-1);
+      assert.ok(last, 'expected an email attempt');
+      return last.code;
+    },
+  };
+}
+
+async function listen(t: TestContext, auth: ReturnType<typeof createAuthService>) {
+  const sessions = createSessionService({ db, accessSecret: Buffer.alloc(32, 8), rateSecret: Buffer.alloc(32, 7), issuer: origin });
+  const app = createApp({
+    logger, checkDatabase: () => pool.query('SELECT 1'),
+    authRouter: createAuthRouter(auth, sessions, { allowedOrigins: [origin], secureCookies: true }),
+  });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  return (path: string, body: object, headers: Record<string, string> = {}) => fetch(
+    'http://127.0.0.1:' + address.port + '/api/v1/auth/' + path,
+    { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...headers } },
+  );
+}
+
+function policyError(status: number, code: string) {
+  return { status, code };
+}
+
+function wrongCode(code: string) {
+  return code === '000000' ? '000001' : '000000';
+}
+
+test('HTTP signup derives the email from one HttpOnly grant and atomically creates a FREE account', async (t) => {
+  const { auth, sent, lastCode, move } = setup();
+  const post = await listen(t, auth);
+  const email = 'signup@example.test';
+  const start = await post('signup', { email: ' Signup@Example.Test ' });
+  const acknowledgement = await start.json();
+  assert.equal(start.status, 202);
+  assert.equal(sent[0]?.email, email);
+  assert.equal((await db.select().from(users).where(eq(users.email, email))).length, 0);
+  const [challenge] = await db.select().from(otpChallenges).where(eq(otpChallenges.email, email));
+  assert.match(challenge?.codeHash ?? '', /^[a-f0-9]{64}$/);
+  assert.notEqual(challenge?.codeHash, lastCode());
+
+  const headers = { Origin: origin, 'X-Snyper-Request': '1' };
+  const proof = { email, code: lastCode() };
+  assert.equal((await post('verify-email', proof, { Origin: origin })).status, 403);
+  assert.equal((await post('verify-email', proof, { ...headers, Origin: 'https://different.example.test' })).status, 403);
+  const verifications = await Promise.all([
+    post('verify-email', proof, headers),
+    post('verify-email', proof, headers),
+  ]);
+  assert.deepEqual(verifications.map((response) => response.status).sort(), [204, 400]);
+  const verified = verifications.find((response) => response.status === 204)!;
+  const cookie = verified.headers.get('set-cookie') ?? '';
+  assert.match(cookie, /^__Host-snyper_signup=/);
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /Secure/);
+  assert.match(cookie, /SameSite=Lax/);
+  assert.match(cookie, /Max-Age=600/);
+  assert.match(cookie, /Path=\/;/);
+  const pair = cookie.split(';')[0] ?? '';
+  const token = pair.slice(pair.indexOf('=') + 1);
+  const [grant] = await db.select().from(signupGrants).where(eq(signupGrants.email, email));
+  assert.equal(grant?.tokenHash, opaqueTokenHash(token));
+  assert.notEqual(grant?.tokenHash, token);
+  assert.equal((await post('verify-email', proof, headers)).status, 400);
+
+  const form = { ...signupInput, phone: '9876543210' };
+  assert.equal((await post('complete-signup', form, { Cookie: pair })).status, 403);
+  assert.equal((await post('complete-signup', { ...form, email: 'someone@example.test' }, { ...headers, Cookie: pair })).status, 400);
+  const results = await Promise.all([
+    post('complete-signup', form, { ...headers, Cookie: pair }),
+    post('complete-signup', form, { ...headers, Cookie: pair }),
+  ]);
+  assert.deepEqual(results.map((result) => result.status).sort(), [201, 401]);
+  const created = results.find((result) => result.status === 201)!;
+  assert.match(created.headers.get('set-cookie') ?? '', /^__Host-snyper_signup=;/);
+  assert.equal(results.find((result) => result.status === 401)?.headers.get('set-cookie'), null);
+
+  const [user] = await db.select().from(users).where(eq(users.email, email));
+  assert.ok(user);
+  assert.deepEqual(await created.json(), { id: user.id });
+  assert.equal(user.roleCode, 'USER');
+  assert.equal(user.phone, signupInput.phone);
+  assert.match(user.passwordHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+  const grants = await db.select().from(subscriptions).where(eq(subscriptions.userId, user.id));
+  assert.deepEqual(grants.map(({ planCode }) => planCode), ['FREE']);
+
+  move(1);
+  const repeatedSignup = await post('signup', { email });
+  assert.equal(repeatedSignup.status, 202);
+  assert.deepEqual(await repeatedSignup.json(), acknowledgement);
+  assert.equal(sent.length, 1);
+});
+
+test('resend invalidates the old code and expired codes and signup grants cannot be used', async () => {
+  const state = setup();
+  const email = 'resend@example.test';
+  await state.auth.requestCode('SIGNUP', email, ip);
+  const first = state.lastCode();
+  await assert.rejects(state.auth.requestCode('SIGNUP', email, ip), { ...policyError(429, 'OTP_RATE_LIMIT'), retryAfter: 60 });
+  state.move(1);
+  await state.auth.requestCode('SIGNUP', email, ip);
+  const second = state.lastCode();
+  assert.notEqual(first, second);
+  await assert.rejects(state.auth.verifyEmail(email, first, ip), policyError(400, 'INVALID_CODE'));
+  state.move(5);
+  await assert.rejects(state.auth.verifyEmail(email, second, ip), policyError(400, 'INVALID_CODE'));
+
+  await state.auth.requestCode('SIGNUP', email, ip);
+  const grant = await state.auth.verifyEmail(email, state.lastCode(), ip);
+  state.move(10);
+  await assert.rejects(state.auth.completeSignup(grant, signupInput), policyError(401, 'INVALID_SIGNUP_GRANT'));
+});
+
+test('failed attempts survive resends and both purposes share the IP send budget', async () => {
+  const state = setup();
+  const email = 'attempts@example.test';
+  await state.auth.requestCode('SIGNUP', email, ip);
+  for (let i = 0; i < 5; i++) {
+    await assert.rejects(state.auth.verifyEmail(email, wrongCode(state.lastCode()), ip), policyError(400, 'INVALID_CODE'));
+  }
+  await assert.rejects(state.auth.verifyEmail(email, state.lastCode(), ip), policyError(400, 'INVALID_CODE'));
+  state.move(1);
+  await state.auth.requestCode('SIGNUP', email, ip);
+  for (let i = 0; i < 4; i++) {
+    await assert.rejects(state.auth.verifyEmail(email, wrongCode(state.lastCode()), ip), policyError(400, 'INVALID_CODE'));
+  }
+  await assert.rejects(state.auth.verifyEmail(email, state.lastCode(), ip), policyError(429, 'OTP_RATE_LIMIT'));
+  state.move(60);
+  await state.auth.requestCode('SIGNUP', email, ip);
+  assert.ok(await state.auth.verifyEmail(email, state.lastCode(), ip));
+
+  const sharedIp = '192.0.2.11';
+  for (let i = 0; i < 30; i++) {
+    await state.auth.requestCode(i % 2 ? 'SIGNUP' : 'PASSWORD_RESET', 'ip-budget-' + i + '@example.test', sharedIp);
+  }
+  await assert.rejects(
+    state.auth.requestCode('PASSWORD_RESET', 'ip-budget-next@example.test', sharedIp),
+    policyError(429, 'OTP_RATE_LIMIT'),
+  );
+});
+
+test('two verified grants for the same email cannot create duplicate accounts', async () => {
+  const state = setup();
+  const email = 'double@example.test';
+  await state.auth.requestCode('SIGNUP', email, ip);
+  const first = await state.auth.verifyEmail(email, state.lastCode(), ip);
+  state.move(1);
+  await state.auth.requestCode('SIGNUP', email, ip);
+  const second = await state.auth.verifyEmail(email, state.lastCode(), ip);
+  const results = await Promise.allSettled([
+    state.auth.completeSignup(first, signupInput),
+    state.auth.completeSignup(second, signupInput),
+  ]);
+  assert.equal(results.filter((entry) => entry.status === 'fulfilled').length, 1);
+  const records = await db.select().from(signupGrants).where(eq(signupGrants.email, email));
+  assert.equal(records.filter((record) => record.consumedAt !== null).length, 1);
+  assert.equal((await db.select().from(users).where(eq(users.email, email))).length, 1);
+});
+
+test('recovery is generic at request time and uses a single code bound to the existing account', async (t) => {
+  const state = setup();
+  const post = await listen(t, state.auth);
+  const email = 'recovery@example.test';
+  await state.auth.requestCode('SIGNUP', email, ip);
+  const signupCode = state.lastCode();
+  await assert.rejects(state.auth.resetPassword(email, signupCode, 'New password 21', ip), policyError(400, 'INVALID_CODE'));
+  const grant = await state.auth.verifyEmail(email, signupCode, ip);
+  await state.auth.completeSignup(grant, signupInput);
+  const signin = (password: string) => post('signin', { email, password }, { Origin: origin, 'X-Snyper-Request': '1' });
+  assert.equal((await signin(signupInput.password)).status, 200);
+  const unknown = await post('forgot-password', { email: 'unknown@example.test' });
+  const existing = await post('forgot-password', { email });
+  assert.equal(unknown.status, 202);
+  assert.equal(existing.status, 202);
+  assert.deepEqual(await unknown.json(), await existing.json());
+  assert.equal(state.sent.length, 2);
+  assert.equal(state.sent.at(-1)?.purpose, 'PASSWORD_RESET');
+
+  const code = state.lastCode();
+  const newPassword = 'New password 21';
+  const form = { email, code, newPassword };
+  assert.equal((await post('reset-password', { ...form, email: 'unknown@example.test' })).status, 400);
+  assert.equal((await post('reset-password', form)).status, 204);
+  assert.equal((await post('reset-password', form)).status, 400);
+  assert.equal((await signin(signupInput.password)).status, 401);
+  assert.equal((await signin(newPassword)).status, 200);
+});
+
+test('provider errors do not change the response and invalidate only the affected challenge', async (t) => {
+  let failDelivery!: (reason: Error) => void;
+  const pending = new Promise<void>((_resolve, reject) => { failDelivery = reject; });
+  const { auth } = setup({ send: () => pending });
+  const post = await listen(t, auth);
+  const email = 'delivery@example.test';
+  const result = await post('signup', { email });
+  assert.equal(result.status, 202);
+  await result.json();
+  failDelivery(new Error('private provider detail'));
+  for (let i = 0; i < 30; i++) {
+    const [challenge] = await db.select().from(otpChallenges).where(eq(otpChallenges.email, email));
+    if (challenge?.endedAt) return;
+    await delay(10);
+  }
+  assert.fail('expected the undelivered code to become unusable');
+});
+
+test('cleanup removes old credentials and preserves rate events still inside their window', async () => {
+  const now = new Date();
+  const past = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
+  const oldHash = 'expired-test-grant';
+  const recentHash = 'recent-test-grant';
+  await db.insert(signupGrants).values([
+    { tokenHash: oldHash, email: 'cleanup@example.test', verifiedAt: past(26), expiresAt: past(25) },
+    { tokenHash: recentHash, email: 'cleanup@example.test', verifiedAt: past(2), expiresAt: past(1) },
+  ]);
+  await db.insert(otpRateEvents).values([
+    { scopeKey: 'cleanup-test', occurredAt: past(2), kind: 'SEND' },
+    { scopeKey: 'cleanup-test', occurredAt: past(0.5), kind: 'FAILURE' },
+  ]);
+  await purgeTemporaryCredentials(db, now);
+  assert.equal((await db.select().from(signupGrants).where(eq(signupGrants.tokenHash, oldHash))).length, 0);
+  assert.equal((await db.select().from(signupGrants).where(eq(signupGrants.tokenHash, recentHash))).length, 1);
+  const remaining = await db.select().from(otpRateEvents).where(eq(otpRateEvents.scopeKey, 'cleanup-test'));
+  assert.deepEqual(remaining.map((event) => event.kind), ['FAILURE']);
+});

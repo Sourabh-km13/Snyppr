@@ -1,0 +1,39 @@
+import React from 'react';
+import { ThemeToggle } from '../components/ui/ThemeToggle';
+import loginBg from '../assets/login-bg.mp4';
+
+export const AuthLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  return (
+    <div className="min-h-screen flex flex-col relative overflow-hidden">
+
+      {/* ── Full-screen background video ── */}
+      <video
+        autoPlay
+        loop
+        muted
+        playsInline
+        className="absolute inset-0 w-full h-full object-cover z-0"
+        src={loginBg}
+      />
+
+      {/* ── Dark overlay so text stays readable ── */}
+      <div className="absolute inset-0 bg-black/55 z-10" />
+
+      {/* ── Nav bar — theme toggle only ── */}
+      <nav className="relative z-20 flex items-center justify-end px-8 py-4">
+        <ThemeToggle />
+      </nav>
+
+      {/* ── Content — sits near the top, above video ── */}
+      <div className="flex-1 flex items-start justify-center pt-4 pb-6 px-6 relative z-20 overflow-y-auto">
+        <div className="w-full max-w-md">
+          {children}
+        </div>
+      </div>
+
+      <footer className="relative z-20 text-center py-4 text-xs text-white/50">
+        © {new Date().getFullYear()} Snyprr.ai · Predictions only. Not financial advice.
+      </footer>
+    </div>
+  );
+};

@@ -1,0 +1,73 @@
+import { config as loadEnvironment } from 'dotenv';
+import { pino } from 'pino';
+import { allowsDevelopmentAdmin } from './modules/admin/admin-development.config.ts';
+import { createAdminRouter } from './modules/admin/admin.routes.ts';
+import { createApp } from './app.ts';
+import { readAuthConfig } from './modules/auth/auth.config.ts';
+import { createGmailTransport, createResendTransport } from './modules/email/email.transport.ts';
+import { createOtpMailer } from './modules/auth/utils/otp-email.util.ts';
+import { createAuthRouter } from './modules/auth/auth.routes.ts';
+import { createAuthService } from './modules/auth/services/auth.service.ts';
+import { createSessionService } from './modules/auth/services/session.service.ts';
+import { readConfig } from './config.ts';
+import { createDatabase } from './db/client.ts';
+import { scheduleDatabaseMaintenance } from './db/maintenance.ts';
+import { createUsersRouter } from './modules/users/users.routes.ts';
+
+loadEnvironment({ quiet: true });
+
+function start() {
+  const config = readConfig(process.env);
+  const authConfig = readAuthConfig(process.env);
+  const logger = pino({ level: config.logLevel });
+  const { db, pool } = createDatabase(config.databaseUrl);
+  pool.on('error', () => logger.error('An idle PostgreSQL connection failed'));
+
+  const delivery = authConfig.emailDelivery;
+  const transport = delivery.provider === 'gmail'
+    ? createGmailTransport(delivery.appPassword, authConfig.emailFrom)
+    : createResendTransport(delivery.apiKey);
+  const mailer = createOtpMailer(transport, authConfig.emailFrom);
+  const auth = createAuthService({ db, secret: authConfig.otpSecret, mailer, logger });
+  const sessions = createSessionService({
+    db, accessSecret: authConfig.accessSecret, rateSecret: authConfig.otpSecret, issuer: authConfig.origin,
+  });
+  const authRouter = createAuthRouter(auth, sessions, authConfig);
+  const usersRouter = createUsersRouter(db, sessions);
+  const adminRouter = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl)
+    ? createAdminRouter(db, sessions) : undefined;
+  const app = createApp({ logger, authRouter, usersRouter, adminRouter, checkDatabase: () => pool.query('SELECT 1') });
+  let stopCleanup: (() => Promise<void>) | undefined;
+  const server = app.listen(config.port, config.host, () => {
+    stopCleanup = scheduleDatabaseMaintenance(db, logger);
+    logger.info({ port: config.port, host: config.host }, 'Backend listening');
+  });
+
+  server.once('error', (error: NodeJS.ErrnoException) => {
+    logger.error({ code: error.code }, 'Backend failed to listen');
+    process.exitCode = 1;
+    void pool.end();
+  });
+
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const cleanup = stopCleanup?.();
+    server.close(() => {
+      void Promise.resolve(cleanup).then(() => pool.end()).catch(() => {
+        logger.error('Failed to close PostgreSQL connections');
+        process.exitCode = 1;
+      });
+    });
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+}
+
+try {
+  start();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : 'Backend could not start.');
+  process.exitCode = 1;
+}

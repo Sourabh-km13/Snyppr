@@ -1,0 +1,35 @@
+name: snyper
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: snyper
+      POSTGRES_USER: snyper
+      POSTGRES_PASSWORD: snyper-local
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "snyper", "-d", "snyper"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  db-test:
+    profiles: ["test"]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: snyper_test
+      POSTGRES_USER: snyper_test
+      POSTGRES_PASSWORD: snyper-test-local
+    ports:
+      - "127.0.0.1:55433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "snyper_test", "-d", "snyper_test"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+volumes:
+  pgdata:

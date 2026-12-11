@@ -1,0 +1,18 @@
+export class AuthError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly retryAfter?: number;
+
+  constructor(status: number, code: string, message: string, retryAfter?: number) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
+}
+
+export const invalidCode = () => new AuthError(400, 'INVALID_CODE', 'The code is invalid or expired.');
+export const invalidGrant = () => new AuthError(401, 'INVALID_SIGNUP_GRANT', 'Verify your email to continue signup.');
+export const invalidCredentials = () => new AuthError(401, 'INVALID_CREDENTIALS', 'The email or password is incorrect.');
+export const invalidSession = () => new AuthError(401, 'INVALID_SESSION', 'Sign in to continue.');
+export const forbidden = () => new AuthError(403, 'FORBIDDEN', 'You do not have access to this resource.');

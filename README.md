@@ -1,0 +1,60 @@
+# Snyper local development
+
+Snyper runs as a React frontend, an Express API, and a PostgreSQL database. Each developer runs their own local database and recreates the shared test accounts from the seed files.
+
+## 1. Set up PostgreSQL and the backend
+
+Install Node.js 24 and Docker with the Compose plugin. Start Docker Desktop or your Docker engine. From the repository root in PowerShell, run the following.
+
+```powershell
+Set-Location 'snyper backend'
+npm ci
+
+if (-not (Test-Path -LiteralPath '.env')) {
+  $snyperEnv = Get-Content -Raw -LiteralPath '.env.example'
+  foreach ($snyperKey in 'OTP_HMAC_SECRET', 'ACCESS_TOKEN_SECRET') {
+    $snyperSecret = node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+    $snyperEnv = $snyperEnv.Replace("$snyperKey=", "$snyperKey=$snyperSecret")
+  }
+  $snyperEnv = $snyperEnv.Replace('AUTH_EMAIL_FROM=', 'AUTH_EMAIL_FROM=snyper@example.test')
+  $snyperEnv = $snyperEnv.Replace('RESEND_API_KEY=', 'RESEND_API_KEY=local-test-unconfigured')
+  Set-Content -LiteralPath '.env' -Value $snyperEnv -Encoding ascii
+}
+
+docker compose up -d --wait db
+npm run db:migrate
+npm run db:seed:dev
+npm run dev
+```
+
+Docker starts PostgreSQL 17 on `127.0.0.1:55432` and stores its data in a named volume. The example `DATABASE_URL` uses database `snyper`, user `snyper`, and password `snyper-local`. The seed inserts the reference roles and plans, the demo accounts, and subscription history. Rerunning it preserves existing accounts and grants. Keep `.env` local to each developer.
+
+The setup block configures email placeholders so developers can sign in with the seeded accounts immediately. To receive signup and password-reset codes, configure a verified Resend sender or Gmail SMTP in your local `.env` before starting the API. [Backend configuration](snyper%20backend/README.md#local-setup)
+
+## 2. Start the frontend
+
+In a second terminal at the repository root, run the following.
+
+```powershell
+Set-Location 'snyperfrontend'
+npm ci
+npm run dev
+```
+
+Open [Snyper](http://127.0.0.1:5173) or [localhost](http://localhost:5173). Vite forwards API requests to port `4000`. Check [API and database health](http://127.0.0.1:4000/health) if sign-in fails.
+
+## 3. Sign in with shared development data
+
+| Email | Scenario | Password |
+| --- | --- | --- |
+| `admin@snyper.test` | Local administrator | `SnyperDev-Admin-2026!` |
+| `demo.free@snyper.test` | Active FREE | `SnyperDev-User-2026!` |
+| `demo.standard@snyper.test` | Active STANDARD | `SnyperDev-User-2026!` |
+| `demo.premium@snyper.test` | Active PREMIUM | `SnyperDev-User-2026!` |
+| `demo.expired@snyper.test` | Expired STANDARD, now FREE | `SnyperDev-User-2026!` |
+| `demo.suspended@snyper.test` | Suspended account | `SnyperDev-User-2026!` |
+| `demo.new@snyper.test` | New FREE account | `SnyperDev-User-2026!` |
+
+Use **Administration → Users** to view the fixtures, **Subscriptions** to inspect or revoke a paid grant, and **Activity** to see the audit trail. The suspended account is useful for checking the sign-in error. Paid demo terms are dated relative to the day each fixture is first inserted.
+
+The fixture source is [`development.seed.ts`](snyper%20backend/src/db/seeds/development.seed.ts). Each developer's manually created accounts, sessions, and changes stay in their own database. The base `db:seed` command installs reference catalogs only.

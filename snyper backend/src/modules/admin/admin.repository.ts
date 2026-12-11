@@ -1,0 +1,75 @@
+import { count, desc, sql } from 'drizzle-orm';
+import { activityCutoff } from '../activity/activity-retention.service.ts';
+import { activityEvents } from '../../db/schemas/activity-events.schema.ts';
+import type { Database } from '../../db/client.ts';
+import { subscriptions } from '../../db/schemas/subscriptions.schema.ts';
+import { users } from '../../db/schemas/users.schema.ts';
+import { effectivePlanCode, effectiveSubscriptionJoin } from '../subscriptions/subscription.repository.ts';
+
+type PageWindow = { limit: number; offset: number };
+
+export async function adminDashboard(db: Database) {
+  const rows = await db.select({ status: users.status, plan: effectivePlanCode, count: count() })
+    .from(users).leftJoin(subscriptions, effectiveSubscriptionJoin).groupBy(users.status, effectivePlanCode);
+  const accounts = { total: 0, active: 0, suspended: 0 };
+  const byPlan: Record<string, number> = { FREE: 0, STANDARD: 0, PREMIUM: 0 };
+  for (const row of rows) {
+    accounts.total += row.count;
+    accounts[row.status === 'ACTIVE' ? 'active' : 'suspended'] += row.count;
+    if (Object.hasOwn(byPlan, row.plan)) byPlan[row.plan]! += row.count;
+  }
+  return { users: accounts, subscriptions: byPlan };
+}
+
+export async function listAdminUsers(db: Database, page: PageWindow) {
+  const rows = await db.select({
+    id: users.id, email: users.email, fullName: users.fullName,
+    role: users.roleCode, status: users.status, plan: effectivePlanCode, createdAt: users.createdAt,
+  }).from(users).leftJoin(subscriptions, effectiveSubscriptionJoin)
+    .orderBy(desc(users.createdAt), desc(users.id)).limit(page.limit + 1).offset(page.offset);
+  return rows;
+}
+
+export async function listAdminSubscriptions(db: Database, page: PageWindow) {
+  const rows = await db.select({
+    id: subscriptions.id, userId: subscriptions.userId, plan: subscriptions.planCode,
+    startsAt: subscriptions.startsAt, endsAt: subscriptions.endsAt, scheduledEndsAt: subscriptions.scheduledEndsAt,
+    terminationReason: subscriptions.terminationReason, createdAt: subscriptions.createdAt,
+  }).from(subscriptions).orderBy(desc(subscriptions.createdAt), desc(subscriptions.id))
+    .limit(page.limit + 1).offset(page.offset);
+  return rows;
+}
+
+type ActivityRow = {
+  id: string;
+  kind: string;
+  actorUserId: string | null;
+  databaseActor: string | null;
+  subjectUserId: string | null;
+  subscriptionId: string | null;
+  occurredAt: Date | string;
+  details: Record<string, string>;
+};
+
+export async function listAdminActivity(db: Database, page: PageWindow) {
+  const cutoff = activityCutoff(new Date());
+  const { rows } = await db.execute<ActivityRow>(sql`
+    select ${activityEvents.id} as id, ${activityEvents.kind}::text as kind,
+      ${activityEvents.actorUserId} as "actorUserId", ${activityEvents.databaseActor} as "databaseActor",
+      ${activityEvents.subjectUserId} as "subjectUserId", ${activityEvents.subscriptionId} as "subscriptionId",
+      ${activityEvents.occurredAt} as "occurredAt", ${activityEvents.details} as details
+    from ${activityEvents}
+    where ${activityEvents.occurredAt} > ${cutoff.toISOString()}::timestamptz
+    union all
+    select ${subscriptions.id}, 'PAID_PLAN_EXPIRED', null, null,
+      ${subscriptions.userId}, ${subscriptions.id}, ${subscriptions.endsAt},
+      jsonb_build_object('plan', ${subscriptions.planCode})
+    from ${subscriptions}
+    where ${subscriptions.planCode} <> 'FREE' and ${subscriptions.endsAt} = ${subscriptions.scheduledEndsAt}
+      and ${subscriptions.endsAt} > ${cutoff.toISOString()}::timestamptz
+      and ${subscriptions.endsAt} <= statement_timestamp()
+    order by "occurredAt" desc, id desc, kind
+    limit ${page.limit + 1} offset ${page.offset}
+  `);
+  return rows;
+}

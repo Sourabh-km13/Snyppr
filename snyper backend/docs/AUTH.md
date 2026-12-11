@@ -1,0 +1,195 @@
+# Authentication and authorization
+
+Status — Phase 0 approved. Phases 1 through 6 are implemented and verified locally. Phase 7 was skipped by request. Production admin access requires MFA, which is deferred.
+
+## Confirmed requirements
+Email/password authentication, first-time email OTP verification, mandatory full name and phone number at signup, FREE/STANDARD/PREMIUM subscription tiers, independent ADMIN role, and admin visibility into users, subscriptions, and basic activity. Node.js and SQL for approximately 1,000 registered users. Concurrency is unknown.
+
+## Decision register
+- 2026-12-11 — Express approved as the HTTP framework for the Node.js backend. It follows the routing and middleware conventions of the legacy API.
+- 2026-12-11 — TypeScript approved for the backend, matching the frontend and legacy API.
+- 2026-12-11 — PostgreSQL approved as the SQL database engine, matching the legacy stack and supporting database constraints for subscription validity.
+- 2026-12-11 — Drizzle ORM with Drizzle Kit approved for PostgreSQL queries and migrations. New environments must have a reproducible migration and seed workflow.
+- Proposed setup workflow for review: generate and commit SQL migrations, review the SQL, then apply the committed migrations to a new database. Run an explicit, rerunnable seed for the approved roles and plans. Add feature mappings once approved. Keep development fixtures separate from reference data and provision administrators through the dedicated admin process.
+- 2026-12-11 — Signup requires full name, phone number, email, and password. Verify the email address with an OTP at registration. Phone verification is outside the confirmed requirements.
+- 2026-12-11 — Verify email ownership first. After email OTP verification, collect the full name, phone number, and password. Create the account only after signup is completed.
+- 2026-12-11 — Accept Indian mobile numbers only at signup. Use the existing 10-digit input and store the normalized number with the `+91` prefix.
+- 2026-12-11 — Phone numbers may be shared across accounts. Do not add a uniqueness constraint on the phone field. The verified email address identifies the account.
+- 2026-12-11 — Store OTP challenges in PostgreSQL. Enforce expiration, limited attempts, and atomic one-time consumption. Expired challenges need a cleanup policy.
+- 2026-12-11 — Resend approved for transactional verification email. Sender domain and credentials are deployment configuration.
+- 2026-12-11 — Gmail SMTP is available for signup and password recovery using a Gmail address and Google App Password. Select Gmail explicitly in the backend environment.
+- 2026-12-11 — Signup OTPs use six digits and expire in five minutes. Allow five attempts per code and one send per email per 60 seconds, with hourly caps of five sends per email and 30 per IP. Resends invalidate the previous code and preserve the separate cross-resend failed-attempt limits.
+- 2026-12-11 — The frontend and API share one public HTTPS origin in production. The browser uses relative `/api/v1` URLs. The same-origin decision leaves hosting and reverse proxy choices open.
+- 2026-12-11 — Hybrid browser sessions approved. The access JWT expires in 15 minutes and lives only in non-persisted Zustand state. The client sends it in the `Authorization: Bearer` header. Use an opaque refresh token in a Secure, HttpOnly cookie with a 30-day refresh lifetime. Store only its hash in PostgreSQL and rotate it atomically. Restore the session on page reload via refresh and share one in-flight refresh request within a tab. Logout revokes the current session. Logout-all revokes all of the user's sessions. Apply CSRF protection to cookie-authenticated endpoints.
+- 2026-12-11 — Exactly one request may rotate a given refresh token. An invalid or already-rotated token returns `401` and does not set or clear a cookie or revoke the active session. Rotation tracks only the current token hash. Automatic session revocation on token replay is outside this design.
+- 2026-12-11 — Refresh sessions have a fixed 30-day lifetime from sign-in. Rotation preserves the original expiry, and each replacement cookie is limited to the remaining session lifetime. Protected requests check the current session expiry in PostgreSQL.
+- 2026-12-11 — Require an exact match against the configured public `Origin` and a custom request header on state-changing cookie-authenticated requests. Reject missing or mismatched origins. Use a host-only `Secure`, `HttpOnly`, `SameSite=Lax` refresh cookie. The production browser API is same-origin.
+- 2026-12-11 — Email OTP verification issues a single-use, opaque signup grant in an HttpOnly cookie. Generate it with a cryptographically secure random generator, store only its hash, bind it to the verified email and the signup purpose, and expire it after 10 minutes. Signup completion derives the email from the grant. In one PostgreSQL transaction, consume the grant, create the verified user, and assign the default FREE subscription. Clear the grant cookie after commit. Apply the agreed CSRF checks. Reuse the planned PostgreSQL temporary credential storage where appropriate, with separate purposes for OTP challenges and signup grants.
+- 2026-12-11 — Password recovery uses an email code delivered through the configured mail provider. Reuse the PostgreSQL OTP infrastructure with a distinct password-reset purpose. Signup and recovery credentials cannot be used interchangeably.
+- 2026-12-11 — A successful password reset signs the user out on every device. Update the password and revoke all of the user's sessions in one PostgreSQL transaction. The user signs in with the new password afterward.
+- 2026-12-11 — Password reset completion uses one form for the emailed code and new password. Verify and consume the code, update the password, and revoke all sessions in one PostgreSQL transaction. This flow uses a password-reset OTP and does not issue a separate reset grant.
+- 2026-12-11 — Keep the preview's password policy for signup and reset. Require at least eight characters and a strength score of at least three. The current signup meter awards one point for reaching eight characters and one for each character group present: ASCII uppercase, ASCII lowercase, digits, and characters outside ASCII letters and digits. Enforce the same acceptance rule in both backend flows.
+- 2026-12-11 — Use Argon2id for password hashing. The initial baseline is 19 MiB of memory, two iterations, and parallelism of one. Benchmark the baseline on the deployment target before production.
+- 2026-12-11 — Apply the same OTP expiry, per-code attempt cap, and send limits to signup and password recovery. Across resends, limit failed verification attempts to 10 per email per purpose and 100 per IP in a rolling hour. These limits apply to OTP flows and do not lock the account or block normal signin.
+- 2026-12-11 — Provision administrators directly in PostgreSQL. Public signup creates USER accounts. During local development, an explicit database seed provisions a shared ADMIN fixture and uses the ordinary sign-in API without MFA. The reference seed supplies lookup data. Production admin endpoints remain disabled pending MFA under `AGENTS.md`.
+- 2026-12-11 — New accounts start on FREE. Until the separate payment workflow is integrated, provision STANDARD or PREMIUM subscriptions through restricted PostgreSQL operations. The ADMIN role may revoke paid subscriptions using the existing admin authorization checks. No separate permission or admin grant endpoint is needed. Record revocations and preserve subscription history.
+- 2026-12-11 — Administrative revocation ends paid access immediately and falls back to FREE. Close the paid grant and record the actor, reason, and effective time in the same transaction. Preserve the subscription history.
+- 2026-12-11 — Manual STANDARD and PREMIUM grants require an explicit end date. Entitlement checks fall back to FREE at the end of the grant even if no background expiry job has run.
+- 2026-12-11 — Launch entitlements are binary. Each plan explicitly enables or disables each registered feature. Missing mappings deny access. Defer numerical limits and usage counters until a specific quota is approved.
+- 2026-12-11 — Start Phase 4 with an empty production feature registry. Register each product feature and all three plan mappings when the corresponding API and access policy are approved. Exercise the plan matrix with test-only data.
+- 2026-12-11 — Limit admin dashboard activity to account and subscription events: account creation, password resets, admin role changes, and paid plan assignments, expirations, and revocations. Display only the identifiers, timestamps, and sanitized metadata needed for support and auditing. Product usage telemetry is outside this scope.
+- 2026-12-11 — Retain admin activity records for 90 days. Subscription history is stored separately as the source of plan state and is not subject to the dashboard activity retention policy.
+- 2026-12-11 — Use local PostgreSQL through Docker for development and integration tests. Test migrations and seeds on a disposable database isolated from development data.
+- 2026-12-11 — Reject expired, consumed, and invalidated OTP challenges and signup grants immediately. Purge their records 24 hours after they became unusable. Keep abuse counters separate so credential cleanup cannot reset rate limits.
+- Production hosting, backups, workload validation, admin MFA, and payment integration remain design items for their relevant phases.
+
+## Auth flows
+### Approved signup flow
+
+1. Accept the email address and send a signup OTP through the configured mail provider. A resend invalidates the previous code and preserves broader abuse limits.
+2. Verify and consume the OTP once. Return a cryptographically random, opaque grant in an HttpOnly cookie. Store the grant hash in PostgreSQL with its verified email, signup purpose, and 10-minute expiry. The grant is valid only for signup completion.
+3. Accept the full name, Indian mobile number, and password. Enforce the agreed CSRF checks, validate the grant, and take the email from the grant record. Consume the grant, create the verified user, and assign the default FREE subscription in one transaction. A rollback leaves these changes unapplied. Clear the grant cookie after commit. Normal signin starts after account creation.
+
+### Sign-in and session restoration
+
+1. Sign-in verifies the password and current account status, creates a session, and returns a 15-minute access JWT and a refresh cookie. The session expires 30 days after sign-in.
+2. `POST /auth/refresh` uses the cookie to restore a session on page reload or renew the access token. It replaces the stored refresh hash atomically and limits the new cookie to the remaining session lifetime. Concurrent requests presenting the same cookie have one winner. A stale, expired, or invalid token returns `401` with no `Set-Cookie` header.
+3. `GET /users/me` uses the Bearer token and checks session and account state in PostgreSQL. It returns the current role and effective plan, with FREE when no subscription is effective. A suspended account cannot sign in, refresh, or access protected routes.
+4. Logout uses the Bearer token's stable session ID to revoke one session. Logout-all revokes all sessions for the authenticated account. Both clear the refresh cookie after revocation. A browser with an expired access token can refresh to obtain the Bearer token for logout.
+
+The React client keeps the access JWT in non-persisted Zustand state, restores the session at startup, and shares one in-flight refresh request within each tab. A protected request that receives a `401` can retry once with a refreshed access token. Browser calls use relative `/api/v1` URLs. The local Vite proxy forwards these calls to Express and preserves the browser origin used for CSRF checks. [Vite proxy configuration](https://vite.dev/config/server-options#server-proxy)
+
+### Password recovery
+
+Recovery sends a code with a password-reset purpose. The reset form submits the email, code, and new password together. A successful reset consumes the code, replaces the password hash, and revokes all sessions in a single PostgreSQL transaction. Sign-in confirms the verified password hash again under the account row lock before creating a session. The user signs in with the new password afterward.
+
+## Schema and proposed extensions
+
+| Phase | Records and constraints |
+| --- | --- |
+| 1 · Implemented | `roles` and `plans` have stable, unique codes. `users` has a unique canonical email, full name, normalized `+91` phone, password hash, role foreign key, verification timestamp, account status, and timestamps. Phone numbers are non-unique. `subscriptions` references the user and plan and preserves its start time, scheduled and effective end times, and reason for early termination. Paid grants require an end time. |
+| 2 · Implemented | `otp_challenges` has a purpose, canonical email, code HMAC, attempt count, expiry, and terminal timestamp. A partial unique index permits one current challenge per email and purpose. Reset challenges reference the existing user. `signup_grants` has a unique hash, verified email, verification time, expiry, and consumption timestamp. `otp_rate_events` stores separately indexed, HMAC-keyed send and failure events for rolling windows. |
+| 3 · Implemented | `sessions` references its user and stores the unique SHA-256 hash of the current refresh token, creation time, fixed expiry, last refresh time, and revocation time. A partial user index supports logout-all and password reset. An expiry index supports the periodic cleanup, which deletes expired rows. Revoked rows are kept until their original expiry. |
+| 4 · Implemented | `features` uses a stable key as its primary key. `plan_features` requires a registered plan and feature, an explicit enabled flag, and a unique plan/feature pair enforced by a composite primary key. |
+| 5 · Implemented | `activity_events` stores event type, actor and subject identifiers, optional subscription ID, timestamp, and approved metadata. The timestamp and ID index supports listing and 90-day cleanup. Subscription history remains in `subscriptions`. |
+
+Use half-open time ranges for subscription coverage. A PostgreSQL exclusion constraint prevents overlapping ranges for the same user, including concurrent writes. An initial FREE row can be open-ended. Assigning paid access closes that row and opens a finite paid row in a transaction. A missing current grant resolves to the seeded FREE plan, so expiry and revocation take effect on read. Preserve previously granted end times and the actual reason and time a row was closed. [PostgreSQL range constraints](https://www.postgresql.org/docs/current/rangetypes.html#RANGETYPES-CONSTRAINT)
+
+## API contracts
+
+Paths below are relative to `/api/v1`. The signup and recovery forms use the same request endpoint for initial sends and resends.
+
+| Method and path | Request and authentication | Success |
+| --- | --- | --- |
+| `POST /auth/signup` | Public, `{ email }` | `202` with a generic acknowledgement |
+| `POST /auth/verify-email` | CSRF checks and `{ email, code }` | `204` and a signup grant cookie |
+| `POST /auth/complete-signup` | Signup grant cookie, CSRF checks, and `{ fullName, phone, password }` | `201` with the new user's ID and a cleared grant cookie |
+| `POST /auth/forgot-password` | Public, `{ email }` | `202` with a generic acknowledgement |
+| `POST /auth/reset-password` | Public, `{ email, code, newPassword }` | `204` after consuming the code and revoking all sessions |
+| `POST /auth/signin` | CSRF checks and `{ email, password }` | `200` with `{ accessToken, expiresIn: 900 }` and a refresh cookie |
+| `POST /auth/refresh` | Refresh cookie and CSRF checks | `200` with `{ accessToken, expiresIn: 900 }` and a replacement refresh cookie |
+| `POST /auth/logout` | Access Bearer token and CSRF checks | `204` after revoking the session identified by the JWT and clearing the cookie |
+| `POST /auth/logout-all` | Access Bearer token and CSRF checks | `204` after revoking all sessions for the authenticated user and clearing the cookie |
+| `GET /users/me` | Access Bearer token | `200` with `{ id, email, fullName, phone, role, plan }` |
+
+OTP codes are six-character strings. Error bodies use `{ error: { code, message } }`. Use `400` for malformed input or invalid, expired, or reused OTPs, `401` for missing or invalid auth credentials, `403` for forbidden access or failed CSRF checks, and `429` with `Retry-After` for rate limits. Signup and recovery send responses have the same public shape for existing and unknown emails. Sign-in returns `INVALID_CREDENTIALS` for unknown email, wrong password, and suspended accounts. Sign-in is throttled after 10 failed attempts per email/IP pair or 100 per IP in a rolling hour. The rate limiter uses HMAC-keyed scopes in the existing `otp_rate_events` table, with separate budgets for sign-in and OTP operations. [OWASP recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)
+
+Over HTTPS, the backend uses the host-only `__Host-snyper_signup` and `__Host-snyper_refresh` cookies with `Secure`, `HttpOnly`, `SameSite=Lax`, and `Path=/`. Loopback HTTP development uses `snyper_signup` and `snyper_refresh`. Signup completion reads the signup cookie. Session refresh reads the refresh cookie. All cookie-setting and cookie-authenticated routes require `X-Snyper-Request: 1` and an exact allowed `Origin`. For local HTTP in development, `localhost` and `127.0.0.1` are accepted on the configured port. Each host keeps its own cookies. Auth and account responses use `Cache-Control: no-store`. [MDN cookie prefix rules](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes)
+
+Signup and recovery enforce the eight-character minimum and existing strength rule, with an input ceiling of 256 UTF-16 code units. Signup accepts names up to 120 code units and ten-digit Indian mobile numbers. Public account fields cannot set roles or plans.
+
+## Development admin API
+
+Run `npm run db:seed:dev` after migrations with `NODE_ENV=development` and the local Compose development database. It creates `admin@snyper.test` with the documented development password, an Argon2id hash, the ADMIN role, and a FREE subscription. Repeating the command preserves the fixture. It reports a conflict if an existing account at that email has a different role, status, or password. Developers sign in through `POST /auth/signin` and send the resulting Bearer token on admin requests. The backend mounts the admin routes only with a loopback bind address, a loopback app origin, and the local Compose database in development. Each request resolves the current ADMIN role from PostgreSQL. Production admin access remains gated on MFA. [OWASP access-control guidance](https://devguide.owasp.org/en/04-design/02-web-app-checklist/07-access-controls/)
+
+| Method and path | Response |
+| --- | --- |
+| `GET /admin/dashboard` | `200` with `users` counts for `total`, `active`, and `suspended`, and `subscriptions` counts by effective FREE, STANDARD, and PREMIUM plan |
+| `GET /admin/users` | `200` with account ID, email, full name, role, status, effective plan, and creation time |
+| `GET /admin/subscriptions` | `200` with grant ID, user ID, plan, start, effective end, scheduled end, termination reason, and creation time |
+| `GET /admin/activity` | `200` with event ID, kind, user or database actor, subject user ID, subscription ID when applicable, timestamp, and event details |
+| `POST /admin/subscriptions/:id/revoke` | Accepts `{ reason }` with 1–240 characters on one line. Returns `204` after closing the current paid grant and recording the actor and reason in the same transaction. |
+
+Admin paths are relative to `/api/v1`. Lists accept one-based `page` and `limit` with defaults of `1` and `25` and a maximum limit of `100`. The envelope is `{ items, page, limit, hasMore }`, ordered by newest timestamp and then ID. Responses use `Cache-Control: no-store`. Invalid input returns `400`. Protected routes return `401` for invalid sessions and `403` for a signed-in account without the ADMIN role. Revocation returns `404` for an unknown grant and `409` for a grant outside its current paid term. Concurrent revocations commit one event. `/users/me` and entitlement checks see the new effective plan immediately.
+
+Operators grant paid access directly in PostgreSQL. In one transaction, close any existing effective term, then insert the new STANDARD or PREMIUM grant with explicit scheduled and effective end times. The exclusion constraint enforces non-overlap. The admin API supports ending paid access through revocation. [PostgreSQL range constraints](https://www.postgresql.org/docs/17/rangetypes.html#RANGETYPES-CONSTRAINT)
+
+The admin feed includes account creation, password resets, ADMIN role changes, paid assignments, expirations, and revocations. PostgreSQL triggers capture account creation and direct role and assignment changes, including the database login for new operator actions. The migration backfills recent creation and assignment events from existing rows. Activity displays natural expirations from the scheduled ends in subscription history. A periodic sweep purges stored events after 90 days, and the read query applies the same window to all displayed events. [PostgreSQL trigger functions](https://www.postgresql.org/docs/17/plpgsql-trigger.html)
+
+## Security controls
+
+OTPs use a purpose-bound HMAC-SHA256 with a dedicated secret. Signup grants and refresh tokens use 32 cryptographically random bytes and are stored as SHA-256 hashes. Access JWTs use JOSE with HS256, a separate 32-byte signing key, `APP_ORIGIN` as issuer, `snyper-api` as audience, and `at+jwt` as token type. Verification checks the signature, required claims, 15-minute lifetime, subject UUID, and session UUID. Protected requests check the account and session in PostgreSQL. Request logs omit passwords, codes, tokens, cookies, and secrets. [JOSE claim verification](https://github.com/panva/jose/blob/main/docs/jwt/verify/interfaces/JWTVerifyOptions.md) · [OWASP session management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+
+## Entitlement contract
+
+`GET /users/me` and `requireFeature(db, featureKey)` use the same PostgreSQL subscription lookup. A grant is effective from its start time up to its end time. A missing effective grant resolves to FREE. Expiry and revocation take effect on the next request, including requests that reuse the same access token.
+
+Compose `requireSession` before `requireRole('ADMIN')` or `requireFeature(db, featureKey)`. The session check loads the current account role from PostgreSQL on each protected request. Active administrators have access to every registered product feature independently of their subscription. Other accounts require an enabled mapping for their current plan. Unknown features return `403 FORBIDDEN` for every role. Missing or invalid sessions return `401 INVALID_SESSION`. Paid plans carry no administrative role. Resource ownership checks apply independently. [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)
+
+The account endpoint scopes its query to the authenticated user ID. When adding APIs for user-owned resources, include the authenticated owner ID alongside the resource ID in the database query. Register each approved feature and its explicit FREE, STANDARD, and PREMIUM mappings in the reviewed migration or seed for that product API. Phase 4 ships both registry tables empty.
+
+## Implementation and verification log
+
+The backend uses domain modules under `src/modules/`. Auth endpoint registration is in `modules/auth/auth.routes.ts`, HTTP handlers are in `modules/auth/controllers/`, and logic and persistence are in `modules/auth/services/` and `modules/auth/repositories/`. The email module provides the Gmail and Resend transports, while auth owns OTP formatting. `modules/subscriptions/subscription.repository.ts` provides the effective-plan query. Table definitions live in `src/db/schemas/` and seeders live in `src/db/seeds/`.
+
+The architecture refactor passed type checking, the build, 10 app and configuration tests, and 29 PostgreSQL integration tests. Drizzle detected no schema drift. Checksums matched for all committed migration SQL, snapshots, and the journal. The normal migration command and two reference seed runs passed on disposable PostgreSQL. A compiled-server smoke test covered sign-in, refresh, account lookup, and logout. OTP email formatting and delivery IDs were verified with an in-memory transport.
+
+Phase 0 documented the design and received approval to begin Phase 1.
+
+### Phase 1 · Foundation
+
+- The Express API runs on Node.js 24 and uses TypeScript and Drizzle with the PostgreSQL driver. `GET /health` checks database connectivity and returns `200` with `{"status":"ok"}` or `503` with `{"status":"unavailable"}`. Request logs contain a server-generated request ID, method, route pattern, status, and duration.
+- `0000_foundation.sql` creates the role, plan, user, and subscription tables. `0001_subscription_overlap.sql` adds `btree_gist` and the per-user exclusion constraint. The setup workflow uses committed SQL with `db:migrate` and independent, rerunnable reference data with `db:seed`. See the [setup README](../README.md) for configuration names and commands.
+- Verified locally on PostgreSQL 17 in Docker. `npm run typecheck`, `npm run build`, `npm test` (7 tests), and `npm run test:integration` (5 tests) passed. The CLI migration applied to the fresh disposable database and `db:seed` succeeded twice. The compiled server returned HTTP `200` from `/health` against PostgreSQL.
+- Tests verified a fresh schema and seed, unchanged catalog values on reruns, duplicate email rejection, shared phone support, paid expiry, adjacent subscription terms, rejection of overlapping grants including concurrent inserts, configuration validation, and request logging that excludes credentials and other request content.
+
+### Phase 2 · Authentication
+
+- Migration `0002_auth_challenges.sql` adds OTP challenges, hashed signup grants, and rolling rate-limit events. The backend serves signup, email verification, signup completion, and both password recovery routes. Signup persists the user, FREE subscription, and grant consumption together. Password reset persists the replacement Argon2id hash and OTP consumption together. Credential verification is available internally for Phase 3 signin.
+- PostgreSQL transaction locks serialize OTP operations for the same email and purpose or source IP. Both purposes share the IP cap. Resending preserves failed-attempt counts. A periodic sweep purges credentials after the approved 24-hour retention and removes rate events only when they leave their rolling window. Configure a trusted proxy before deployment behind a reverse proxy so IP limits use the intended client address.
+- Email delivery starts after the database transaction. The request returns a generic acknowledgement without waiting for the provider. Delivery is best-effort and a failed delivery invalidates its own challenge. Automated tests use an in-memory mailer. Live email delivery requires a test with the configured sender.
+- Verified locally on PostgreSQL 17. Type checking, the production build, 8 app/configuration tests, and 12 PostgreSQL integration tests passed. The Drizzle CLI migration and seed passed on the disposable test service. The compiled backend returned `200` at `/health` and rejected a signup verification request without the required origin and header with `403`.
+- Tests cover concurrent OTP verification and signup completion, grant email binding, replay and expiry, rate limits across resends, provider failure, cleanup, credential validation, and code-based password reset. Phase 3 adds public signin, session restoration and rotation contracts, logout, logout-all, authenticated account lookup, and atomic session revocation within password reset.
+
+### Phase 3 · Sessions
+
+- `0003_sessions.sql` adds the session table and its indexes. `src/modules/auth` implements sign-in, rotation, bearer middleware, and revocation. `src/modules/users` implements the account endpoint. Runtime configuration validates the required `ACCESS_TOKEN_SECRET` separately from `OTP_HMAC_SECRET`.
+- PostgreSQL tests cover concurrent rotation, expired bearer tokens and sessions, suspended users, JWT validation, exact-origin and custom-header checks, sign-in limits, account lookup, per-session and cross-device logout, and the race between sign-in and password reset. A concurrent refresh and logout-all test verifies every resulting credential is rejected after revocation.
+- Type checking, the production build, 8 app and configuration tests, and 20 PostgreSQL integration tests passed. The Drizzle CLI applied the migrations and seeded the disposable PostgreSQL service. The compiled backend passed health, sign-in, refresh, account lookup, and logout checks over loopback HTTP.
+- The dependency audit reports four moderate findings in the Drizzle Kit development dependency chain. The production dependency audit reports zero findings.
+
+### Phase 4 · Authorization
+
+- Migration `0004_entitlements.sql` creates the feature and plan-mapping tables. The reference seed still supplies the two roles and three plans. Integration tests insert feature fixtures into isolated databases.
+- `src/modules/auth` provides the role guard. `src/modules/entitlements` implements the plan-feature guard. `src/modules/subscriptions` shares the effective-plan SQL with account lookup. The existing `/users/me` response keeps its Phase 3 contract.
+- Integration tests exercise the three-plan matrix, disabled and missing mappings, enforcement with the same token after role or mapping changes, account ownership, suspended accounts, future and expired grants, and immediate revocation with subscription history preserved.
+- Type checking, the build, 8 app and configuration tests, and 25 PostgreSQL integration tests passed. The Drizzle CLI applied all five migrations to disposable PostgreSQL. Two seed runs yielded exactly two roles, three plans, and empty feature tables.
+
+### Phase 5 · Admin
+
+- `0005_activity_events.sql` adds the activity feed table, recent event backfill, and database triggers. `src/modules/admin` implements the dashboard, paginated reads, and transactional paid revocation. `db:seed:dev` provisions the shared local login through PostgreSQL.
+- Tests cover ordinary sign-in for the seeded admin, idempotent seeding, the development runtime gate, live ADMIN checks, pagination, audit retention, rollback on failed audit writes, and concurrent revocation.
+- Type checking, the build, 9 app and configuration tests, and 29 PostgreSQL integration tests passed. The migration and two development seed runs passed against local Compose PostgreSQL. The compiled backend accepted the seeded account on the standard sign-in route and served all four admin reads in development. Those reads returned `404` in production mode, and the development seed exited before connecting in production mode.
+
+### Phase 6 · Frontend
+
+- React uses the real API for sign-in, email-first signup, password recovery, session restoration, and both logout modes. Protected routes wait for session restoration. The current account, role and plan come from `/users/me`.
+- The local admin account signs in through the same form. The ADMIN-only screen displays dashboard counts and paginated users, subscriptions, and activity. Paid revocation requires a reason and reloads the affected data. The backend checks authorization independently on every admin request.
+- Profile and subscription screens display backend data. Market, trading, and other product modules still use preview data. The feature registry stays empty until product APIs and their plan mappings are approved.
+- Frontend type checking and build passed, along with all 29 PostgreSQL integration tests. A Chrome smoke test at a 390-pixel viewport and at desktop size exercised signup, recovery, account and admin navigation, session restoration, concurrent refresh, paid revocation, and logout-all. Browser tests captured OTPs with a test mailer on disposable PostgreSQL. Live Resend delivery was outside this check.
+
+## Delivery and approval
+
+| Phase | Scope and acceptance criteria |
+| --- | --- |
+| 1 · Foundation | Under `snyper backend`, add the package manifest and lockfile, TypeScript and test configuration, local Docker PostgreSQL setup, environment validation and redacted request logging, a health endpoint, `src/db` schema and seed code, committed Drizzle migrations, and a setup README. Apply migrations to a fresh local database and rerun the seed twice with exactly USER, ADMIN, FREE, STANDARD, and PREMIUM catalog records. Verify duplicate emails fail, duplicate phones work, paid grants require expiry, overlapping subscriptions fail, and invalid configuration fails at startup. Run type checking, build, and tests. |
+| 2 · Authentication | Build email-first signup, OTP delivery and verification, signup completion, credential verification, and the password recovery flow. Test expired and replayed credentials, resends and rate limits, duplicate and concurrent signup completion, atomic FREE assignment, and generic public responses. Complete recovery's session-revocation integration when sessions are added in Phase 3. |
+| 3 · Sessions | Add access JWTs, refresh rotation, CSRF checks, logout, logout-all, and protected account lookup. Test concurrent refresh, reset/session races, revoked and expired sessions, suspended accounts, and missing or mismatched origins. |
+| 4 · Authorization | Enforce ADMIN role, ownership, and approved binary plan mappings. Test the plan matrix, expiry and revocation fallback, missing mappings, and cross-user access. |
+| 5 · Admin | Seed the local development admin, serve protected dashboard and list endpoints, revoke paid grants atomically with an audit event, and retain activity for 90 days. Verify admin routes enforce the live role and are disabled outside the local development setup. Production MFA is deferred. |
+| 6 · Frontend | Connect the approved forms and session flow. Verify in-memory Zustand state, reload restoration, single-flight refresh, and logout behavior. |
+| 7 · Production readiness | Choose hosting and secret management, benchmark Argon2id, verify email and HTTPS setup, test backup and restore, and validate traffic and monitoring. The planning estimate is 1,000 registered users. Peak concurrency is unknown. |
+
+Phase 1 depends on Node.js, Docker PostgreSQL, Express, TypeScript, Drizzle ORM and Drizzle Kit, and a local test harness. Generate and review migrations before applying them to local development or disposable test databases. Use an explicit seed that inserts missing catalog codes without modifying existing records.
+
+Phase 1 scope ends at the foundation. Signup, email delivery, sessions, authorization, admin features, and frontend integration have separate approval gates. Live billing, numeric quotas, product telemetry, and production deployment are outside the foundation scope.

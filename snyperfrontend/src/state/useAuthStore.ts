@@ -1,0 +1,118 @@
+import { create } from 'zustand';
+import { ApiError, post, request } from '../api/http';
+
+interface Account {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string;
+  role: 'USER' | 'ADMIN';
+  plan: 'FREE' | 'STANDARD' | 'PREMIUM';
+}
+
+type CurrentUser = Omit<Account, 'fullName' | 'plan'> & {
+  name: string;
+  subscriptionTier: Account['plan'];
+  avatar?: string;
+};
+
+interface AuthState {
+  currentUser: CurrentUser | null;
+  accessToken: string | null;
+  restoring: boolean;
+  restoreError: string | null;
+  isLoading: boolean;
+  authError: string | null;
+  login: (email: string, password: string) => Promise<CurrentUser>;
+  logout: (all?: boolean) => Promise<void>;
+  clearError: () => void;
+}
+
+let refreshing: Promise<string> | undefined;
+let restoring: Promise<void> | undefined;
+let signingOut: Promise<void> | undefined;
+
+export const useAuthStore = create<AuthState>((set) => ({
+  currentUser: null, accessToken: null, restoring: true, restoreError: null, isLoading: false, authError: null,
+  login: async (email, password) => {
+    await restoring;
+    set({ isLoading: true, authError: null });
+    try {
+      const { accessToken } = await post<{ accessToken: string }>('/auth/signin', { email, password });
+      set({ accessToken, restoreError: null });
+      return await loadAccount();
+    } catch (error) {
+      set({ authError: (error as Error).message });
+      throw error;
+    } finally {
+      set({ isLoading: false });
+    }
+  },
+  logout: (all = false) => {
+    if (signingOut) return signingOut;
+    const init = { method: 'POST' };
+    const path = all ? '/auth/logout-all' : '/auth/logout';
+    signingOut = (async () => {
+      const token = (await refreshing?.catch((error: unknown) => {
+        if (!(error instanceof ApiError) || error.status !== 401) throw error;
+        return null;
+      })) ?? useAuthStore.getState().accessToken;
+      try {
+        await request(path, init, token ?? undefined);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 401) throw error;
+        try {
+          await request(path, init, await refresh());
+        } catch (retryError) {
+          if (!(retryError instanceof ApiError) || retryError.status !== 401) throw retryError;
+        }
+      }
+      set({ currentUser: null, accessToken: null, authError: null });
+    })().finally(() => { signingOut = undefined; });
+    return signingOut;
+  },
+  clearError: () => set({ authError: null }),
+}));
+
+function refresh() {
+  refreshing ??= post<{ accessToken: string }>('/auth/refresh').then(({ accessToken }) => {
+    useAuthStore.setState({ accessToken });
+    return accessToken;
+  }).catch((error) => {
+    if (error instanceof ApiError && error.status === 401) useAuthStore.setState({ currentUser: null, accessToken: null });
+    throw error;
+  }).finally(() => { refreshing = undefined; });
+  return refreshing;
+}
+
+export async function authenticatedRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = useAuthStore.getState().accessToken;
+  if (signingOut) throw new Error('Signing out.');
+  try {
+    return await request<T>(path, init, token ?? await refresh());
+  } catch (error) {
+    if (!token || signingOut || !(error instanceof ApiError) || error.status !== 401) throw error;
+    const latest = useAuthStore.getState().accessToken;
+    if (!latest) throw error;
+    return request<T>(path, init, latest && latest !== token ? latest : await refresh());
+  }
+}
+
+export async function loadAccount() {
+  const { fullName, plan, ...account } = await authenticatedRequest<Account>('/users/me');
+  const currentUser = { ...account, name: fullName, subscriptionTier: plan };
+  if (!signingOut && useAuthStore.getState().accessToken) useAuthStore.setState({ currentUser });
+  return currentUser;
+}
+
+export function restoreSession() {
+  if (restoring) return restoring;
+  useAuthStore.setState({ restoring: true, restoreError: null });
+  restoring = loadAccount().then(() => undefined).catch((error: Error) => {
+    if (!(error instanceof ApiError) || error.status !== 401) useAuthStore.setState({ restoreError: error.message });
+  }).finally(() => {
+    useAuthStore.setState({ restoring: false });
+    restoring = undefined;
+  });
+  return restoring;
+}
