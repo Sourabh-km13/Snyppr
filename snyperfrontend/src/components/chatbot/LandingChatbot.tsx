@@ -5,17 +5,18 @@ import { useAuthStore } from '../../state/useAuthStore';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import {
+  CHATBOT_ACCOUNT_GUIDANCE,
   CHATBOT_BRAND,
-  CHATBOT_CLARIFICATION,
+  CHATBOT_CLARIFICATIONS,
   CHATBOT_FALLBACK,
   CHATBOT_KNOWLEDGE,
   CHATBOT_LINKS,
   CHATBOT_UNSUPPORTED,
   CHATBOT_WELCOME,
   type ChatbotIntentId,
-  type ChatbotReply,
+  type ChatbotLinkId,
 } from './landingChatbot.knowledge';
-import { CHATBOT_INPUT_LIMIT, matchLandingChatbot, type ChatbotMatch } from './landingChatbot.matcher';
+import { CHATBOT_INPUT_LIMIT, matchLandingChatbot, selectChatbotSuggestion, type ChatbotMatch } from './landingChatbot.matcher';
 
 const MAX_TURNS = 20;
 const CHAT_NAME = `${CHATBOT_BRAND} chat`;
@@ -28,13 +29,24 @@ interface ChatTurn {
   match: ChatbotMatch;
 }
 
-function replyFor(match: ChatbotMatch): ChatbotReply {
-  switch (match.kind) {
-    case 'answer': return CHATBOT_KNOWLEDGE[match.intent];
-    case 'clarify': return { text: CHATBOT_CLARIFICATION, suggestions: match.options };
-    case 'unsupported': return CHATBOT_UNSUPPORTED[match.reason];
-    case 'fallback': return CHATBOT_FALLBACK;
-  }
+function replyFor(match: ChatbotMatch) {
+  const replies = [
+    ...match.intents?.map(id => CHATBOT_KNOWLEDGE[id]) ?? [],
+    ...match.declines?.flatMap(({ reason, selfService }) => selfService
+      ? [CHATBOT_UNSUPPORTED[reason], CHATBOT_KNOWLEDGE[CHATBOT_ACCOUNT_GUIDANCE[selfService]]]
+      : [CHATBOT_UNSUPPORTED[reason]]) ?? [],
+  ];
+  if (!replies.length && !match.clarification) replies.push(CHATBOT_FALLBACK);
+
+  const text = [...new Set(replies.map(reply => reply.text))];
+  if (match.clarification) text.push(CHATBOT_CLARIFICATIONS[match.clarification.prompt]);
+  const links = new Set<ChatbotLinkId>(replies.flatMap(reply => reply.links ?? []));
+  if (match.resetCodeConfirmed && match.intents?.includes('reset_code_entry')) links.add('reset_form');
+
+  const suggestions = match.clarification
+    ? match.clarification.options ?? []
+    : [...new Set(replies.flatMap(reply => reply.suggestions ?? []))].slice(0, 3);
+  return { text, links: [...links], suggestions };
 }
 
 function focusChat(heading: HTMLHeadingElement | null, input: HTMLInputElement | null) {
@@ -66,7 +78,7 @@ function ChatbotSession() {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [wasReset, setWasReset] = useState(false);
   const lastTurn = turns.at(-1);
-  const latestReply = lastTurn ? replyFor(lastTurn.match) : CHATBOT_WELCOME;
+  const latestReply = lastTurn ? replyFor(lastTurn.match) : undefined;
 
   useEffect(() => {
     if (open) focusChat(headingRef.current, inputRef.current);
@@ -114,17 +126,15 @@ function ChatbotSession() {
   }
 
   function append(prompt: string, suggestion?: ChatbotIntentId) {
+    const match = suggestion
+      ? selectChatbotSuggestion(suggestion)
+      : matchLandingChatbot(prompt, lastTurn?.match.context);
+    const visiblePrompt = match.omitVisitorMessage ? null : prompt;
     setWasReset(false);
-    setTurns(previous => {
-      const last = previous.at(-1);
-      const context = last?.match.kind === 'answer' ? last.match.intent : null;
-      const match: ChatbotMatch = suggestion
-        ? { kind: 'answer', intent: suggestion }
-        : matchLandingChatbot(prompt, context);
-      const isPrivate = match.kind === 'unsupported' && match.reason === 'personal_information';
-      const turn = { id: (last?.id ?? 0) + 1, prompt: isPrivate ? null : prompt, match };
-      return [...previous.slice(1 - MAX_TURNS), turn];
-    });
+    setTurns(previous => [
+      ...previous.slice(1 - MAX_TURNS),
+      { id: (previous.at(-1)?.id ?? 0) + 1, prompt: visiblePrompt, match },
+    ]);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -227,8 +237,9 @@ function ChatbotSession() {
                       </p>
                     )}
                     <div className="max-w-[90%] self-start rounded-2xl bg-[var(--bg-secondary)] px-3 py-2.5 [overflow-wrap:anywhere]">
-                      <p><span className="sr-only">{CHATBOT_BRAND}: </span>{reply.text}</p>
-                      {reply.links?.map(id => (
+                      <span className="sr-only">{CHATBOT_BRAND}: </span>
+                      {reply.text.map(line => <p key={line} className="mb-1 last:mb-0">{line}</p>)}
+                      {reply.links.map(id => (
                         <Link
                           key={id}
                           to={CHATBOT_LINKS[id].to}
@@ -245,7 +256,7 @@ function ChatbotSession() {
             </ol>
           )}
           <div role="group" aria-label="Suggested questions" className="mt-3 flex flex-wrap gap-1.5">
-            {latestReply.suggestions.map(intent => (
+              {(latestReply?.suggestions ?? CHATBOT_WELCOME.suggestions ?? []).map(intent => (
               <Button
                 key={intent}
                 type="button"
@@ -254,14 +265,14 @@ function ChatbotSession() {
                 className={`min-h-10 max-w-full text-left ${BUTTON_MOTION}`}
                 onClick={() => selectSuggestion(intent)}
               >
-                {CHATBOT_KNOWLEDGE[intent].question}
+                {(lastTurn?.match.clarification && CHATBOT_KNOWLEDGE[intent].choice) || CHATBOT_KNOWLEDGE[intent].question}
               </Button>
             ))}
           </div>
         </div>
 
         <div role="status" className="sr-only">
-          {wasReset ? 'Conversation cleared.' : lastTurn && <span key={lastTurn.id}>{latestReply.text}</span>}
+          {wasReset ? 'Conversation cleared.' : lastTurn && latestReply && <span key={lastTurn.id}>{latestReply.text.join(' ')}</span>}
         </div>
 
         <form onSubmit={submit} className="shrink-0 space-y-1.5 border-t border-[var(--border-subtle)] px-3 py-2">

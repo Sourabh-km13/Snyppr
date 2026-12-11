@@ -14,6 +14,10 @@ Signup and password recovery send codes through the configured Resend or Gmail s
 
 ## Landing chat
 
-Snyperr chat offers product navigation, plan information, and general account guidance on the public landing page. It processes questions locally using the [curated FAQ and route list](src/components/chatbot/landingChatbot.knowledge.ts).
+Snyperr chat offers product and preview information, plan names, and general account guidance on the public landing page. It processes questions locally and can respond to a supported question alongside a brief decline on a separate request.
 
-Minimizing keeps the draft and conversation in memory. Resetting the chat, refreshing, leaving the landing page, or changing authentication identity starts a fresh conversation. Run `npm run test:chatbot` with Node 24 to check the matcher.
+Minimizing keeps the draft and conversation in component memory. Resetting, refreshing, leaving the page, or changing authentication identity starts a fresh conversation. The widget sends no chat data over the network and writes none to browser storage, URLs, or logs. It makes a best-effort check for obvious contact details and some labeled credentials. When detected, it omits the entire visitor message from the transcript and uses any remaining safe wording to offer generic help. Visitors should leave personal details, passwords, and codes out of the chat.
+
+The [knowledge inventory](src/components/chatbot/landingChatbot.knowledge.ts) is the source for answer text, approved route actions, preview qualifications, sources, and recognition evidence. Add a future feature there with its sources, sign-in or preview status, and distinctive examples. Verify each action in the router. About and Subscriptions remain approved navigation. The About page’s trial copy and Subscriptions’ preview pricing and benefit copy need a separate product review. The chatbot omits those commercial claims.
+
+Run `npm run test:chatbot` with Node 24 for focused checks and the [development regressions](test/landingChatbot.corpus.json). After freezing the matcher and copy, have the independent reviewer approve a fresh holdout. Score the approved fixture with `npm run test:chatbot:holdout -- <reviewed-json-path>`. The report includes category accuracy and case IDs for detected error types. Verify factual claims, links, browser behavior, and privacy separately.

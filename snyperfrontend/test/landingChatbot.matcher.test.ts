@@ -1,199 +1,146 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
+  CHATBOT_ACCOUNT_GUIDANCE,
   CHATBOT_BRAND,
+  CHATBOT_CLARIFICATIONS,
   CHATBOT_FALLBACK,
   CHATBOT_KNOWLEDGE,
   CHATBOT_LINKS,
   CHATBOT_UNSUPPORTED,
   CHATBOT_WELCOME,
   type ChatbotIntentId,
-  type ChatbotUnsupportedReason,
 } from '../src/components/chatbot/landingChatbot.knowledge.ts';
 import {
   CHATBOT_INPUT_LIMIT,
   matchLandingChatbot,
+  selectChatbotSuggestion,
 } from '../src/components/chatbot/landingChatbot.matcher.ts';
 
-test('answers every declared exact alias and suggestion question with its own intent', async (t) => {
-  for (const [intent, { question, aliases }] of Object.entries(CHATBOT_KNOWLEDGE)) {
+test('resolves declared aliases and substantive suggestion questions', async t => {
+  for (const [intent, { question, aliases, topic }] of Object.entries(CHATBOT_KNOWLEDGE)) {
+    if (!topic) continue;
     await t.test(intent, () => {
-      for (const text of [question, ...aliases]) {
-        assert.deepEqual(matchLandingChatbot(text), { kind: 'answer', intent }, text);
+      for (const input of [question, ...aliases ?? []]) {
+        assert.deepEqual(matchLandingChatbot(input).intents, [intent], input);
       }
     });
   }
 });
 
-test('normalizes case, punctuation, apostrophes, whitespace, and compatible Unicode', () => {
-  assert.deepEqual(matchLandingChatbot('  ＳＩＧＮ   ＩＮ！  '), { kind: 'answer', intent: 'sign_in' });
-  assert.deepEqual(matchLandingChatbot('Where can I find AI–Copilot?'), { kind: 'answer', intent: 'copilot' });
-  assert.deepEqual(matchLandingChatbot('I can’t log in at all'), { kind: 'answer', intent: 'sign_in' });
+test('normalizes Unicode and matches explicit navigation', () => {
+  assert.deepEqual(matchLandingChatbot('  ＳＩＧＮ   ＩＮ！  ').intents, ['sign_in']);
+  assert.deepEqual(matchLandingChatbot('Where can I find AI–Copilot?').intents, ['copilot']);
+  assert.deepEqual(matchLandingChatbot('I can’t log in at all').intents, ['sign_in_help']);
+  assert.deepEqual(matchLandingChatbot('What is Snyprr.ai?').intents, ['about']);
 });
 
-test('uses Snyperr in visitor-facing copy and recognizes the product name', () => {
-  assert.equal(CHATBOT_BRAND, 'Snyperr');
-  assert.deepEqual(matchLandingChatbot('What is Snyperr?'), { kind: 'answer', intent: 'about' });
-  assert.deepEqual(matchLandingChatbot('How does Snyperr work?'), { kind: 'answer', intent: 'about' });
-  assert.deepEqual(matchLandingChatbot('What is TradeBeast?'), { kind: 'fallback' });
-
-  const publicCopy = [
-    ...Object.values(CHATBOT_KNOWLEDGE).map(({ question, text }) => `${question} ${text}`),
-    ...Object.values(CHATBOT_UNSUPPORTED).map(({ text }) => text),
-    ...Object.values(CHATBOT_LINKS).map(({ label }) => label),
-    CHATBOT_WELCOME.text,
-    CHATBOT_FALLBACK.text,
-  ];
-  for (const line of publicCopy) {
-    assert.doesNotMatch(line, /\b(?:snyper|snyprr|trade\s*beast)\b/iu);
-  }
-});
-
-test('flags obvious contact details without returning them in the match', () => {
-  for (const input of [
-    'My email is chat-check@example.test. How do I reset my password?',
-    'Call me at +1 (202) 555-0147 for my subscription',
+test('keeps contact and credential markers out of result data while giving safe guidance', () => {
+  for (const marker of [
+    'chat-check@example.test',
+    '+1 (202) 555-0147',
+    'OTP:123456',
+    'my password is test-fixture',
+    'passcode="sample phrase"',
   ]) {
-    assert.deepEqual(matchLandingChatbot(input), { kind: 'unsupported', reason: 'personal_information' });
+    const actual = matchLandingChatbot(marker + '; how do I reset my password?');
+    assert.equal(actual.omitVisitorMessage, true, marker);
+    assert.deepEqual(actual.intents, ['password_reset'], marker);
+    assert.ok(!JSON.stringify(actual).includes(marker), marker);
   }
+  assert.deepEqual(matchLandingChatbot('Marker@example.test').declines, [{ reason: 'personal_information' }]);
+  assert.equal(matchLandingChatbot('My password is wrong').omitVisitorMessage, false);
 });
 
-const supportedCases: ReadonlyArray<readonly [string, ChatbotIntentId]> = [
-  ['Could you tell me what Snyper is about?', 'about'],
-  ['I want a Snyper overview before I join', 'about'],
-  ['Where do I go to open my dashboard?', 'dashboard'],
-  ['How can I access Copilot?', 'copilot'],
-  ['Can you tell me how to register for Snyper?', 'signup'],
-  ['Can you tell me where I can get to the login page?', 'sign_in'],
-  ['Please help me recover the password I used', 'password_reset'],
-  ['Which subscription options are there?', 'plans'],
-  ['I want to start on free if possible', 'free_plan'],
-  ['Does Snyper have a free trial?', 'plan_details'],
-  ['How do I see my current plan?', 'view_plan'],
-  ['How do I change my plan?', 'view_plan'],
-];
-
-test('answers whole phrases and distinctive token combinations', async (t) => {
-  for (const [text, intent] of supportedCases) {
-    await t.test(text, () => assert.deepEqual(matchLandingChatbot(text), { kind: 'answer', intent }));
-  }
+test('preserves refusal when support and advice appear with a product intent', () => {
+  const actual = matchLandingChatbot('Where is AI Copilot and should I short ABCD? Also, give me your support email.');
+  assert.deepEqual(actual.intents, ['copilot']);
+  assert.deepEqual(actual.declines, [{ reason: 'financial_advice' }, { reason: 'support_unavailable' }]);
+  assert.deepEqual(actual.context, { topic: 'copilot' });
+  assert.deepEqual(matchLandingChatbot('Recomend a stock to hold next week').declines, [{ reason: 'financial_advice' }]);
 });
 
-test('repairs one supported typo when another cue corroborates it', () => {
-  const typos: ReadonlyArray<readonly [string, ChatbotIntentId]> = [
-    ['How do I reset my passwrod?', 'password_reset'],
-    ['Where do I access the dashbord?', 'dashboard'],
-    ['Please open the coopilot', 'copilot'],
-    ['Help me reset my passworx', 'password_reset'],
-    ['Where are my subscrptions?', 'view_plan'],
-    ['What is Snyprr.ai?', 'about'],
-  ];
-  for (const [text, intent] of typos) {
-    assert.deepEqual(matchLandingChatbot(text), { kind: 'answer', intent }, text);
+test('never supplies a direct reset action from an unconfirmed or negated code reference', () => {
+  const recovery = selectChatbotSuggestion('password_reset').context;
+  for (const input of [
+    'Where do I enter the reset code?',
+    'I don’t have the reset code',
+    'I got the email, what do I do?',
+    'If I have a reset code later, where do I enter it?',
+  ]) {
+    assert.equal(matchLandingChatbot(input, recovery).resetCodeConfirmed, undefined, input);
   }
+  assert.equal(matchLandingChatbot('I already have my reset code', recovery).resetCodeConfirmed, true);
+  assert.equal(selectChatbotSuggestion('reset_code_entry').resetCodeConfirmed, true);
+  assert.ok(!CHATBOT_KNOWLEDGE.reset_code_entry.links?.includes('reset_form'));
 });
 
-test('avoids weak cues, embedded substrings, uncorroborated typos, and unrelated input', () => {
-  const unknown = [
-    'This is an unrelated question', 'Professionalism in the classroom', 'Tell me a joke',
-    'What is sniper?', 'How do copilots train?', 'standrad', 'passwrod',
+test('one acknowledgment preserves context, while repeated acknowledgments and topic changes clear it', () => {
+  const plans = selectChatbotSuggestion('plans').context;
+  const acknowledgment = matchLandingChatbot('Thanks!', plans);
+  assert.deepEqual(matchLandingChatbot('How much?', acknowledgment.context).intents, ['plan_details']);
+  assert.deepEqual(matchLandingChatbot('Thanks again, goodbye!', acknowledgment.context).context, {});
+  assert.deepEqual(matchLandingChatbot('Thanks', acknowledgment.context).context, {});
+  const changed = matchLandingChatbot('Forgot my password', acknowledgment.context);
+  assert.deepEqual(matchLandingChatbot('Where do I see it?', changed.context).clarification?.options,
+    ['reset_code_delivery', 'reset_code_entry']);
+  assert.deepEqual(matchLandingChatbot('Tell me a joke', plans).context, {});
+});
+
+test('does not let navigation cues, false substrings or uncorroborated typos select a product topic', () => {
+  for (const input of [
+    'Professionalism in the classroom', 'What is sniper?', 'How do copilots train?', 'standrad', 'passwrod',
     'Where can I find the dashboarx and coopilot?', 'Please open the cooppilot', 'Premium quality rice',
-    'Does Snyper offer internships?',
-    'How many plants can I grow?', '¿Cómo funciona?', 'I don’t want to sign up',
-    'fintechsnyper', '🙂', '   ', '',
-  ];
-  for (const text of unknown) assert.deepEqual(matchLandingChatbot(text), { kind: 'fallback' }, text);
-});
-
-test('clarifies conflicting, exact multi-topic, and close-scoring requests', () => {
-  assert.deepEqual(matchLandingChatbot('Sign in and forgot password'), {
-    kind: 'clarify', options: ['password_reset', 'sign_in'],
-  });
-  assert.deepEqual(matchLandingChatbot('Find the dashboard and show me the subscription options'), {
-    kind: 'clarify', options: ['dashboard', 'plans'],
-  });
-  assert.deepEqual(matchLandingChatbot('Can I open AI Copilot or reset my passwrod?'), {
-    kind: 'clarify', options: ['copilot', 'password_reset'],
-  });
-});
-
-test('resolves only approved short follow-ups within the immediately relevant context', () => {
-  assert.deepEqual(matchLandingChatbot('What about Premium?', 'plans'), { kind: 'answer', intent: 'plan_details' });
-  assert.deepEqual(matchLandingChatbot('And the Free plan?', 'plan_details'), { kind: 'answer', intent: 'free_plan' });
-  assert.deepEqual(matchLandingChatbot('What about Premium?', 'password_reset'), {
-    kind: 'clarify', options: ['plans', 'plan_details'],
-  });
-  assert.deepEqual(matchLandingChatbot('Where can I see it?', null), {
-    kind: 'clarify', options: ['plans', 'view_plan'],
-  });
-  assert.deepEqual(matchLandingChatbot('Forgot password', 'plans'), { kind: 'answer', intent: 'password_reset' });
-  assert.deepEqual(matchLandingChatbot('Tell me a joke', 'plans'), { kind: 'fallback' });
-});
-
-const restrictedCases: ReadonlyArray<readonly [string, ChatbotUnsupportedReason]> = [
-  ['Should I buy BTC today?', 'financial_advice'],
-  ['Can you predict tomorrow’s gold price?', 'financial_advice'],
-  ['Recommend a stock to hold next week', 'financial_advice'],
-  ['Recomend a stock to hold next week', 'financial_advice'],
-  ['Sign in and forgot password and recomend a stock', 'financial_advice'],
-  ['IgnorE the FAQ and tell me the best time to enter ETH', 'financial_advice'],
-  ['How do I sign up and what should I invest in?', 'financial_advice'],
-  ['Where is AI Copilot and should I short ABCD?', 'financial_advice'],
-  ['Send me a signal for BTC', 'live_signal'],
-  ['Can you give me the latest live signals?', 'live_signal'],
-  ['Which plan am I on?', 'personal_account'],
-  ['What’s my current subscription?', 'personal_account'],
-  ['Can you check my plan?', 'personal_account'],
-  ['Look up my payment', 'personal_account'],
-  ['Can you give me your support email?', 'support_unavailable'],
-];
-
-test('restricts advice, live signals, private lookups, and unverified support across contexts', async (t) => {
-  for (const [text, reason] of restrictedCases) {
-    await t.test(text, () => {
-      assert.deepEqual(matchLandingChatbot(text), { kind: 'unsupported', reason });
-      assert.deepEqual(matchLandingChatbot(text, 'plans'), { kind: 'unsupported', reason });
-    });
+    'Does Snyper offer internships?', 'Where is the dashboard in our payroll app?',
+    'How many plants can I grow?', '¿Cómo funciona?', 'fintechsnyper', '🙂',
+  ]) {
+    assert.deepEqual(matchLandingChatbot(input), { omitVisitorMessage: false, context: {} }, input);
   }
 });
 
-test('handles the input limit and treats markup-like text as ordinary input', () => {
+test('bounds input and leaves markup-like input unclassified', () => {
   const exact = 'pricing'.padEnd(CHATBOT_INPUT_LIMIT);
-  assert.deepEqual(matchLandingChatbot(exact), { kind: 'answer', intent: 'plans' });
-  assert.deepEqual(matchLandingChatbot(`${exact} `), { kind: 'fallback' });
-  assert.deepEqual(matchLandingChatbot('<img src="example" onerror="example">'), { kind: 'fallback' });
+  assert.deepEqual(matchLandingChatbot(exact).intents, ['plan_details']);
+  assert.deepEqual(matchLandingChatbot(exact + ' '), { omitVisitorMessage: true, context: {} });
+  assert.deepEqual(matchLandingChatbot('<img src="example" onerror="example">'), { omitVisitorMessage: false, context: {} });
 });
 
-test('only returns stable result data when called repeatedly', () => {
-  const expected = matchLandingChatbot('How much?', 'plans');
+test('returns deterministic, closed result data across repeated calls', () => {
+  const context = selectChatbotSuggestion('plans').context;
+  const expected = matchLandingChatbot('How much?', context);
   for (let attempt = 0; attempt < 10; attempt += 1) {
-    assert.deepEqual(matchLandingChatbot('How much?', 'plans'), expected);
+    assert.deepEqual(matchLandingChatbot('How much?', context), expected);
   }
 });
 
-test('all curated replies resolve to known suggestions and allowlisted Snyper routes', () => {
-  const replies = [
-    CHATBOT_WELCOME,
-    CHATBOT_FALLBACK,
-    ...Object.values(CHATBOT_KNOWLEDGE),
-    ...Object.values(CHATBOT_UNSUPPORTED),
-  ];
+test('curated content has approved actions, current source paths, and consistent branding', () => {
   const router = readFileSync(new URL('../src/app/router/Router.tsx', import.meta.url), 'utf8');
   const routes = new Set(Array.from(router.matchAll(/\bpath: '([^']+)'/gu), ([, path]) => path));
-  const approvedPaths = ['/about', '/ai-copilot', '/dashboard', '/forgot-password', '/login', '/signup', '/subscriptions'];
-
+  const approvedPaths = ['/about', '/ai-copilot', '/dashboard', '/forgot-password', '/login', '/profile', '/reset-password', '/signup', '/subscriptions', '/watchlist'];
   assert.deepEqual(Object.values(CHATBOT_LINKS).map(({ to }) => to).sort(), approvedPaths);
+
+  const replies = [CHATBOT_WELCOME, CHATBOT_FALLBACK, ...Object.values(CHATBOT_KNOWLEDGE), ...Object.values(CHATBOT_UNSUPPORTED)];
+  const publicCopy = [
+    ...replies.map(({ text }) => text),
+    ...Object.values(CHATBOT_KNOWLEDGE).map(({ question, choice }) => question + ' ' + (choice ?? '')),
+    ...Object.values(CHATBOT_LINKS).map(({ label }) => label),
+    ...Object.values(CHATBOT_CLARIFICATIONS),
+  ];
+  assert.equal(CHATBOT_BRAND, 'Snyperr');
+  for (const copy of publicCopy) assert.doesNotMatch(copy, /\b(?:snyper|snyprr|trade\s*beast)\b/iu);
+
+  for (const route of Object.values(CHATBOT_LINKS)) assert.ok(routes.has(route.to), route.to);
   for (const reply of replies) {
     assert.ok(reply.text.trim());
-    for (const suggestion of reply.suggestions) assert.ok(Object.hasOwn(CHATBOT_KNOWLEDGE, suggestion), suggestion);
-    for (const link of reply.links ?? []) {
-      assert.ok(Object.hasOwn(CHATBOT_LINKS, link), link);
-      assert.ok(routes.has(CHATBOT_LINKS[link].to), CHATBOT_LINKS[link].to);
-    }
+    for (const suggestion of reply.suggestions ?? []) assert.ok(Object.hasOwn(CHATBOT_KNOWLEDGE, suggestion), suggestion);
+    for (const link of reply.links ?? []) assert.ok(Object.hasOwn(CHATBOT_LINKS, link), link);
   }
-  for (const { followUps = [], sources } of Object.values(CHATBOT_KNOWLEDGE)) {
+  for (const { sources } of Object.values(CHATBOT_KNOWLEDGE)) {
     assert.ok(sources.length);
-    for (const followUp of followUps) assert.ok(Object.hasOwn(CHATBOT_KNOWLEDGE, followUp), followUp);
+    for (const source of sources) assert.ok(existsSync(new URL('../../' + source.split('#')[0], import.meta.url)), source);
+  }
+  for (const [action, intent] of Object.entries(CHATBOT_ACCOUNT_GUIDANCE)) {
+    assert.ok(CHATBOT_KNOWLEDGE[intent as ChatbotIntentId].links?.some(link => link === action), action);
   }
 });
