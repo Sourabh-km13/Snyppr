@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Personal development notes
+/scratchpad/
+
 # Legacy source retained locally
 /tradebeast (4)/
 

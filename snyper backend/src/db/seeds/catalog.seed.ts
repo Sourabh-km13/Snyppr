@@ -1,4 +1,6 @@
 import type { Database } from '../client.ts';
+import { features } from '../schemas/features.schema.ts';
+import { planFeatures } from '../schemas/plan-features.schema.ts';
 import { plans } from '../schemas/plans.schema.ts';
 import { roles } from '../schemas/roles.schema.ts';
 
@@ -14,5 +16,10 @@ export async function seedCatalogs(db: Database): Promise<void> {
       { code: 'STANDARD', name: 'Standard' },
       { code: 'PREMIUM', name: 'Premium' },
     ]).onConflictDoNothing({ target: plans.code });
+
+    await tx.insert(features).values({ key: 'economic_calendar' }).onConflictDoNothing();
+    await tx.insert(planFeatures).values(['FREE', 'STANDARD', 'PREMIUM'].map((planCode) => ({
+      planCode, featureKey: 'economic_calendar', enabled: true,
+    }))).onConflictDoNothing();
   });
 }

@@ -126,7 +126,9 @@ OTPs use a purpose-bound HMAC-SHA256 with a dedicated secret. Signup grants and 
 
 Compose `requireSession` before `requireRole('ADMIN')` or `requireFeature(db, featureKey)`. The session check loads the current account role from PostgreSQL on each protected request. Active administrators have access to every registered product feature independently of their subscription. Other accounts require an enabled mapping for their current plan. Unknown features return `403 FORBIDDEN` for every role. Missing or invalid sessions return `401 INVALID_SESSION`. Paid plans carry no administrative role. Resource ownership checks apply independently. [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)
 
-The account endpoint scopes its query to the authenticated user ID. When adding APIs for user-owned resources, include the authenticated owner ID alongside the resource ID in the database query. Register each approved feature and its explicit FREE, STANDARD, and PREMIUM mappings in the reviewed migration or seed for that product API. Phase 4 ships both registry tables empty.
+The account endpoint scopes its query to the authenticated user ID. When adding APIs for user-owned resources, include the authenticated owner ID alongside the resource ID in the database query. Register each approved feature and its explicit FREE, STANDARD, and PREMIUM mappings in the reviewed migration or seed for that product API.
+
+The [calendar](CALENDAR.md) is the first registered product feature. After migration `0008`, run the reference seed to register `economic_calendar` and enable it for all three customer plans. Existing disabled mappings survive reseeding. Both list and detail routes require a current session followed by the feature guard, including on cached data. The event catalogue is shared across authorised accounts. No per-user data, credits or new token claims are involved.
 
 ## Implementation and verification log
 

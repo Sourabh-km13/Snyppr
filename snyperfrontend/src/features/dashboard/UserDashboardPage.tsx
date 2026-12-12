@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUpRight, Coins, LoaderCircle, ScanLine } from 'lucide-r
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '@/api/http';
 import { Button } from '@/components/workspace-ui/button';
+import { EconomicCalendarWidget } from '@/components/news/EconomicCalendar';
 import { useAuthStore } from '@/state/useAuthStore';
 import { MarketChart } from '../charts/MarketChart';
 import { InstrumentQuote } from '../charts/InstrumentControls';
@@ -186,6 +187,7 @@ export default function UserDashboardPage() {
           </section>
         </aside>
       </div>
+      <EconomicCalendarWidget />
     </div>
   );
 }

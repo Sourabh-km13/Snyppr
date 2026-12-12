@@ -30,7 +30,9 @@ The default health endpoint is `http://127.0.0.1:4000/health`. It returns `200` 
 
 For a schema change, update the corresponding table file under `src/db/schemas/` and run `npm run db:generate -- --name=describe_change`. Review the generated SQL and include it with the Drizzle metadata when committing the change. Apply committed migrations with `npm run db:migrate`. The custom overlap migration uses PostgreSQL's `btree_gist` extension. The database migration account needs permission to install it. [Drizzle migrations](https://orm.drizzle.team/docs/migrations)
 
-`npm run db:seed` inserts missing `USER` and `ADMIN` role records and `FREE`, `STANDARD`, and `PREMIUM` plan records in a transaction. It preserves existing catalog values and can be rerun. The feature registry starts empty. The seed covers reference catalogs only.
+`npm run db:seed` inserts missing roles, plans, the `economic_calendar` feature and enabled mappings for FREE, STANDARD and PREMIUM in a transaction. It preserves existing catalog values and can be rerun. The seed covers reference catalogs only.
+
+Calendar reads and polling default to disabled. After migration and seed, configure the publisher list and a public organisation contact URL. Use `npm run calendar:sync` for a bounded initial import. See [Calendar configuration, coverage and API](docs/CALENDAR.md) before enabling reads.
 
 ## Local admin account
 

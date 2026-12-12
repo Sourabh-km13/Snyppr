@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { and, eq } from 'drizzle-orm';
+import { pino } from 'pino';
+import { createApp } from '../src/app.ts';
+import { calendarSyncState as state } from '../src/db/schemas/calendar-sync-state.schema.ts';
+import { economicEvents as events } from '../src/db/schemas/economic-events.schema.ts';
+import { planFeatures } from '../src/db/schemas/plan-features.schema.ts';
+import { subscriptions } from '../src/db/schemas/subscriptions.schema.ts';
+import { users } from '../src/db/schemas/users.schema.ts';
+import { createSessionService } from '../src/modules/auth/services/session.service.ts';
+import { hashPassword } from '../src/modules/auth/utils/credential.util.ts';
+import { claimStream, finishStream, saveFigures, saveSchedule, trimHistory } from '../src/modules/calendar/calendar.repository.ts';
+import { createCalendarRouter } from '../src/modules/calendar/calendar.routes.ts';
+import type { Release } from '../src/modules/calendar/catalogue.ts';
+import { isoDay, plusDays } from '../src/modules/calendar/dates.ts';
+import { UpstreamError } from '../src/modules/calendar/reader.ts';
+import { syncDue } from '../src/modules/calendar/sync.service.ts';
+import { useTestDatabase } from './database-fixture.ts';
+
+const { db, pool } = useTestDatabase();
+const logger = pino({ level: 'silent' });
+const today = isoDay(new Date());
+const tomorrow = plusDays(today, 1);
+const signal = new AbortController().signal;
+
+test('calendar reads use current session and plan, report outages and share one local snapshot', async (t) => {
+  let clock = Date.now();
+  const sessions = createSessionService({
+    db, accessSecret: Buffer.alloc(32, 2), rateSecret: Buffer.alloc(32, 3),
+    issuer: 'https://app.example.test', clock: () => new Date(clock),
+  });
+  const calendarRouter = createCalendarRouter(db, sessions, ['bea', 'eurostat']);
+  const app = createApp({ logger, calendarRouter, checkDatabase: () => pool.query('SELECT 1') });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  await once(server, 'listening');
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  const list = '?from=' + tomorrow + '&to=' + plusDays(today, 2) + '&timeZone=Asia%2FKolkata';
+  const get = (path: string, token = '') => fetch('http://127.0.0.1:' + addr.port + '/api/v1/calendar/events' + path, {
+    headers: token ? { Authorization: 'Bearer ' + token } : {},
+  });
+  const password = 'Calendar test password';
+  const passwordHash = await hashPassword(password);
+  async function createAccount(label: string, paid?: string, expired = false) {
+    const email = label + '@example.test';
+    const [account] = await db.insert(users).values({
+      email, fullName: label, phone: '+919876543210', roleCode: label === 'admin' ? 'ADMIN' : 'USER',
+      passwordHash, emailVerifiedAt: new Date(),
+    }).returning();
+    assert.ok(account);
+    const endsAt = new Date(clock + (expired ? -1 : 1) * 60000);
+    if (paid) await db.insert(subscriptions).values({
+      userId: account.id, planCode: paid, startsAt: new Date(clock - 120000), endsAt, scheduledEndsAt: endsAt,
+    });
+    return (await sessions.signIn(email, password, '192.0.2.9')).accessToken;
+  }
+  const free = await createAccount('free');
+  assert.equal((await get(list)).status, 401);
+  assert.equal((await get('/bad?timeZone=UTC', 'invalid')).status, 401);
+  assert.equal((await get(list, free)).status, 503);
+  assert.equal((await get('/bad?timeZone=UTC', free)).status, 400);
+  assert.equal((await get(list + '&timeZone=UTC', free)).status, 400);
+  assert.equal((await get('?from=1900-01-01&to=1900-01-02&timeZone=UTC', free)).status, 400);
+
+  let pulls = 0;
+  const read = async (stream: string) => {
+    pulls++;
+    const body = stream === 'bea'
+      ? 'SUMMARY:Personal Income and Outlays, November 2026\nDTSTART:' + today.replaceAll('-', '') + 'T230000Z'
+      : 'SUMMARY:Inflation (HICP)\nDTSTART;VALUE=DATE:' + tomorrow.replaceAll('-', '');
+    return 'BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:test\n' + body + '\nEND:VEVENT\nEND:VCALENDAR';
+  };
+  const sync = () => syncDue(db, logger, ['bea', 'eurostat'], read, signal);
+  await Promise.all([sync(), sync()]);
+  await sync();
+  assert.equal(pulls, 2);
+  const response = await get(list, free);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const { events: rows, meta } = await response.json();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].displayDate, tomorrow);
+  assert.equal(rows[1].precision, 'date_only');
+  assert.equal(meta.sources[0].freshness, 'fresh');
+  const detail = '/' + rows[0].id + '?timeZone=Asia%2FKolkata';
+  assert.deepEqual((await (await get(detail, free)).json()).event, rows[0]);
+  assert.equal((await get('/00000000-0000-0000-0000-000000000000?timeZone=UTC', free)).status, 404);
+  assert.deepEqual((await (await get(list.replace('Asia%2FKolkata', 'UTC'), free)).json()).events, [rows[1]]);
+  const empty = '?from=' + plusDays(today, 4) + '&to=' + plusDays(today, 6) + '&timeZone=UTC';
+  assert.deepEqual((await (await get(empty, free)).json()).events, []);
+  const admin = await createAccount('admin');
+  const expired = await createAccount('expired', 'PREMIUM', true);
+  const standard = await createAccount('standard', 'STANDARD');
+  const premium = await createAccount('premium', 'PREMIUM');
+  for (const token of [admin, standard, premium, expired]) {
+    assert.deepEqual((await (await get(list, token)).json()).events, rows);
+  }
+  const mapping = and(eq(planFeatures.featureKey, 'economic_calendar'), eq(planFeatures.planCode, 'FREE'));
+  await db.update(planFeatures).set({ enabled: false }).where(mapping);
+  assert.equal((await get(list, free)).status, 403);
+  assert.equal((await get(detail, expired)).status, 403);
+  await db.delete(planFeatures).where(mapping);
+  assert.equal((await get(detail, free)).status, 403);
+  assert.equal((await get(detail, admin)).status, 200);
+  await db.update(users).set({ status: 'SUSPENDED' }).where(eq(users.email, 'standard@example.test'));
+  assert.equal((await get(detail, standard)).status, 401);
+  await sessions.logout(await sessions.authenticate(premium));
+  assert.equal((await get(list, premium)).status, 401);
+  assert.equal(pulls, 2);
+
+  // Advance the persisted due time instead of sleeping through repeated worker restarts.
+  const lastSuccess = new Date(Date.now() - 7 * 86400000);
+  await db.update(state).set({ lastSuccess }).where(eq(state.stream, 'bea'));
+  for (const [index, minutes] of [15, 30, 60, 120, 240, 360, 360, 1440].entries()) {
+    await db.update(state).set({ nextDueAt: new Date(0) }).where(eq(state.stream, 'bea'));
+    const before = Date.now();
+    const failed = await syncDue(db, logger, ['bea'], async () => {
+      if (minutes === 1440) throw new UpstreamError('http_403');
+      throw new Error('timeout');
+    }, new AbortController().signal);
+    assert.equal(failed, false);
+    const [retry] = await db.select().from(state).where(eq(state.stream, 'bea'));
+    assert.ok(retry);
+    assert.equal(retry.failures, index + 1);
+    assert.deepEqual(retry.lastSuccess, lastSuccess);
+    assert.ok(retry.nextDueAt.getTime() >= before + minutes * 60000);
+    assert.ok(retry.nextDueAt.getTime() <= Date.now() + (minutes + 1) * 60000);
+    await sync();
+    assert.equal(pulls, 2);
+  }
+  const stale = await (await get(list, admin)).json();
+  assert.deepEqual(stale.events, rows);
+  assert.equal(stale.meta.sources[0].freshness, 'stale');
+  assert.equal(stale.meta.sources[0].degraded, true);
+  assert.equal(JSON.stringify(stale).includes('timeout'), false);
+  await db.update(state).set({ nextDueAt: new Date(0) }).where(eq(state.stream, 'bea'));
+  await sync();
+  assert.equal(pulls, 3);
+  const [recovered] = await db.select().from(state).where(eq(state.stream, 'bea'));
+  assert.equal(recovered?.failures, 0);
+  assert.deepEqual((await (await get(list, admin)).json()).events, rows);
+  assert.equal((await (await get(list, admin)).json()).meta.sources[0].degraded, false);
+  const dense = plusDays(today, 5);
+  await db.insert(events).values(Array.from({ length: 501 }, (_, i) => ({
+    source: 'eurostat', occurrenceKey: 'dense/' + i, seriesKey: 'hicp', sourceDate: dense, status: 'scheduled' as const,
+  })));
+  assert.equal((await get(empty, admin)).status, 422);
+  await db.delete(events).where(eq(events.sourceDate, dense));
+  clock += 16 * 60000;
+  assert.equal((await get(list, admin)).status, 401);
+});
+
+test('lease fencing, transaction rollback and conservative reconciliation preserve identities', async () => {
+  const lease = await claimStream(db, 'ons');
+  assert.ok(lease);
+  assert.equal(await claimStream(db, 'ons'), undefined);
+  await db.update(state).set({ leaseUntil: new Date(0) }).where(eq(state.stream, 'ons'));
+  const next = await claimStream(db, 'ons');
+  assert.ok(next);
+  const day = plusDays(today, 3);
+  const release: Release = {
+    seriesKey: 'ukGdp', occurrenceKey: 'uk-gdp', referencePeriod: '2026-09', sourceDate: day,
+    scheduledAt: new Date(day + 'T07:00Z'), sequence: 2, status: 'scheduled',
+  };
+  const find = async () => (await db.select().from(events).where(eq(events.occurrenceKey, 'uk-gdp')))[0]!;
+  assert.equal(await finishStream(db, lease, 1, null, async () => { throw new Error('obsolete worker ran'); }), false);
+  await assert.rejects(finishStream(db, next, 1, null, async (tx) => {
+    await saveSchedule(tx, 'ons', [release], new Date());
+    throw new Error('rollback');
+  }), /rollback/);
+  assert.equal(await find(), undefined);
+  await finishStream(db, next, 1, null, (tx) => saveSchedule(tx, 'ons', [release], new Date()));
+  const original = await find();
+  const save = (row: Release) => db.transaction((tx) => saveSchedule(tx, 'ons', [row], new Date()));
+  await save(release);
+  assert.equal((await find()).revision, 1);
+  await assert.rejects(save({ ...release, sequence: 1 }), /Conflicting/);
+  await assert.rejects(save({ ...release, occurrenceKey: 'changed' }), /replacement/);
+  const moved = { ...release, scheduledAt: new Date(day + 'T08:00Z'), sequence: 3 };
+  await save(moved);
+  assert.equal((await find()).id, original.id);
+  assert.equal((await find()).revision, 2);
+  await save({ ...release, referencePeriod: '2026-10', occurrenceKey: 'another' });
+  assert.equal((await find()).status, 'unknown');
+  await save({ ...moved, status: 'cancelled' });
+  assert.equal((await find()).status, 'cancelled');
+});
+
+test('delayed enrichment retains original previous, updates revisions once and trims old history', async () => {
+  const date = new Date('2026-12-16T07:00Z');
+  const [row] = await db.insert(events).values({
+    source: 'ons', occurrenceKey: 'uk-inflation', seriesKey: 'ukCpi', referencePeriod: '2026-11',
+    sourceDate: '2026-12-16', scheduledAt: date, status: 'scheduled',
+  }).returning();
+  assert.ok(row);
+  const find = async () => (await db.select().from(events).where(eq(events.id, row.id)))[0];
+  const update = (value: string, minutes: number) => db.transaction((tx) => saveFigures(tx, 'D7G7', {
+    publicationDate: '2026-12-16', values: new Map([
+      ['2026-10', { value, preliminary: false }], ['2026-11', { value: '0', preliminary: false }],
+    ]),
+  }, new Date(date.getTime() + minutes * 60000)));
+  await update('1.2', 5);
+  assert.deepEqual((await find())?.observations, {});
+  await update('1.2', 16);
+  await update('1.3', 20);
+  await update('1.3', 25);
+  const enriched = await find();
+  assert.equal(enriched?.revision, 3);
+  assert.equal(enriched?.observations.D7G7?.actual, '0');
+  assert.equal(enriched?.observations.D7G7?.previous, '1.2');
+  assert.equal(enriched?.observations.D7G7?.revisedPrevious, '1.3');
+  await db.transaction((tx) => trimHistory(tx, new Date('2027-06-30')));
+  assert.equal(await find(), undefined);
+});
+
+test('a malformed schedule keeps last success and HTTP rate limits postpone retry', async () => {
+  const coverage = [{ seriesKey: 'fomc', from: today, to: tomorrow, partial: true }];
+  await db.insert(state).values({ stream: 'fed', coverage, lastSuccess: new Date(1000), nextDueAt: new Date(0) });
+  assert.equal(await syncDue(db, logger, ['fed'], async () => 'invalid', signal), false);
+  const [failed] = await db.select().from(state).where(eq(state.stream, 'fed'));
+  assert.equal(failed?.failure, 'format');
+  assert.deepEqual(failed?.coverage, coverage);
+  assert.deepEqual(failed?.lastSuccess, new Date(1000));
+  const before = Date.now();
+  await db.update(state).set({ nextDueAt: new Date(0) }).where(eq(state.stream, 'fed'));
+  await syncDue(db, logger, ['fed'], async () => { throw new UpstreamError('http_429', 7200000); }, signal);
+  const [limited] = await db.select().from(state).where(eq(state.stream, 'fed'));
+  assert.ok(limited && limited.nextDueAt.getTime() >= before + 7200000);
+});
+
+test('a denied first jobs schedule skips both observation requests', async () => {
+  const requested: string[] = [];
+  const result = await syncDue(db, logger, ['bls-jobs'], async stream => {
+    requested.push(stream);
+    throw new UpstreamError('http_403');
+  }, signal);
+  assert.equal(result, false);
+  assert.deepEqual(requested, ['bls-jobs']);
+});

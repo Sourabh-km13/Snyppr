@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { lazy, Suspense, useRef, useState, useEffect, useCallback } from 'react';
 import { TrendingUp, ArrowRight, BarChart2, ShieldCheck, Quote, ChevronLeft, ChevronRight, Menu, X, Check, Sparkles, Gift, Target, Clock, Star, Send, AlertCircle } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { GlassCard } from '../../components/ui/GlassCard';
@@ -7,7 +7,8 @@ import { ThemeToggle } from '../../components/ui/ThemeToggle';
 import { useSubscriptionPlans } from '../../hooks/useSubscriptionsQuery';
 import { submitContactMessage } from '../../preview/contact';
 
-import { LandingChatbot } from '../../components/chatbot/LandingChatbot';
+// The chat engine and its classifier load as a separate chunk alongside, not inside, the landing bundle.
+const LandingChatbot = lazy(() => import('../../components/chatbot/LandingChatbot').then(module => ({ default: module.LandingChatbot })));
 import heroVideo from '../../assets/hero.mp4';
 import { useAuthStore } from '../../state/useAuthStore';
 import { useUIStore } from '../../state/useUIStore';
@@ -1009,7 +1010,7 @@ export default function LandingPage() {
         </p>
       </footer>
 
-      <LandingChatbot />
+      <Suspense fallback={null}><LandingChatbot /></Suspense>
     </div>
   );
 }
