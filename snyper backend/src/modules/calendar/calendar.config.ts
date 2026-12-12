@@ -1,0 +1,19 @@
+import { publishers, type Source } from './catalogue.ts';
+
+function flag(value: string | undefined, key: string) {
+  if (value === undefined || value === 'false') return false;
+  if (value === 'true') return true;
+  throw new Error(key + ' must be true or false');
+}
+
+export function readCalendarConfig(env: NodeJS.ProcessEnv) {
+  const enabled = flag(env.CALENDAR_ENABLED, 'CALENDAR_ENABLED');
+  const sync = flag(env.CALENDAR_SYNC_ENABLED, 'CALENDAR_SYNC_ENABLED');
+  const sources = [...new Set(env.CALENDAR_SOURCES?.split(',').map((s) => s.trim()) ?? Object.keys(publishers))];
+  if (!sources.every((s): s is Source => Object.hasOwn(publishers, s))) throw new Error('Invalid CALENDAR_SOURCES');
+  const contact = env.CALENDAR_CONTACT_URL ?? '';
+  if (sync && (!/^https:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/[\w./-]*)?$/.test(contact) || contact.length > 200 || !URL.canParse(contact))) {
+    throw new Error('Calendar sync requires a public HTTPS CALENDAR_CONTACT_URL');
+  }
+  return { enabled, sync, sources, agent: 'SnyperCalendar/1.0 (+' + contact + ')' };
+}

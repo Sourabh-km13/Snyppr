@@ -1,0 +1,96 @@
+import type { Logger } from 'pino';
+import type { Database, Transaction } from '../../db/client.ts';
+import type { Coverage } from '../../db/schemas/calendar-sync-state.schema.ts';
+import { claimStream, finishStream, normalize, saveFigures, saveSchedule, trimHistory } from './calendar.repository.ts';
+import { catalogue, measureKeys, measures, type Measure, type Source } from './catalogue.ts';
+import { parseSubscription } from './ical.ts';
+import { parseFigures } from './figures.ts';
+import { parseBls, parseFed, parsePetroleum } from './us-schedules.ts';
+import { UpstreamError, type Reader } from './reader.ts';
+
+const hour = 3600000;
+
+export function schedule(source: Source, body: string, now: Date) {
+  const rows = source === 'fed' ? parseFed(body, now) : source === 'eia' ? parsePetroleum(body, now)
+    : source === 'bls-cpi' || source === 'bls-jobs' ? parseBls(source, body) : parseSubscription(source, body);
+  return normalize(source, rows, now);
+}
+
+export function streamsFor(sources: Source[]) {
+  return measureKeys.filter((key) => sources.includes(catalogue[measures[key].series].source));
+}
+
+type Stream = Source | Measure | 'retention';
+
+async function runStream(db: Database, logger: Logger, stream: Stream, read: Reader, signal: AbortSignal) {
+  const lease = await claimStream(db, stream);
+  if (!lease) return;
+  let stage = 'network';
+  try {
+    const body = stream === 'retention' ? '' : await read(stream, signal);
+    signal.throwIfAborted();
+    const now = new Date();
+    stage = 'format';
+    let write: (tx: Transaction) => Promise<Coverage[]>;
+    let count = 0;
+    if (stream === 'retention') {
+      write = (tx) => trimHistory(tx, now);
+    } else if (Object.hasOwn(measures, stream)) {
+      const key = stream as Measure;
+      const figures = parseFigures(key, body);
+      count = figures.values.size;
+      write = (tx) => saveFigures(tx, key, figures, now);
+    } else {
+      const source = stream as Source;
+      const rows = schedule(source, body, now);
+      count = rows.length;
+      write = (tx) => saveSchedule(tx, source, rows, now);
+    }
+    stage = 'reconciliation';
+    const saved = await finishStream(db, lease, (stream === 'retention' ? 24 : 6) * hour, null, write);
+    if (saved) logger.info({ stream, count }, 'Calendar stream updated');
+    else logger.warn({ stream }, 'Calendar lease superseded');
+    return saved;
+  } catch (error) {
+    const code = error instanceof UpstreamError ? error.message : stage;
+    const wait = error instanceof UpstreamError ? error.retryMs : 0;
+    const minimum = ['http_401', 'http_403'].includes(code) ? 24 * hour
+      : Object.hasOwn(measures, stream) && stream !== 'D7G7' ? 4 * hour : 15 * 60000;
+    const delay = Math.max(minimum, wait, Math.min(6 * hour, 900000 * 2 ** Math.min(lease.failures, 5)));
+    await finishStream(db, lease, delay + Math.floor(Math.random() * 60000), code);
+    logger.warn({ stream, code }, 'Calendar update failed, retaining prior snapshot');
+    return false;
+  }
+}
+
+export async function syncDue(db: Database, logger: Logger, sources: Source[], read: Reader, signal: AbortSignal) {
+  let succeeded = true;
+  for (const stream of [...sources, ...streamsFor(sources), 'retention'] as Stream[]) {
+    if (signal.aborted) return false;
+    try {
+      if (await runStream(db, logger, stream, read, signal) === false) succeeded = false;
+    } catch {
+      succeeded = false;
+      logger.error({ stream }, 'Calendar database operation failed');
+    }
+  }
+  return succeeded;
+}
+
+export function startCalendar(db: Database, logger: Logger, sources: Source[], reader: Reader) {
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  async function run() {
+    await syncDue(db, logger, sources, reader, controller.signal);
+    if (!controller.signal.aborted) {
+      timer = setTimeout(() => { pending = run(); }, 5 * 60000);
+      timer.unref();
+    }
+  }
+  let pending = run();
+  return async () => {
+    clearTimeout(timer);
+    controller.abort();
+    await pending;
+  };
+}

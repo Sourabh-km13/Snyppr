@@ -13,6 +13,10 @@ import { readConfig } from './config.ts';
 import { createDatabase } from './db/client.ts';
 import { scheduleDatabaseMaintenance } from './db/maintenance.ts';
 import { createUsersRouter } from './modules/users/users.routes.ts';
+import { readCalendarConfig } from './modules/calendar/calendar.config.ts';
+import { createCalendarRouter } from './modules/calendar/calendar.routes.ts';
+import { calendarReader } from './modules/calendar/reader.ts';
+import { startCalendar } from './modules/calendar/sync.service.ts';
 
 import { createSetupRouter } from './modules/trade-setups/setup.routes.ts';
 import { startSetupTracking } from './modules/trade-setups/setup-tracking.service.ts';
@@ -25,6 +29,7 @@ loadEnvironment({ quiet: true });
 
 function start() {
   const config = readConfig(process.env);
+  const calendar = readCalendarConfig(process.env);
   const authConfig = readAuthConfig(process.env);
   const logger = pino({ level: config.logLevel });
   const { db, pool } = createDatabase(config.databaseUrl);
@@ -44,13 +49,17 @@ function start() {
   const adminRouter = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl)
     ? createAdminRouter(db, sessions) : undefined;
   const telegram = readSetupTelegram(process.env);
-  const app = createApp({ logger, authRouter, usersRouter, adminRouter, setupRouter: createSetupRouter(db, sessions, telegram), checkDatabase: () => pool.query('SELECT 1') });
+  const calendarRouter = calendar.enabled ? createCalendarRouter(db, sessions, calendar.sources) : undefined;
+  const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter,
+    setupRouter: createSetupRouter(db, sessions, telegram), checkDatabase: () => pool.query('SELECT 1') });
+  let stopCalendar: (() => Promise<void>) | undefined;
   let stopTelegram: (() => Promise<void>) | undefined;
   let stopAnalysis: (() => Promise<void>) | undefined;
   let stopTracking: (() => Promise<void>) | undefined;
   let stopCleanup: (() => Promise<void>) | undefined;
   const server = app.listen(config.port, config.host, () => {
     stopCleanup = scheduleDatabaseMaintenance(db, logger);
+    if (calendar.sync) stopCalendar = startCalendar(db, logger, calendar.sources, calendarReader(calendar.agent));
     stopTracking = startSetupTracking(db, logger);
     stopAnalysis = startSetupAnalysis(db, logger, process.env);
     stopTelegram = startSetupTelegram(db, logger, telegram);
@@ -67,7 +76,7 @@ function start() {
   const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    const cleanup = Promise.all([stopCleanup?.(), stopTracking?.(), stopAnalysis?.(), stopTelegram?.()]);
+    const cleanup = Promise.all([stopCleanup?.(), stopTracking?.(), stopAnalysis?.(), stopTelegram?.(), stopCalendar?.()]);
     server.close(() => {
       void Promise.resolve(cleanup).then(() => pool.end()).catch(() => {
         logger.error('Failed to close PostgreSQL connections');
