@@ -1,18 +1,22 @@
 # Market calendar backend
 
-## Run locally
+## Activation and rollback
 
 Use Node 24 with the [backend setup](../README.md). Run `npm run db:migrate` through `0008_market_calendar`, then `npm run db:seed`. Check that `economic_calendar` has all three intended mappings. No new packages, accounts or subscription fees are required.
 
 1. Keep `CALENDAR_ENABLED=false` during initialization. Set `CALENDAR_SOURCES=bea,ons,eurostat,bls-cpi,bls-jobs,fed,eia` or a comma-separated subset. Omitting the variable selects all seven. The same list controls reads and imports. Removing a schedule hides its data and disables associated figures.
 2. Set `CALENDAR_CONTACT_URL` to the organisation's public HTTPS contact page and `CALENDAR_SYNC_ENABLED=true` only where publisher access is intended. Use a public URL without personal information, credentials or query parameters. Every request identifies SnyperCalendar.
 3. Run `npm run calendar:sync` for one pass over due streams, including available history. The command returns nonzero on attempted failures. It cannot force a refresh through an active lease or backoff. Use the same command from an existing scheduler if the API sleeps. The API process also checks on startup and five minutes after each pass when sync is enabled.
-4. Inspect the following query. Verify a sample of dates and required notices before switching `CALENDAR_ENABLED=true` and restarting. Both flags default to false. Disabled routes return 404. The frontend remains unchanged in this phase.
+4. Inspect the following query. Verify a sample of dates and required notices before switching `CALENDAR_ENABLED=true` and restarting. Both flags default to false. Disabled routes return 404. Release the frontend with the API available, then check an authenticated date range and event link, News and the Charts widget. Use the reference seed only in a release environment. Never load development accounts, test fixtures or browser snapshots.
 
 ```sql
 SELECT stream, last_success, next_due_at, failure, failures, coverage
 FROM calendar_sync_state ORDER BY stream;
 ```
+
+The operator running the worker should investigate missing streams, overdue checks, repeated failures and unexpected drops in coverage. Compare the query with the configured list, associated figures and retention. Check again after the first six-hour cycle. A skipped pass during backoff can exit successfully. Monitor last success independently of the process exit status.
+
+**BLS access** — Both schedule tables returned HTTP 403 during local verification. Public browser access and successful series API calls do not establish automated schedule access. Where denied, use `CALENDAR_SOURCES=bea,ons,eurostat,fed,eia` for both processes. This excludes US CPI, payrolls and unemployment. Seek publisher guidance before re-enabling the affected sources. Verify a successful schedule import and period match before announcing coverage. Never substitute demonstration dates or change client identity to bypass a denial.
 
 ## Read contract
 
@@ -46,4 +50,4 @@ Each stream normally runs every six hours, including figure rechecks for revisio
 
 A 90-second fenced lease protects each stream. Fetch outside the transaction. Commit rows and coverage together. Reject identity conflicts, lower sequences and malformed snapshots. A missing future event becomes uncertain. A failed snapshot keeps last-good data, flags degradation and becomes stale 12 hours after success. Logs contain stream, count or failure class. Check failures and missing coverage per publisher. Fix parser changes against fixtures before resuming. Daily retention removes events older than 180 days plus a two-day zone buffer. No raw payloads are retained.
 
-Stop polling with the sync flag. Disable reads with the API flag or suppress individual sources with the allowlist. Restart after configuration changes. Preserve the additive tables on rollback. For withdrawn rights, suppress affected sources immediately and coordinate any required purge with the database owner.
+Stop polling with the sync flag and pause external jobs. Disable reads with the API flag or suppress individual sources with the allowlist. Restart after configuration changes. Verify disabled routes return 404 and newly opened clients show unavailable coverage. Keep the unavailable UI in place to avoid restoring simulated releases. Preserve the additive tables on rollback. For withdrawn rights, suppress affected sources immediately and coordinate any required purge with the database owner.

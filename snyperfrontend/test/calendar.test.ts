@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  canCountDown, coverageOf, defaultFilters, eventSchema, formatTime, localDay, matches, monthRange, plusDays, shiftMonth, weekStart,
+  canCountDown, countdown, coverageOf, defaultFilters, eventSchema, formatTime, localDay, matches, monthRange, plusDays, shiftMonth, weekStart,
   type CalendarEvent, type CalendarMeta, type CalendarPreferences,
 } from '../src/features/calendar/calendar-model.ts';
 import { fxOpen, sessionDay } from '../src/features/calendar/sessions.ts';
@@ -59,8 +59,23 @@ test('coverage stays partial and stale sources cannot produce confirmed upcoming
   const now = Date.parse(meta.serverNow);
   assert.ok(canCountDown(event, meta, now));
   assert.equal(canCountDown({ ...event, status: 'provisional' }, meta, now), false);
-  meta.sources[0]!.degraded = true;
-  assert.equal(canCountDown(event, meta, now), false);
+  const source = meta.sources[0]!;
+  const complete = { ...source, coverage: source.coverage.map(item => ({ ...item, quality: 'covered' as const })) };
+  assert.equal(coverageOf({ ...meta, sources: [complete] }, day), 'covered');
+  for (const delayed of [{ ...complete, degraded: true }, { ...complete, freshness: 'stale' as const }]) {
+    const snapshot = { ...meta, sources: [delayed] };
+    assert.equal(canCountDown(event, snapshot, now), false);
+    assert.equal(coverageOf(snapshot, day), 'partial');
+  }
+});
+
+test('countdowns never round up to the next day or extend past the scheduled instant', () => {
+  const at = event.scheduledAt!;
+  const end = Date.parse(at);
+  assert.equal(countdown(at, end - 86_399_000), 'In 23h 59m');
+  assert.equal(countdown(at, end - 1), 'In under a minute');
+  assert.equal(countdown(at, end), 'Scheduled time passed');
+  assert.equal(canCountDown(event, meta, end), false);
 });
 
 test('FX sessions respect DST in both hemispheres, mismatch weeks and weekend boundaries', () => {
@@ -76,4 +91,8 @@ test('FX sessions respect DST in both hemispheres, mismatch weeks and weekend bo
   assert.ok(sessionDay('2026-11-07', 'America/New_York').tracks.every(track => track.spans.length === 0));
   const day = sessionDay('2026-11-01', 'America/New_York');
   assert.equal(day.end - day.start, 25 * 3_600_000);
+  const spring = sessionDay('2026-03-08', 'America/New_York');
+  assert.equal(spring.end - spring.start, 23 * 3_600_000);
+  const overlap = hours('2026-03-10', 'London')[0]!.end - hours('2026-03-10', 'New York')[0]!.start;
+  assert.equal(overlap, 5 * 3_600_000);
 });

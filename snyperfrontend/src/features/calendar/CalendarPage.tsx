@@ -181,10 +181,11 @@ function CalendarWorkspace({ userId }: { userId: string }) {
         <p>{!todayCoverage || todayCoverage === 'unavailable' ? 'Coverage unavailable for today' : todayCoverage === 'partial' && !counts.length
           ? 'No matching releases listed · incomplete coverage' : counts.filter(event => event.importance === 'high').length + ' high priority among matching releases'}</p>
       </article>
-      <article className="mc-panel mc-summary"><p className="mc-eyebrow"><Sparkles size={14} aria-hidden /> Next confirmed release</p>
+      <article className="mc-panel mc-summary"><p className="mc-eyebrow"><Sparkles size={14} aria-hidden /> {next?.importance === 'medium' ? 'Next medium-priority release' : 'Next high-priority release'}</p>
         {next ? <><button type="button" className="mc-event-action mc-next" onClick={() => open(next.id)}>{next.title}</button>
           <p>{formatDay(next.displayDate, short)} · {timing(next, zone)} <Importance value={next.importance} /></p>
-          {next.scheduledAt && <p className="mc-countdown">{countdown(next.scheduledAt, now)}</p>}</>
+          {next.scheduledAt && <p className="mc-countdown">{countdown(next.scheduledAt, now)}</p>}
+          {next.importance === 'medium' && <p>No confirmed high-priority match in this outlook.</p>}</>
           : <><strong className="mc-next">{weekData ? 'No confirmed release time' : 'Schedule unavailable'}</strong>
             <p>{weekData ? 'Among matching High and Medium releases in the covered outlook.' : 'Waiting for current schedule coverage.'}</p></>}
       </article>
@@ -194,10 +195,11 @@ function CalendarWorkspace({ userId }: { userId: string }) {
           const dayCoverage = weekData && coverageOf(weekData.meta, { from: day, to: plusDays(day, 1) });
           const count = dayCoverage && dayCoverage !== 'unavailable' ? events.length + (dayCoverage === 'partial' ? '+' : '') : '—';
           return <button type="button" key={day} aria-pressed={day === selected} aria-label={dayLabel(day) + ', ' +
-            (count === '—' ? 'coverage unavailable' : count + ' matching releases')} onClick={() => pick(day)}>
+            (count === '—' ? 'coverage unavailable' : events.length + ' matching releases' + (dayCoverage === 'partial' ? ', incomplete coverage' : ''))} onClick={() => pick(day)}>
             <span>{formatDay(day, { weekday: 'short' })}</span><strong>{Number(day.slice(-2))}</strong>
             <small data-high={events.some(event => event.importance === 'high')}>{count}</small></button>;
         })}</div>
+        {weekData && coverageOf(weekData.meta, outlookRange) !== 'covered' && <p>Incomplete coverage · + marks a minimum count</p>}
       </article>
     </section>
 

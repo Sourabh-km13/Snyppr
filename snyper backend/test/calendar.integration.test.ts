@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { pino } from 'pino';
 import { createApp } from '../src/app.ts';
 import { calendarSyncState as state } from '../src/db/schemas/calendar-sync-state.schema.ts';
@@ -111,8 +111,26 @@ test('calendar reads use current session and plan, report outages and share one 
   assert.equal((await get(list, premium)).status, 401);
   assert.equal(pulls, 2);
 
-  await db.update(state).set({ lastSuccess: sql`now() - interval '13 hours'`, nextDueAt: new Date(0) }).where(eq(state.stream, 'bea'));
-  await syncDue(db, logger, ['bea'], async () => { throw new Error('timeout'); }, signal);
+  // Advance the persisted due time instead of sleeping through repeated worker restarts.
+  const lastSuccess = new Date(Date.now() - 7 * 86400000);
+  await db.update(state).set({ lastSuccess }).where(eq(state.stream, 'bea'));
+  for (const [index, minutes] of [15, 30, 60, 120, 240, 360, 360, 1440].entries()) {
+    await db.update(state).set({ nextDueAt: new Date(0) }).where(eq(state.stream, 'bea'));
+    const before = Date.now();
+    const failed = await syncDue(db, logger, ['bea'], async () => {
+      if (minutes === 1440) throw new UpstreamError('http_403');
+      throw new Error('timeout');
+    }, new AbortController().signal);
+    assert.equal(failed, false);
+    const [retry] = await db.select().from(state).where(eq(state.stream, 'bea'));
+    assert.ok(retry);
+    assert.equal(retry.failures, index + 1);
+    assert.deepEqual(retry.lastSuccess, lastSuccess);
+    assert.ok(retry.nextDueAt.getTime() >= before + minutes * 60000);
+    assert.ok(retry.nextDueAt.getTime() <= Date.now() + (minutes + 1) * 60000);
+    await sync();
+    assert.equal(pulls, 2);
+  }
   const stale = await (await get(list, admin)).json();
   assert.deepEqual(stale.events, rows);
   assert.equal(stale.meta.sources[0].freshness, 'stale');
@@ -120,6 +138,9 @@ test('calendar reads use current session and plan, report outages and share one 
   assert.equal(JSON.stringify(stale).includes('timeout'), false);
   await db.update(state).set({ nextDueAt: new Date(0) }).where(eq(state.stream, 'bea'));
   await sync();
+  assert.equal(pulls, 3);
+  const [recovered] = await db.select().from(state).where(eq(state.stream, 'bea'));
+  assert.equal(recovered?.failures, 0);
   assert.deepEqual((await (await get(list, admin)).json()).events, rows);
   assert.equal((await (await get(list, admin)).json()).meta.sources[0].degraded, false);
   const dense = plusDays(today, 5);

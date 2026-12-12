@@ -31,9 +31,10 @@ export function Importance({ value }: { value: CalendarEvent['importance'] }) {
 }
 
 export function SourceNotes({ meta, rangePartial, zone }: { meta: CalendarMeta; rangePartial: boolean; zone: string }) {
-  const needAttention = meta.sources.some(source => source.degraded || source.freshness !== 'fresh');
+  const delayed = meta.sources.filter(source => source.degraded || source.freshness !== 'fresh');
+  const delayedNames = [...new Set(delayed.map(source => source.institution))];
   return <details className="mc-sources">
-    <summary>{rangePartial ? 'Incomplete coverage' : 'Publisher coverage'}{needAttention ? ' · Source updates delayed' : ''}</summary>
+    <summary>{rangePartial ? 'Incomplete coverage' : 'Publisher coverage'}{delayedNames.length > 0 && ' · Updates delayed for ' + delayedNames.join(', ')}</summary>
     <ul>{meta.sources.map(source => <li key={source.stream}>
       <strong><a href={source.url} target="_blank" rel="noreferrer">{source.institution}</a></strong>
       {' · '}{source.freshness}{source.degraded ? ', latest check failed' : ''}
@@ -116,6 +117,7 @@ export function EventDetail({ event, meta, now, zone, close, copy, feedback, mob
       <button type="button" className="mc-icon" aria-label="Close event details" onClick={close}><X size={18} /></button></div>
     <h3 id="mc-detail-title">{event.title}</h3>
     <p className="mc-muted">{event.institution}</p>
+    {source && (source.degraded || source.freshness !== 'fresh') && <p role="status">Schedule updates delayed. Check the official source before relying on this date.</p>}
     <div className="mc-detail-meta"><Importance value={event.importance} /><span>{statusText(event, now)}</span></div>
     <dl className="mc-detail-facts">
       <div><dt>Release date</dt><dd>{formatDay(event.displayDate, longDay)}</dd></div>
@@ -138,7 +140,7 @@ export function EventDetail({ event, meta, now, zone, close, copy, feedback, mob
         <strong>{figure.label}</strong>
         {figure.actual === null ? <p className="mc-muted">Figure unavailable{health?.degraded ? ' · latest check failed' : ''}.</p> : <>
           <p className="mc-value">{valueWithUnit(figure.actual, figure.unit)}</p>
-          <p className="mc-muted">Latest available vintage{figure.preliminary ? ' · preliminary' : ''}{health?.freshness === 'stale' ? ' · source check overdue' : ''}</p>
+          <p className="mc-muted">Latest available vintage{figure.preliminary ? ' · preliminary' : ''}{health?.degraded ? ' · latest check failed' : health?.freshness === 'stale' ? ' · source check overdue' : ''}</p>
           {figure.previous !== null && <p>First observed previous <strong>{valueWithUnit(figure.previous, figure.unit)}</strong></p>}
           {figure.revisedPrevious !== null && <p>Revised previous <strong>{valueWithUnit(figure.revisedPrevious, figure.unit)}</strong></p>}
           {figure.asOf && <p className="mc-muted">Retrieved {figure.asOf.slice(0, 10)} (UTC)</p>}

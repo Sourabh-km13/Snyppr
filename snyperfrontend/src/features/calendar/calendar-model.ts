@@ -128,6 +128,7 @@ export function coverageOf(meta: CalendarMeta, range: CalendarRange) {
   const intervals = meta.sources.flatMap(source => source.coverage);
   const overlaps = intervals.filter(item => item.from && item.to && item.from < range.to && item.to > range.from);
   if (!overlaps.length) return 'unavailable';
+  if (meta.sources.some(source => source.degraded || source.freshness !== 'fresh' || !source.coverage.length)) return 'partial';
   return intervals.every(item => item.quality === 'covered' && item.from! <= range.from && item.to! >= range.to)
     ? 'covered' : 'partial';
 }
@@ -140,7 +141,10 @@ export function canCountDown(event: CalendarEvent, meta: CalendarMeta, now: numb
 }
 
 export function countdown(instant: string, now: number) {
-  const minutes = Math.max(1, Math.ceil((Date.parse(instant) - now) / 60_000));
+  const remaining = Date.parse(instant) - now;
+  if (remaining <= 0) return 'Scheduled time passed';
+  if (remaining < 60_000) return 'In under a minute';
+  const minutes = Math.floor(remaining / 60_000);
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor(minutes / 60) % 24;
   if (days) return 'In ' + days + 'd ' + hours + 'h';
