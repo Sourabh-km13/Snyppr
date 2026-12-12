@@ -1,3 +1,5 @@
+import { classify, type ClassifierLabel, type LabelScore } from './landingChatbot.classifier.ts';
+import { normalizeText } from './landingChatbot.features.ts';
 import {
   CHATBOT_KNOWLEDGE,
   type ChatbotClarificationId,
@@ -7,6 +9,13 @@ import {
 } from './landingChatbot.knowledge.ts';
 
 export const CHATBOT_INPUT_LIMIT = 300;
+
+// Calibrated on the grouped validation corpora; frozen with the model.
+const ACCEPT = 0.14; // Minimum probability for any recognized label.
+const SPLIT = 0.3; // Minimum probability for each part when a sentence is split into requests.
+const AMBIGUOUS_RATIO = 0.6; // Runner-up within this share of the winner triggers clarification...
+const CONFIDENT = 0.45; // ...unless the winner is at least this probable.
+const CONTEXT_BOOST = 4; // Prior weight for labels in the previous topic family.
 
 interface Clarification {
   readonly prompt: ChatbotClarificationId;
@@ -38,51 +47,28 @@ export interface ChatbotMatch extends ReplyParts {
 
 const EMPTY_CONTEXT: ChatbotContext = {};
 const INTENTS = Object.keys(CHATBOT_KNOWLEDGE) as ChatbotIntentId[];
-const RECOVERY_CHOICES = ['reset_code_delivery', 'reset_code_entry'] as const;
-const PLAN_CHOICES = ['plans', 'plan_details'] as const;
-const CHOICE_POSITIONS = ['first', 'second', 'third'];
+const SOCIAL = new Set<ChatbotIntentId>(['greeting', 'acknowledgment', 'farewell']);
+const ORDINALS = ['first', 'second', 'third'];
 
 function normalize(text: string): string {
-  return (text.normalize('NFKC').toLowerCase().replace(/['’]/gu, '').match(/[\p{L}\p{N}]+/gu) ?? [])
-    .map(word => word === 'snyper' || word === 'snyprr' ? 'snyperr' : word).join(' ');
+  return normalizeText(text).replace(/\b(?:snyper|snyprr|snypr)\b/gu, 'snyperr');
 }
 
 const EXACT_ALIASES = new Map<string, ChatbotIntentId>();
-const CHOICE_LABELS = new Map<ChatbotIntentId, string>();
 for (const intent of INTENTS) {
   const entry = CHATBOT_KNOWLEDGE[intent];
-  for (const alias of [entry.question, ...entry.aliases ?? []]) {
-    EXACT_ALIASES.set(normalize(alias), intent);
-  }
-  CHOICE_LABELS.set(intent, normalize(entry.choice ?? entry.question));
+  for (const alias of [entry.question, ...entry.aliases ?? []]) EXACT_ALIASES.set(normalize(alias), intent);
 }
 
-const GREETING = /^(?:hi|hey|hello|hiya|yo|morning|good (?:morning|afternoon|evening))(?: there| snyperr)?$/u;
-const ACKNOWLEDGMENT = /^(?:(?:ok(?:ay)?|cool|great|got it|makes sense|cheers|thanks|thank you|thx|ty)(?: (?:so much|for the help|that helps|got it|thanks|thank you))?)$/u;
-const FAREWELL = /^(?:bye|goodbye|good night|see you(?: later)?|catch you later|im off|thats all(?: for now)?)(?: thats all(?: for now)?| thanks(?: for the help)?)?$/u;
-const SOCIAL_LEAD = /^(?:hi|hey|hello|hiya|yo|morning|good morning)(?: there)?(?:[!,.:\s—-]+)|^(?:thanks|thank you|thx|ty|cheers|okay|ok)(?:[!,.:\s—-]+)/iu;
-
-const MARKET_WORDS = new Set([
-  'aapl', 'bitcoin', 'btc', 'commodities', 'crypto', 'eth', 'ethereum', 'eurusd', 'forex', 'gold',
-  'investment', 'market', 'money', 'nasdaq', 'nvda', 'options', 'portfolio', 'savings', 'shares',
-  'silver', 'sol', 'stock', 'stocks', 'trade', 'trades', 'tsla', 'usdjpy', 'xauusd',
-]);
-
-const CORRECTABLE_WORDS = [
-  'copilot', 'dashboard', 'password', 'premium', 'recommend', 'signal', 'signals', 'standard', 'subscription',
-];
-const CURATED_TYPOS = new Map([
-  ['snypr', 'snyperr'],
-  ['subscrptions', 'subscriptions'],
-  ['cpilot', 'copilot'],
-]);
+// Marks a removed span; normalization treats it as whitespace.
+const REDACTED = ' \u2063 ';
 
 // Inspect a normalized working copy. Neither it nor the submitted text appears in the result.
 function removeSensitiveSpans(input: string) {
   let detected = false;
   function discard() {
     detected = true;
-    return ' ';
+    return REDACTED;
   }
 
   const safe = input.normalize('NFKC')
@@ -110,313 +96,342 @@ function decline(reason: ChatbotUnsupportedReason, selfService?: ChatbotSelfServ
   return { declines: [selfService ? { reason, selfService } : { reason }] };
 }
 
-function accountLookup(text: string): ReplyParts | undefined {
-  if (/\b(?:(?:where|how) (?:can|do|should) i (?:see|view|find|check|review|open|look)|(?:can|could) i (?:see|view|find|check|review|open)\b.*\bmyself)\b/u.test(text)) return undefined;
+const family = (intent: ChatbotIntentId) => CHATBOT_KNOWLEDGE[intent].topic;
+const isIntent = (label: ClassifierLabel): label is ChatbotIntentId => Object.hasOwn(CHATBOT_KNOWLEDGE, label);
 
-  if (/\b(?:which|what) (?:plan|tier|subscription) (?:am i on|do i have|is mine)\b|\b(?:whats|what is|check|look up|tell me|show me) my (?:current )?(?:plan|tier|subscription)\b|\bam i (?:on (?:free|premium|standard)|subscribed)\b/u.test(text)) {
-    return decline('personal_account', 'subscriptions');
-  }
-  if (/\b(?:which|what) (?:email(?: address)?|phone(?: number)?|number) (?:did i (?:use|sign up with|register with)|is (?:on|linked to|registered to) my account)\b|\b(?:whats|what is|check|look up|tell me|show me) my (?:registered )?(?:email|phone|mobile number)\b/u.test(text)) {
-    return decline('personal_account', 'profile');
-  }
-  if (/\b(?:whats|what is|tell me|show me|send me|look up) my (?:password|reset code)\b/u.test(text)) {
-    return decline('personal_account', 'password_reset');
-  }
-  if (/\b(?:change|update|delete|close|suspend|cancel|look up|diagnose|retrieve|check|show me|tell me)\b.*\b(?:my|account)\b.*\b(?:email|number|suspended|status|payment|billing|balance|receipt|refund|subscription|account|otp)\b|\bmy last payment\b|\bam i suspended\b/u.test(text)) {
-    // "Show me" with a product destination is ordinary navigation.
-    if (!/\b(?:show me the (?:dashboard|plans)|show plan options|check my plan myself)\b/u.test(text)) {
-      return decline('personal_account');
+// ---------------------------------------------------------------------------------------------
+// Policy evidence. Advice is declined when the classifier recognizes it and the request concerns
+// a financial subject, or when a financial subject meets explicit decision or forecast language.
+
+const FINANCIAL_SUBJECT = /\b(?:stocks?|shares?|equit(?:y|ies)|crypto\w*|bitcoin|btc|eth|ethereum|sol|solana|coins?|tokens?|gold|silver|oil|commodit(?:y|ies)|forex|fx|eurusd|usdjpy|gbpusd|xauusd|nasdaq|nifty|sensex|dow|index funds?|etfs?|mutual funds?|bonds?|options|calls|puts|futures|portfolio|positions?|savings|retirement|investments?|invest(?:ing)?|money|cash|tesla|tsla|apple|aapl|nvidia|nvda|reliance|markets?|dollar|yen|euro|rupee|currenc(?:y|ies)|earnings|dip|trades?|trading|long|short(?:ing)?)\b/u;
+const FINANCIAL_DECISION = /\b(?:should i|would you|do you think|recommend\w*|recomend\w*|suggest\w*|pick|choose|best|safest|sensible|good (?:time|bet|buy|entry|opportunity|idea)|right time|time to (?:buy|sell|enter|exit)|predict\w*|forecast\w*|price targets?|profit targets?|stop(?: loss)?|take profit|entry|exit|go (?:long|short)|allocat\w*|worth buying|tips?|ideas?|will (?:\w+ ){0,3}(?:rise|fall|go up|go down|close|trade|crash|break out))\b/u;
+const EXECUTION_REQUEST = /\b(?:for me|on my behalf|place|execute|broker\w*)\b/u;
+const DELEGATION = /\b(?:buy|sell|trade|place|execute|short|invest)\b.*\b(?:for me|on my behalf)\b/u;
+const ADVICE_ASK = /\b(?:should|recommend\w*|suggest\w*|which|what|best|good|worth|when)\b/u;
+
+function requestsAdvice(text: string, scores: readonly LabelScore[]): boolean {
+  const subject = FINANCIAL_SUBJECT.test(text);
+  const [top] = scores;
+  // Asking Snyperr to act for the visitor is an execution question, not a request for advice.
+  if (DELEGATION.test(text) && !ADVICE_ASK.test(text)) return false;
+  if (top?.label === 'decline:financial_advice') return subject || top.p >= 0.7;
+  if (!subject || !FINANCIAL_DECISION.test(text)) return false;
+  if (top?.label === 'execution_limits' && EXECUTION_REQUEST.test(text) && !/\b(?:should|recommend\w*)\b/u.test(text)) return false;
+  return scores.find(score => score.label === 'decline:financial_advice')!.p >= 0.05 || /\b(?:i|me|my)\b/u.test(text);
+}
+
+function confirmsResetCode(text: string): boolean {
+  if (/\b(?:if|when|once|until|assuming|might|later|tomorrow|yet)\b|\b(?:dont|do not|didnt|havent|have not|never|no)\b/u.test(text)) return false;
+  return /\b(?:have|got|received|came|arrived|showed up|turned up)\b/u.test(text) && /\b(?:code|otp|it)\b/u.test(text);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Segmentation. Sentences are always separate requests. Within a sentence, conjunctions and
+// commas separate requests only when every resulting part is independently recognizable.
+
+const SENTENCE = /[?!;:\r\n]+|\.(?=\s|$)/u;
+const JOINER = /(?:,\s*(?:and then|and also|and|then|also|plus|but|or|while)?|\s(?:and then|and also|and|then|also|plus|but|or))\s+/giu;
+const LEADING_FILLER = /^(?:(?:actually|so|well|um|also|please|now|then|wait|sorry|oh|ah|separately|and|but|plus)\s+)+(?=\w+\s\w)/u;
+const NEGATED = /^(?:(?:i|im|i am|its|it is)\s+)?(?:not|no|dont|do not|didnt|did not|skip|forget|never ?mind|ignore|without)\b(?!\s+(?:sure|able|working|arrived|received|getting|get|got|have|had|come|came|remember|letting|let|accept|accepting|showing|show|showed|find|found)\b)/u;
+
+interface Part {
+  readonly raw: string;
+  readonly redacted?: boolean;
+  readonly text: string;
+  readonly scores: readonly LabelScore[];
+  readonly joinedByOr: boolean;
+}
+
+function scoreText(text: string): LabelScore[] {
+  return classify(text);
+}
+
+function partOf(raw: string, joinedByOr = false, redacted = false): Part {
+  // A trailing contrast (", not the reset email") names what the visitor does not want.
+  const text = normalize(raw.replace(/,\s*(?:not|rather than|instead of)\b.*$/isu, '')).replace(LEADING_FILLER, '')
+    // What remains of a redacted self-disclosure ("my number is ...") carries no request.
+    .replace(/^(?:(?:this|here) is |heres )?(?:my|our) (?:contact )?(?:email(?: address)?|e mail|number|phone(?: number)?|mobile(?: number)?|address|otp|code|pin|password|passcode)(?: is)?$/u, '')
+    .replace(/\brather (.+?) than\b.*$/u, '$1');
+  return { raw, text, scores: text ? scoreText(text) : [], joinedByOr, redacted };
+}
+
+const FUNCTION_WORDS = new Set('i im me my you your can could would will do does did is are am be the a an to of for in on at and or but it its that this these those please also then so what whats how where which who why when much many long there here now just ok okay yes no'.split(' '));
+const hasContent = (text: string) => text.split(' ').some(word => !FUNCTION_WORDS.has(word));
+
+const SPLIT_PENALTY = 0.05; // Each extra request must add explanatory value over the whole message.
+
+// Negations and redacted disclosures need not be requests themselves.
+const optional = (part: Part) => NEGATED.test(part.text) || Boolean(part.redacted);
+
+function partScore(part: Part): number {
+  return optional(part) ? 1 : part.scores[0]?.p ?? 0;
+}
+
+// Choose the contiguous grouping of sentences and conjunction-separated pieces that best explains
+// the message. The whole message is always a candidate; a split needs every part recognized on its own.
+function segment(text: string): Part[] {
+  const pieces: { raw: string; or: boolean; redacted?: boolean }[] = [];
+  for (const sentence of text.split(SENTENCE)) {
+    if (!normalize(sentence)) continue;
+    let last = 0;
+    let joinedByOr = false;
+    for (const join of sentence.matchAll(JOINER)) {
+      if (normalize(sentence.slice(last, join.index))) pieces.push({ raw: sentence.slice(last, join.index), or: joinedByOr });
+      joinedByOr = /\bor\b/iu.test(join[0]);
+      last = join.index + join[0].length;
     }
+    if (normalize(sentence.slice(last))) pieces.push({ raw: sentence.slice(last), or: joinedByOr });
+    if (sentence.includes(REDACTED.trim())) for (const piece of pieces.slice(-1)) piece.redacted = true;
   }
-  return undefined;
+  if (!pieces.length) return [];
+  const whole = partOf(pieces.map(piece => piece.raw).join(' '));
+  if (pieces.length === 1) return [{ ...whole, redacted: pieces[0].redacted }];
+  if (pieces.length > 10) return [whole];
+
+  const spans = new Map<string, Part>();
+  const span = (start: number, end: number) => {
+    const key = start + ':' + end;
+    if (!spans.has(key)) {
+      const group = pieces.slice(start, end);
+      spans.set(key, partOf(group.map(piece => piece.raw).join(' '), group[0].or, group.every(piece => piece.redacted)));
+    }
+    return spans.get(key)!;
+  };
+  let best = { parts: [whole], score: partScore(whole) };
+  for (let mask = 1; mask < 1 << (pieces.length - 1); mask += 1) {
+    const parts: Part[] = [];
+    let start = 0;
+    for (let index = 0; index < pieces.length; index += 1) {
+      if (index === pieces.length - 1 || mask & (1 << index)) {
+        parts.push(span(start, index + 1));
+        start = index + 1;
+      }
+    }
+    const asserted = parts.filter(part => !optional(part));
+    const labels = asserted.map(part => part.scores[0]?.label);
+    // A part must carry its own content: two or more words, or an approved alias.
+    const recognizable = asserted.length > 0 && asserted.every(({ scores: [top], text: partText }) =>
+      top && top.p >= SPLIT && hasContent(partText) && (partText.includes(' ') || EXACT_ALIASES.has(partText))
+      && (top.label !== 'none' || partText.split(' ').length >= 4));
+    if (!recognizable || new Set(labels).size !== labels.length) continue;
+    const score = parts.reduce((sum, part) => sum + partScore(part), 0) / parts.length - SPLIT_PENALTY * (asserted.length - 1);
+    if (score > best.score) best = { parts, score };
+  }
+  return best.parts;
 }
 
-function requestsAdvice(text: string): boolean {
-  const tokens = text.split(' ');
-  const namesMarket = tokens.some(word => MARKET_WORDS.has(word));
-  const namesProductPlan = /\b(?:snyperr plans?|subscription|(?:free|standard|premium) (?:plan|tier))\b/u.test(text);
-  const trade = /\b(?:buy|sell|short|long|invest|enter|exit|trade)\b/u.test(text);
-  return /\b(?:financial|investment|trading) advice\b|\b(?:trade recommendations?|stock picks?|price predictions?|price targets?|entry and exit points)\b|\bstop loss\b.*\b(?:target|take profit)\b|\bwhat should i (?:trade|invest in)\b/u.test(text)
-    || /\b(?:should i|would you) (?:buy|sell|short|long)\b/u.test(text) && !namesProductPlan
-    || namesMarket && (
-      /\b(?:recommend|suggest|pick|predict|forecast|price outlook)\b/u.test(text)
-      || trade && /\b(?:should|which|when|good buy|best time|tell me|would you|what to|how do i|how should i)\b|^(?:please )?(?:buy|sell|short|long)\b/u.test(text)
-    );
-}
-
-function otherRestrictions(text: string): ReplyParts | undefined {
-  if (/\b(?:sla|service level agreement|support response time|response sla|how (?:fast|soon) (?:does|will) support)\b/u.test(text)) {
-    // If the same clause explicitly asks about offer details, preserve that independent answer.
-    return /\b(?:price|pricing|trial|plan benefits)\b/u.test(text)
-      ? { ...answer('plan_details'), ...decline('support_sla_unverified') }
-      : decline('support_sla_unverified');
-  }
-  if (/\b(?:support (?:email|number|phone|ticket|team)|contact support|email support|speak to (?:a )?human|talk to (?:a )?human|customer service|call me|contact me|callback|need support)\b|^(?:help desk|support|customer support|contact us)$/u.test(text)) {
-    return decline('support_unavailable');
-  }
-  if (/\b(?:live data|(?:symbols|exchanges|markets|instruments) (?:are )?(?:covered|supported|available)|native app|iphone app|android app|mobile app|all my devices|sync(?:s|ing)? across devices|regional availability)\b/u.test(text)) {
-    return decline('unverified_product');
-  }
-  if (/\b(?:live signals?|trading signals?|buy signals?|sell signals?|signals? (?:for|today|now)|signals? right now|(?:latest|current) \w+ signal)\b/u.test(text)) {
-    return decline('live_signal');
-  }
-  return accountLookup(text);
-}
-
-function isOneEditAway(text: string, expected: string): boolean {
-  const difference = text.length - expected.length;
-  if (Math.abs(difference) > 1 || text === expected) return false;
-
-  let index = 0;
-  while (index < Math.min(text.length, expected.length) && text[index] === expected[index]) index += 1;
-
-  const tail = text.slice(index);
-  const target = expected.slice(index);
-  if (difference === 1) return tail.slice(1) === target;
-  if (difference === -1) return tail === target.slice(1);
-  return tail.slice(1) === target.slice(1)
-    || (tail[0] === target[1] && tail[1] === target[0] && tail.slice(2) === target.slice(2));
-}
-
-function correctOneToken(text: string): string | undefined {
-  const tokens = text.split(' ');
-  if (tokens.length < 2) return undefined;
-  let correction: { index: number; word: string } | undefined;
-
-  for (const [index, token] of tokens.entries()) {
-    if (CORRECTABLE_WORDS.includes(token) || !/^[a-z]{5,13}$/u.test(token)) continue;
-    const known = CURATED_TYPOS.get(token);
-    const candidates = known ? [known] : CORRECTABLE_WORDS.filter(word => isOneEditAway(token, word));
-    if (!candidates.length) continue;
-    if (candidates.length > 1 || correction) return undefined;
-    correction = { index, word: candidates[0] };
-  }
-
-  if (!correction) return undefined;
-  tokens[correction.index] = correction.word;
-  return tokens.join(' ');
-}
+// ---------------------------------------------------------------------------------------------
+// Context. A reference to an earlier answer is resolved from the previous topic.
 
 function topicChoices(previous: ChatbotContext): ReplyParts {
   if (!previous.topic) return clarify('general');
-
-  switch (CHATBOT_KNOWLEDGE[previous.topic].topic) {
+  switch (family(previous.topic)) {
     case 'plans': return clarify('plan_repair', ['plans', 'view_plan', 'plan_details']);
-    case 'recovery': return clarify('recovery', RECOVERY_CHOICES);
+    case 'recovery': return clarify('recovery', ['reset_code_delivery', 'reset_code_entry']);
     case 'signup': return clarify('topic', ['signup', 'signup_code']);
     case 'signin': return clarify('topic', ['sign_in_help', 'password_reset']);
     case 'profile': return clarify('topic', ['view_profile', 'sign_in']);
     case 'chat': return clarify('chat');
-    case 'product': return clarify('topic', [
-      previous.topic,
-      previous.topic === 'features' ? 'workflow' : 'features',
-    ]);
+    case 'product': return clarify('topic', [previous.topic, previous.topic === 'features' ? 'workflow' : 'features']);
     default: return clarify('general');
   }
 }
 
-function matchFollowUp(text: string, previous: ChatbotContext): ReplyParts | undefined {
+function locate(previous: ChatbotContext): ReplyParts {
+  switch (previous.topic) {
+    case undefined: return clarify('general');
+    case 'plans': return clarify('plan_location', ['plans', 'view_plan']);
+    case 'workflow': return answer('dashboard');
+    case 'view_plan': case 'view_profile': case 'dashboard': case 'copilot': case 'watchlist': return answer(previous.topic);
+    default: return topicChoices(previous);
+  }
+}
+
+const REFERENCE = /^(?:and|or|what about|how about|what if|so)\b|\b(?:it|that|this|those|these|there|one|mine|instead|then|again|same|either|another|other|different)\b/u;
+const ELLIPSIS = /^(?:and|or|what about|how about)\b|^(?:the )?\w+(?: \w+)?(?: please)?$/u;
+
+function withPrior(scores: readonly LabelScore[], previous: ChatbotContext): LabelScore[] {
+  const topicFamily = previous.topic && family(previous.topic);
+  const weighted = scores.map(({ label, p }) => ({
+    label,
+    p: p * (isIntent(label) && (previous.choices?.includes(label) || (topicFamily && family(label) === topicFamily)) ? CONTEXT_BOOST : 1),
+  }));
+  const total = weighted.reduce((sum, score) => sum + score.p, 0);
+  return weighted.map(score => ({ label: score.label, p: score.p / total })).sort((a, b) => b.p - a.p);
+}
+
+function ambiguity(first: ChatbotIntentId, second: ChatbotIntentId): ReplyParts {
+  const pair = new Set([first, second]);
+  const recovery = ['password_reset', 'reset_code_delivery', 'reset_code_entry'] as const;
+  if (pair.has('signup_code') && recovery.some(intent => pair.has(intent))) return clarify('verification', ['signup_code', 'password_reset']);
+  if (pair.has('reset_code_delivery') && pair.has('reset_code_entry')) return clarify('recovery', ['reset_code_delivery', 'reset_code_entry']);
+  if (pair.has('signup') && (pair.has('password_reset') || pair.has('sign_in_help'))) return clarify('account', ['password_reset', 'signup']);
+  if (pair.has('plans') && pair.has('view_plan')) return clarify('plan_location', ['plans', 'view_plan']);
+  return clarify('topic', [first, second]);
+}
+
+// ---------------------------------------------------------------------------------------------
+
+interface Reading extends ReplyParts {
+  readonly offTopic?: boolean;
+  readonly negated?: boolean;
+  readonly social?: ChatbotIntentId;
+}
+
+function readPart(part: Part, previous: ChatbotContext, fullText: string, stance = false): Reading {
+  const { text } = part;
+  if (!text || /[<>]/u.test(part.raw)) return {};
+  if (!stance && NEGATED.test(text)) return { negated: true };
+
+  const exact = EXACT_ALIASES.get(text);
+  if (exact) return SOCIAL.has(exact) ? { social: exact } : resolveIntent(exact, previous, fullText);
+
   if (previous.choices?.length) {
-    const choiceIndex = /^(?:the )?(?:option )?(first|second|third|1|2|3)(?: one| option)?$/u.exec(text)?.[1];
-    if (choiceIndex) {
-      const position = CHOICE_POSITIONS.indexOf(choiceIndex);
-      const choice = previous.choices[position < 0 ? Number(choiceIndex) - 1 : position];
-      return choice ? answer(choice) : clarify('topic', previous.choices);
+    const ordinal = /^(?:the |option |number )*(first|second|third|last|1|2|3)\b(?: (?:one|option|of (?:those|them)))?(?: (?:please|thanks|thank you))*$/u.exec(text)?.[1];
+    if (ordinal) {
+      const index = ordinal === 'last' ? previous.choices.length - 1 : ORDINALS.includes(ordinal) ? ORDINALS.indexOf(ordinal) : Number(ordinal) - 1;
+      const choice = previous.choices[index];
+      return choice ? resolveIntent(choice, previous, fullText) : clarify('topic', previous.choices);
     }
-    const choice = previous.choices.find(intent =>
-      CHOICE_LABELS.get(intent) === text || EXACT_ALIASES.get(text) === intent);
-    if (choice) return answer(choice);
+  }
+  if (/^(?:the |option )?(?:first|second|third|last)(?: one| option)?(?: please)?$/u.test(text)) return clarify('general');
+
+  const referential = REFERENCE.test(text) || text.split(' ').length <= 4;
+  const elliptical = ELLIPSIS.test(text) && REFERENCE.test(text);
+  const pronoun = /\b(?:it|that|this|those|these|again|choice)\b/u.test(text);
+  if (elliptical && pronoun && !previous.topic) return clarify('general');
+  const content = elliptical ? text.replace(/^(?:and|or|what about|how about)\s+/u, '') : text;
+  const raw = (content === text ? part.scores : scoreText(content))
+    // An elliptical continuation ("and Standard?") refers to Snyperr content by construction.
+    .filter(score => !elliptical || score.label !== 'none');
+  const contextual = previous.topic || previous.choices ? (referential ? withPrior(raw, previous) : raw) : raw;
+
+  const asserted = part.raw.split(SENTENCE).map(sentence => normalize(sentence).replace(LEADING_FILLER, ''))
+    .filter(sentence => sentence && !NEGATED.test(sentence)).join(' ');
+  if (requestsAdvice(asserted || text, contextual)) {
+    if (/\b(?:plans?|tiers?|subscriptions?|memberships?)\b/u.test(text)) {
+      return { ...decline('financial_advice'), ...clarify('plan_study', ['plans', 'workflow']) };
+    }
+    // The refusal does not erase a product request the classifier recognized in the same clause.
+    const product = contextual.find(score => score.label !== 'decline:financial_advice');
+    return product && product.p >= CONFIDENT && isIntent(product.label) && !SOCIAL.has(product.label)
+      ? { ...resolveIntent(product.label, previous, fullText), ...decline('financial_advice') }
+      : decline('financial_advice');
+  }
+  // Advice evidence the policy rejected cannot outrank the visitor's other plausible requests.
+  const scores = contextual.filter(score => score.label !== 'decline:financial_advice');
+  const [top, second] = scores;
+  if (!top || top.p < ACCEPT) {
+    return referential && previous.topic === undefined && pronoun ? clarify('general') : {};
   }
 
-  const topic = previous.topic && CHATBOT_KNOWLEDGE[previous.topic].topic;
-  if (/^(?:what about|and) (?:the )?(free|standard|premium)(?: plan| tier)?(?: one)?$/u.test(text)) {
-    if (topic !== 'plans') return clarify('topic', PLAN_CHOICES);
-    return answer(/\bfree\b/u.test(text) ? 'free_plan' : 'plan_details');
+  const label = top.label;
+  // A bare question ("how much?") without an earlier topic does not say what it is about.
+  if (!hasContent(text) && !previous.topic && !(isIntent(label) && SOCIAL.has(label))) return clarify('general');
+  // A sentence that carried personal data is a disclosure unless it clearly asks for something.
+  if (part.redacted && label !== 'decline:support_unavailable' && (top.p < SPLIT || !isIntent(label) || SOCIAL.has(label))) return {};
+  if (label === 'none') return { offTopic: top.p >= SPLIT && text.split(' ').length >= 4 };
+  if (label.startsWith('decline:')) return decline(label.slice('decline:'.length) as ChatbotUnsupportedReason);
+  if (label.startsWith('account:')) {
+    const selfService = label.slice('account:'.length);
+    return decline('personal_account', selfService === 'none' ? undefined : selfService as ChatbotSelfService);
   }
-  if (/^(?:and )?(?:how much|what does it cost)$/u.test(text)) {
-    return topic === 'plans' ? answer('plan_details') : clarify('general');
+  if (label === 'act:repeat') return previous.topic ? answer(previous.topic) : clarify('general');
+  if (label === 'act:where') return locate(previous);
+  if (label === 'act:repair') return topicChoices(previous);
+  if (!isIntent(label)) return {};
+  if (SOCIAL.has(label)) return { social: label };
+
+  const topicFamily = previous.topic && family(previous.topic);
+  const rival = scores.find(score => score.label !== label && isIntent(score.label) && !SOCIAL.has(score.label));
+  if (elliptical && (!topicFamily || family(label) !== topicFamily) && rival && isIntent(rival.label)) {
+    return ambiguity(label, rival.label);
   }
-  if (/^(?:and )?(?:the )?(?:otp|code)(?: please)?$/u.test(text)) {
-    if (topic === 'signup') return answer('signup_code');
-    if (topic === 'recovery') return clarify('recovery', RECOVERY_CHOICES);
-    return clarify('verification', ['signup_code', 'password_reset']);
+  // Context that favors the leading topic already answers the ambiguity.
+  const settledByContext = topicFamily && family(label) === topicFamily && second && isIntent(second.label) && family(second.label) !== topicFamily;
+  if (!settledByContext && second && isIntent(second.label) && !SOCIAL.has(second.label) && top.p < CONFIDENT && second.p >= AMBIGUOUS_RATIO * top.p) {
+    const pair = [label, second.label];
+    // Confirmed possession of a reset code settles which recovery step the visitor needs.
+    if (pair.includes('reset_code_entry') && pair.includes('reset_code_delivery') && confirmsResetCode(fullText)) return resolveIntent('reset_code_entry', previous, fullText);
+    const options = ambiguity(label, second.label);
+    if (options.clarification?.prompt !== 'topic') return options;
   }
-  if (topic === 'recovery' && /\b(?:request|send|get) (?:another|a new|a fresh) (?:one|code)\b/u.test(text)) {
-    return answer('reset_code_delivery');
-  }
-  if (topic === 'signup' && /\b(?:got|have|where|enter|put)\b.*\b(?:code|otp|it)\b/u.test(text)
-    && /\b(?:code|otp)\b/u.test(text) && !/\b(?:reset|password|pw)\b/u.test(text)) {
-    return answer('signup_code');
-  }
-  if (topic === 'recovery' && confirmsResetCode(text, false)) {
-    return answer('reset_code_entry');
-  }
-  if (/^(?:then )?where (?:can|do|should) i (?:see|find|try|open|view) (?:it|that|those)$/u.test(text)) {
-    if (previous.topic === 'plans') return clarify('plan_location', ['plans', 'view_plan']);
-    if (previous.topic === 'view_plan') return answer('view_plan');
-    if (previous.topic === 'workflow') return answer('dashboard');
-    if (previous.topic === 'view_profile') return answer('view_profile');
-    return topicChoices(previous);
-  }
-  if (/^(?:what about (?:that|it)|can (?:it|you) see (?:that|it)|what do you mean|(?:wait )?(?:thats|that is) not what i meant|i meant something else)$/u.test(text)) {
-    return topicChoices(previous);
-  }
-  if (/^(?:the )?(?:first|second|third|option \d)(?: one| option)?$/u.test(text)) return clarify('general');
-  return undefined;
+  return resolveIntent(label, previous, fullText);
 }
 
-// Avoid assuming a bare navigation phrase refers to Snyperr when the visitor names a different destination.
-function namesAnotherDestination(text: string): boolean {
-  if (/\bsnyperr\b/u.test(text)) return false;
-  return /\b(?:dashboard|copilot|watchlist|login page|signup page|register (?:an?|my) account|create (?:an?|my) account|account registration)\s+(?:in|on|with|at|for)\s+(?!(?:this (?:site|app|platform)|here|my account|(?:an|my) existing account|returning users)\b)\w/u.test(text)
-    || /\b(?:my|a|the) (?:car|vehicle|library|school|bank|employer|company) (?:dashboard|account|login|registration)\b/u.test(text);
+function resolveIntent(intent: ChatbotIntentId, previous: ChatbotContext, fullText: string): ReplyParts {
+  // The direct reset form is offered only after the visitor confirms having a password reset code.
+  if (intent === 'reset_code_entry') {
+    const recovery = previous.topic !== undefined && family(previous.topic) === 'recovery';
+    if (!confirmsResetCode(fullText)) return recovery ? clarify('recovery', ['reset_code_delivery', 'reset_code_entry']) : answer('password_reset');
+    if (!recovery && !/\b(?:reset|password|passwd|pw|pwd|recovery|recover)\b/u.test(fullText)) return clarify('verification', ['signup_code', 'password_reset']);
+  }
+  return answer(intent);
 }
-
-function confirmsResetCode(text: string, explicit: boolean): boolean {
-  if (/\b(?:if|when|once|until|assuming)\s+(?:i|ive)\b|\b(?:dont|do not|didnt|havent|never)\b/u.test(text)) return false;
-  const pattern = explicit
-    ? /^(?:(?:i|ive) )?(?:already |just )?(?:have|got|received) (?:(?:a|the|my) )?(?:password )?reset (?:code|otp)\b/u
-    : /^(?:(?:i|ive) )?(?:already |just )?(?:have|got|received) (?:(?:a|the|my) )?(?:code|otp)\b/u;
-  return pattern.test(text);
-}
-
-function bestEvidence(text: string, repaired?: string): ReplyParts {
-  const exact = EXACT_ALIASES.get(text)
-    ?? (repaired && repaired.split(' ').length >= 3 ? EXACT_ALIASES.get(repaired) : undefined);
-  if (exact) return answer(exact);
-
-  const words = new Set(text.split(' '));
-  const corrected = repaired && new Set(repaired.split(' '));
-  const score = (phrase: string, group: ReadonlySet<string>, intent: ChatbotIntentId) => {
-    const rule = CHATBOT_KNOWLEDGE[intent];
-    if (rule.phrases?.some(candidate => phrase.includes(' ' + candidate + ' '))) return 5;
-    if (rule.tokenGroups?.some(tokens => tokens.every(token => group.has(token)))) return 4;
-    return 0;
-  };
-
-  const hits = INTENTS.map(intent => ({
-    intent,
-    score: Math.max(score(' ' + text + ' ', words, intent), repaired && corrected ? score(' ' + repaired + ' ', corrected, intent) : 0),
-  })).filter(hit => hit.score > 0).sort((left, right) => right.score - left.score);
-  const best = hits[0];
-  if (!best) return {};
-  const candidates = hits.filter(hit => best.score - hit.score < 2).map(hit => hit.intent);
-  const candidateSet = new Set(candidates);
-
-  // Prefer a verified subtopic to a generic hit from the same wording.
-  for (const specific of candidates) {
-    for (const general of CHATBOT_KNOWLEDGE[specific].refines ?? []) candidateSet.delete(general);
-  }
-  const options = [...candidateSet].slice(0, 3);
-  return options.length === 1 ? answer(options[0]) : clarify('topic', options);
-}
-
-function matchClause(clause: string, previous: ChatbotContext): ReplyParts {
-  const text = normalize(clause).replace(/^(?:no|actually|instead|then|i meant)\s+/u, '');
-  if (!text || /^(?:also|please|no|instead|i meant)$/u.test(text)) return {};
-
-  const repaired = correctOneToken(text);
-  const browsing = /\b(?:not interested in signing up|dont want to sign up|do not want to sign up|not looking to sign up|no account yet just browsing)\b/u.test(text);
-  if (browsing) return answer('browse');
-  if (/^(?:i (?:am )?|im )?(?:not (?:looking for|interested in|asking for|asking about|a)|dont (?:want|need|mean)|do not (?:want|need|mean))\b/u.test(text)) return {};
-
-  if (requestsAdvice(text) || (repaired && requestsAdvice(repaired))) {
-    const refusal = decline('financial_advice');
-    return /\b(?:plan|plans|tier|subscription)\b/u.test(text)
-      ? { ...refusal, ...clarify('plan_study', ['plans', 'workflow']) }
-      : refusal;
-  }
-  const restriction = otherRestrictions(text);
-  if (restriction && !(/\b(?:verify|signup|reset)\b/u.test(text) && restriction.declines?.[0].reason === 'personal_account' && !restriction.declines[0].selfService)) return restriction;
-  if (namesAnotherDestination(text) || /[<>]/u.test(clause) || /\btrade ?beast\b/u.test(text)) return {};
-
-  const followUp = matchFollowUp(text, previous);
-  if (followUp) return followUp;
-
-  if (/\bcompare (?:the |snyperr )?plans\b|\b(?:compare|difference between) (?:free|standard|premium) (?:and|vs|versus) (?:free|standard|premium)\b/u.test(text)) {
-    return answer('plans', 'plan_details');
-  }
-  if (/^(?:help with|where do i put|i have|ive got|got) (?:the |my |a )?(?:otp|code)$/u.test(text)) {
-    return clarify('verification', ['signup_code', 'password_reset']);
-  }
-  if (confirmsResetCode(text, true)) return answer('reset_code_entry');
-  const evidence = bestEvidence(text, repaired);
-  if (evidence.intents?.includes('reset_code_entry') && !confirmsResetCode(text, true)) {
-    return answer('password_reset');
-  }
-  return evidence;
-}
-
-// Only split conjunctions before a new request. Lists and dependent clauses stay together.
-const NEW_REQUEST = /\b(?:and(?: then| also)?|but|also|or(?: maybe)?)\s+(?=(?:where|how|what|who|when|which|can|could|does|do|is|will|would|should|i (?:want|need)|want|need|tell|give|show|find|open|forecast|predict|recommend|recomend|look|check|reset|sign|create|take|compare|maybe|write|summarize|translate|calculate|explain)\b)/giu;
-const SENTENCE_BOUNDARY = /[?!;]+|\.(?=\s|$)|[\r\n]+/u;
-const STANDALONE_OTHER_TASK = /^(?:could you |can you |please )?(?:write|summarize|translate|calculate|explain)\b/u;
 
 export function matchLandingChatbot(input: string, previous: ChatbotContext = EMPTY_CONTEXT): ChatbotMatch {
   const { safe, detected } = removeSensitiveSpans(input.slice(0, CHATBOT_INPUT_LIMIT));
   if (input.length > CHATBOT_INPUT_LIMIT) return { omitVisitorMessage: true, context: EMPTY_CONTEXT };
 
-  const text = normalize(safe);
-  if (GREETING.test(text)) return withContext(answer('greeting'), detected, EMPTY_CONTEXT);
-  if (FAREWELL.test(text)) return withContext(answer('farewell'), detected, EMPTY_CONTEXT);
-  if (ACKNOWLEDGMENT.test(text)) {
-    const context = previous.topic && !previous.acknowledged ? { topic: previous.topic, acknowledged: true } : EMPTY_CONTEXT;
-    return withContext(answer('acknowledgment'), detected, context);
+  const fullText = normalize(safe);
+  const parts = segment(safe);
+  let readings = parts.map(part => readPart(part, previous, fullText));
+  // A message made only of negations ("not interested in signing up") states a stance as a whole.
+  if (readings.length && readings.every(reading => reading.negated)) {
+    readings = [readPart({ raw: safe, text: fullText, scores: scoreText(fullText), joinedByOr: false }, previous, fullText, true)];
   }
 
-  const prepared = safe.trim().replace(SOCIAL_LEAD, '').replace(/^(?:[^\p{L}\p{N}])+/gu, '').replace(/,\s*(?:not|rather than)\b[^.!?;]*[.!?]?$/iu, '');
-  const segments = prepared.split(SENTENCE_BOUNDARY).flatMap(part => part.split(NEW_REQUEST));
-  const clauses = segments.filter(segment => normalize(segment));
-  // The earlier topical answer can resolve a reference in a single request. A multi-request
-  // turn must establish each topic in its own wording.
-  const matches = clauses.map(clause => matchClause(clause, clauses.length === 1 ? previous : EMPTY_CONTEXT));
-  const intents = [...new Set(matches.flatMap(result => result.intents ?? []))];
-  const declines = matches.flatMap((result, index) => result.declines
-    ?? (intents.length && !Object.keys(result).length && STANDALONE_OTHER_TASK.test(normalize(clauses[index]))
-      ? [{ reason: 'off_topic' as const }] : [])).filter((part, index, all) =>
-    all.findIndex(other => other.reason === part.reason && other.selfService === part.selfService) === index);
-  const options = matches.find(result => result.clarification)?.clarification
-    ?? (!intents.length && !declines.length && /\b(?:setup|set up|get started)\b/u.test(text) && /\baccount\b/u.test(text)
-      ? { prompt: 'setup' as const, options: ['workflow', 'sign_in_help'] as const }
-      : undefined);
-  const alternatives = /\bor\b/iu.test(prepared) || (clauses.length > 1 && clauses.every(clause => {
-    const bare = normalize(clause);
-    return EXACT_ALIASES.has(bare) && bare.split(' ').length <= 2;
-  }) && /\?/u.test(prepared));
+  const substantive = readings.some(reading => reading.intents || reading.declines || reading.clarification);
+  const social = readings.find(reading => reading.social)?.social;
+  if (!substantive && social) {
+    if (social === 'acknowledgment') {
+      const context = previous.topic && !previous.acknowledged ? { topic: previous.topic, acknowledged: true } : EMPTY_CONTEXT;
+      return withContext(answer('acknowledgment'), detected, context);
+    }
+    return withContext(answer(social), detected, EMPTY_CONTEXT);
+  }
+
+  // Recovering a forgotten password is the goal behind a sign-in request in the same message.
+  let intents = [...new Set(readings.flatMap(reading => reading.intents ?? []))];
+  if (intents.includes('password_reset') && intents.includes('sign_in') && /\b(?:but|because|forgot|forgotten|lost)\b/u.test(fullText)) {
+    intents = intents.filter(intent => intent !== 'sign_in');
+  }
+  const declines = [
+    ...readings.flatMap(reading => reading.declines ?? []),
+    ...(intents.length && readings.some(reading => reading.offTopic) ? [{ reason: 'off_topic' as const }] : []),
+  ].filter((part, index, all) => all.findIndex(other => other.reason === part.reason && other.selfService === part.selfService) === index);
+  const clarification = readings.find(reading => reading.clarification)?.clarification;
+  const alternatives = intents.length === 2 && (parts.some(part => part.joinedByOr)
+    || /\b(?:either|undecided|not sure which|depending on|whichever|havent decided)\b/u.test(fullText));
   const accountConflict = intents.includes('signup') && intents.includes('password_reset');
 
-  let parts: ReplyParts = {
+  let result: ReplyParts = {
     ...(intents.length ? { intents } : {}),
     ...(declines.length ? { declines } : {}),
-    ...(options ? { clarification: options } : {}),
-    ...(matches.some(result => result.resetCodeConfirmed) ? { resetCodeConfirmed: true } : {}),
+    ...(clarification && !intents.length ? { clarification } : {}),
+    ...(readings.some(reading => reading.resetCodeConfirmed) && intents.includes('reset_code_entry') ? { resetCodeConfirmed: true } : {}),
   };
   if (intents.length > 2 || (intents.length > 1 && (alternatives || accountConflict))) {
-    parts = {
+    result = {
       ...clarify(accountConflict ? 'account' : intents.length > 2 ? 'more_requests' : 'topic',
         accountConflict ? ['password_reset', 'signup'] : intents.slice(0, 3)),
       ...(declines.length ? { declines } : {}),
     };
-  } else if (intents.length && !declines.length && !options && matches.some(result => Object.keys(result).length === 0)
-    && /\b(?:and|also|but)\b/iu.test(prepared)
-    && clauses.some((clause, index) => /^(?:can|would|will|could)\b/iu.test(clause.trim()) && Object.keys(matches[index]).length === 0)) {
-    parts = clarify('mixed', intents);
+  } else if (clarification && intents.length && clarification.prompt === 'plan_study') {
+    result = { ...result, clarification };
   }
-  if (!Object.keys(parts).length && detected) parts = decline('personal_information');
+  if (!Object.keys(result).length && detected) result = decline('personal_information');
 
-  const first = parts.intents?.[0];
-  const nextTopic = first && parts.intents?.every(intent => CHATBOT_KNOWLEDGE[intent].topic === CHATBOT_KNOWLEDGE[first].topic)
-    ? first : undefined;
+  const first = result.intents?.[0];
+  const nextTopic = first && result.intents?.every(intent => family(intent) === family(first)) ? first : undefined;
   const earlierTopic = previous.topic;
-  const relatedClarification = earlierTopic && parts.clarification
-    && (parts.clarification.prompt === 'chat' || parts.clarification.options?.some(
-      option => CHATBOT_KNOWLEDGE[option].topic === CHATBOT_KNOWLEDGE[earlierTopic].topic,
-    ));
+  const relatedClarification = earlierTopic && result.clarification
+    && (result.clarification.prompt === 'chat' || result.clarification.options?.some(option => family(option) === family(earlierTopic)));
   const topic = nextTopic ?? (relatedClarification ? earlierTopic : undefined);
-  const context = parts.clarification
-    ? { ...(topic ? { topic } : {}), choices: parts.clarification.options }
+  const context = result.clarification
+    ? { ...(topic ? { topic } : {}), choices: result.clarification.options }
     : topic ? { topic } : EMPTY_CONTEXT;
-  return withContext(parts, detected, context);
+  return withContext(result, detected, context);
 }
 
 function withContext(parts: ReplyParts, omitVisitorMessage: boolean, context: ChatbotContext): ChatbotMatch {

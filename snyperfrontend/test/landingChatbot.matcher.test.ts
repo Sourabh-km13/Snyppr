@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
@@ -17,6 +18,9 @@ import {
   matchLandingChatbot,
   selectChatbotSuggestion,
 } from '../src/components/chatbot/landingChatbot.matcher.ts';
+import { classify } from '../src/components/chatbot/landingChatbot.classifier.ts';
+import { normalizeText } from '../src/components/chatbot/landingChatbot.features.ts';
+import { CHATBOT_MODEL } from '../src/components/chatbot/landingChatbot.model.ts';
 
 test('resolves declared aliases and substantive suggestion questions', async t => {
   for (const [intent, { question, aliases, topic }] of Object.entries(CHATBOT_KNOWLEDGE)) {
@@ -27,6 +31,27 @@ test('resolves declared aliases and substantive suggestion questions', async t =
       }
     });
   }
+});
+
+test('separates product discovery, unrelated vocabulary and delegated actions', () => {
+  for (const prompt of ['Where do I register for a marathon?', 'Can you list my weekend plans?',
+    'Would you buy a birthday cake for me?', 'Open the airline dashboard', 'What does premium unleaded include?']) {
+    const match = matchLandingChatbot(prompt);
+    assert.equal(match.intents, undefined, prompt);
+    assert.equal(match.declines, undefined, prompt);
+  }
+  const navigation = matchLandingChatbot('Please direct me to Watchlist');
+  assert.deepEqual(navigation.intents, ['watchlist']);
+  assert.deepEqual(matchLandingChatbot('Can you buy Bitcoin for me?').intents, ['execution_limits']);
+  assert.deepEqual(matchLandingChatbot('Should I buy Bitcoin?').declines, [{ reason: 'financial_advice' }]);
+});
+
+test('replays natural recovery turns and discards context after a topic change', () => {
+  const first = matchLandingChatbot('I lost my password');
+  const second = matchLandingChatbot('Another way to get the code?', first.context);
+  assert.deepEqual(second.intents, ['reset_code_delivery']);
+  const third = matchLandingChatbot('Open Watchlist', second.context);
+  assert.equal(matchLandingChatbot('I have the code', third.context).resetCodeConfirmed, undefined);
 });
 
 test('normalizes Unicode and matches explicit navigation', () => {
@@ -142,5 +167,42 @@ test('curated content has approved actions, current source paths, and consistent
   }
   for (const [action, intent] of Object.entries(CHATBOT_ACCOUNT_GUIDANCE)) {
     assert.ok(CHATBOT_KNOWLEDGE[intent as ChatbotIntentId].links?.some(link => link === action), action);
+  }
+});
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const REGRESSION_FIXTURES = ['landingChatbot.corpus.json', 'landingChatbot.holdout.json', 'landingChatbot.remediation-holdout.json'];
+
+test('ships a model trained from the current reviewed examples and regression fixtures', () => {
+  const examples = read('../src/components/chatbot/landingChatbot.examples.json');
+  assert.equal(CHATBOT_MODEL.examplesSha256, createHash('sha256').update(examples).digest('hex'), 'Retrain with npm run train:chatbot');
+  const fixtures = createHash('sha256');
+  for (const name of REGRESSION_FIXTURES) fixtures.update(read('./' + name));
+  assert.equal(CHATBOT_MODEL.regressionFixturesSha256, fixtures.digest('hex'), 'Retrain with npm run train:chatbot');
+  const labels = new Set<string>(CHATBOT_MODEL.labels);
+  for (const intent of Object.keys(CHATBOT_KNOWLEDGE)) assert.ok(labels.has(intent), intent);
+  for (const label of labels) {
+    const [kind, detail] = label.split(':');
+    assert.ok(Object.hasOwn(CHATBOT_KNOWLEDGE, label) || label === 'none'
+      || (kind === 'decline' && Object.hasOwn(CHATBOT_UNSUPPORTED, detail))
+      || (kind === 'account' && (detail === 'none' || Object.hasOwn(CHATBOT_ACCOUNT_GUIDANCE, detail)))
+      || (kind === 'act' && ['repeat', 'where', 'repair'].includes(detail)), label);
+  }
+});
+
+test('keeps curated training examples distinct from every scored fixture', () => {
+  const examples: Record<string, string[]> = JSON.parse(read('../src/components/chatbot/landingChatbot.examples.json'));
+  const fixtureInputs = new Set(REGRESSION_FIXTURES.flatMap(name => (JSON.parse(read('./' + name)) as { input: string; context?: { interveningTurns?: string[] } }[])
+    .flatMap(row => [row.input, ...row.context?.interveningTurns ?? []]).map(normalizeText)));
+  const overlaps = Object.values(examples).flat().filter(text => fixtureInputs.has(normalizeText(text)));
+  assert.deepEqual(overlaps, []);
+});
+
+test('returns a complete, ordered probability distribution', () => {
+  for (const input of ['where is the dashboard', '', 'zzzz qqqq']) {
+    const scores = classify(normalizeText(input));
+    assert.equal(scores.length, CHATBOT_MODEL.labels.length);
+    assert.ok(Math.abs(scores.reduce((sum, { p }) => sum + p, 0) - 1) < 1e-9, input);
+    for (let index = 1; index < scores.length; index += 1) assert.ok(scores[index - 1].p >= scores[index].p, input);
   }
 });

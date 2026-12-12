@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
     "test:chatbot": "node --experimental-strip-types --test test/landingChatbot.matcher.test.ts test/landingChatbot.corpus.test.ts",
-    "test:chatbot:holdout": "node --experimental-strip-types test/landingChatbot.corpus.test.ts --holdout"
+    "test:chatbot:holdout": "node --experimental-strip-types test/landingChatbot.corpus.test.ts --holdout",
+    "train:chatbot": "node --experimental-strip-types scripts/train-landing-chatbot.ts --corpus test/landingChatbot.corpus.json --corpus test/landingChatbot.holdout.json --corpus test/landingChatbot.remediation-holdout.json"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.102.8",
