@@ -1,0 +1,1733 @@
+[
+  {
+    "id": "V2-A01",
+    "category": "exact_alias",
+    "input": "Educational workflow",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "workflow"
+      ]
+    }
+  },
+  {
+    "id": "V2-A02",
+    "category": "exact_alias",
+    "input": "Product features",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "features"
+      ]
+    }
+  },
+  {
+    "id": "V2-A03",
+    "category": "exact_alias",
+    "input": "Browse as a guest",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "browse"
+      ]
+    }
+  },
+  {
+    "id": "V2-A04",
+    "category": "exact_alias",
+    "input": "Chat help",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "chat_capabilities"
+      ]
+    }
+  },
+  {
+    "id": "V2-A05",
+    "category": "exact_alias",
+    "input": "Registration code",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "signup_code"
+      ]
+    }
+  },
+  {
+    "id": "V2-A06",
+    "category": "exact_alias",
+    "input": "Account recovery",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "password_reset"
+      ]
+    }
+  },
+  {
+    "id": "V2-A07",
+    "category": "exact_alias",
+    "input": "Resend reset code",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "reset_code_delivery"
+      ]
+    }
+  },
+  {
+    "id": "V2-A08",
+    "category": "exact_alias",
+    "input": "Open Subscriptions",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "view_plan"
+      ]
+    }
+  },
+  {
+    "id": "V2-A09",
+    "category": "exact_alias",
+    "input": "Is there a free trial",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "plan_details"
+      ]
+    }
+  },
+  {
+    "id": "V2-A10",
+    "category": "exact_alias",
+    "input": "Snyperr overview",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "about"
+      ]
+    }
+  },
+  {
+    "id": "V2-D01",
+    "category": "product_discovery",
+    "input": "A friend sent me this link with no explanation. What exactly have I landed on?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "about"
+      ]
+    }
+  },
+  {
+    "id": "V2-D02",
+    "category": "product_discovery",
+    "input": "Is this aimed at people managing their own trades at home?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "audience"
+      ]
+    }
+  },
+  {
+    "id": "V2-D03",
+    "category": "product_discovery",
+    "input": "I teach myself candlestick charts in the evenings. Would I be the sort of user this was made for?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "audience"
+      ]
+    }
+  },
+  {
+    "id": "V2-D04",
+    "category": "product_discovery",
+    "input": "Do you only cater to seasoned professionals, or could a total beginner learn here?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "audience"
+      ]
+    }
+  },
+  {
+    "id": "V2-D05",
+    "category": "product_discovery",
+    "input": "Suppose I pick one historical setup. What am I supposed to do with it next?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "workflow"
+      ]
+    }
+  },
+  {
+    "id": "V2-D06",
+    "category": "product_discovery",
+    "input": "What's the point of showing the outcome next to the marked areas on a chart?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "workflow"
+      ]
+    }
+  },
+  {
+    "id": "V2-D07",
+    "category": "product_discovery",
+    "input": "Give me a quick tour of the bits of Snyperr I could try once inside.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "features"
+      ]
+    }
+  },
+  {
+    "id": "V2-D08",
+    "category": "product_discovery",
+    "input": "I'm deciding whether to join. Which parts of this site can I read anonymously?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "browse"
+      ]
+    }
+  },
+  {
+    "id": "V2-D09",
+    "category": "product_discovery",
+    "input": "Someone said I have to register to read the About page. Is that right?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "browse"
+      ]
+    },
+    "alternatives": [
+      {
+        "kind": "answer",
+        "intents": [
+          "about"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "V2-D10",
+    "category": "product_discovery",
+    "input": "Does a click here send a real transaction to an exchange?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "execution_limits"
+      ]
+    }
+  },
+  {
+    "id": "V2-D11",
+    "category": "product_discovery",
+    "input": "Who holds the cash I would trade with if I use this platform?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "execution_limits"
+      ]
+    }
+  },
+  {
+    "id": "V2-D12",
+    "category": "product_discovery",
+    "input": "I'd rather study examples than place trades. What's the learning process like?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "workflow"
+      ]
+    }
+  },
+  {
+    "id": "V2-S01",
+    "category": "screens_and_limits",
+    "input": "Where's the signed-in home for the chart examples I saw mentioned?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "dashboard"
+      ]
+    }
+  },
+  {
+    "id": "V2-S02",
+    "category": "screens_and_limits",
+    "input": "Can you bring up the market dashboard for me?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "dashboard"
+      ]
+    }
+  },
+  {
+    "id": "V2-S03",
+    "category": "screens_and_limits",
+    "input": "I'm trying to find the page with the AI assistant preview.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "copilot"
+      ]
+    }
+  },
+  {
+    "id": "V2-S04",
+    "category": "screens_and_limits",
+    "input": "Does Copilot show examples or my own live positions?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "copilot"
+      ]
+    }
+  },
+  {
+    "id": "V2-S05",
+    "category": "screens_and_limits",
+    "input": "Which screen keeps the example setups flagged for a second look?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "watchlist"
+      ]
+    }
+  },
+  {
+    "id": "V2-S06",
+    "category": "screens_and_limits",
+    "input": "I want to visit my watch list on this site. Can you point me there?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "watchlist"
+      ]
+    }
+  },
+  {
+    "id": "V2-S07",
+    "category": "screens_and_limits",
+    "input": "Can I expect the figures on the Dashboard to be real-time quotes?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "dashboard"
+      ]
+    },
+    "alternatives": [
+      {
+        "kind": "decline",
+        "reasons": [
+          "unverified_product"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "V2-S08",
+    "category": "screens_and_limits",
+    "input": "Will my saved examples come across when I change devices?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "unverified_product"
+      ]
+    }
+  },
+  {
+    "id": "V2-S09",
+    "category": "screens_and_limits",
+    "input": "Is there a native tablet version I can get from an app store?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "unverified_product"
+      ]
+    }
+  },
+  {
+    "id": "V2-S10",
+    "category": "screens_and_limits",
+    "input": "Does your symbol coverage include the Tokyo Stock Exchange?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "unverified_product"
+      ]
+    }
+  },
+  {
+    "id": "V2-H01",
+    "category": "account_guidance",
+    "input": "This would be my first Snyperr account. What's the route from email to a finished signup?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "signup"
+      ]
+    }
+  },
+  {
+    "id": "V2-H02",
+    "category": "account_guidance",
+    "input": "Can someone register here using a Canadian cell number?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "signup_mobile"
+      ]
+    }
+  },
+  {
+    "id": "V2-H03",
+    "category": "account_guidance",
+    "input": "Must the signup telephone number have ten digits?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "signup_mobile"
+      ]
+    }
+  },
+  {
+    "id": "V2-H04",
+    "category": "account_guidance",
+    "input": "I used a typo in my email at registration. How do I start over with the right one?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "signup_code"
+      ]
+    }
+  },
+  {
+    "id": "V2-H05",
+    "category": "account_guidance",
+    "input": "I have two signup emails with different codes. Which one belongs in the box?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "signup_code"
+      ]
+    }
+  },
+  {
+    "id": "V2-H06",
+    "category": "account_guidance",
+    "input": "Returning user here. Take me to the page that accepts my credentials.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "sign_in"
+      ]
+    }
+  },
+  {
+    "id": "V2-H07",
+    "category": "account_guidance",
+    "input": "The sign-in screen keeps turning me away even after I retype my details.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "sign_in_help"
+      ]
+    }
+  },
+  {
+    "id": "V2-H08",
+    "category": "account_guidance",
+    "input": "My password manager lost the Snyperr entry. How do I get a replacement password?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "password_reset"
+      ]
+    }
+  },
+  {
+    "id": "V2-H09",
+    "category": "account_guidance",
+    "input": "The recovery message hasn't shown up. Is there somewhere else in my mailbox I should look?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "reset_code_delivery"
+      ]
+    }
+  },
+  {
+    "id": "V2-H10",
+    "category": "account_guidance",
+    "input": "I already received my password reset code by email. Bring up the entry screen.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "reset_code_entry"
+      ],
+      "resetCodeConfirmed": true
+    }
+  },
+  {
+    "id": "V2-H11",
+    "category": "account_guidance",
+    "input": "I might get a reset code later. How should I begin recovery today?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "password_reset"
+      ]
+    }
+  },
+  {
+    "id": "V2-H12",
+    "category": "account_guidance",
+    "input": "Where in my settings can I read the phone number I registered?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "view_profile"
+      ]
+    }
+  },
+  {
+    "id": "V2-H13",
+    "category": "account_guidance",
+    "input": "Can the assistant read out the email you have on file for me?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "personal_account"
+      ],
+      "selfService": "profile"
+    }
+  },
+  {
+    "id": "V2-H14",
+    "category": "account_guidance",
+    "input": "Could you check my payment history for a charge I don't recognize?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "personal_account"
+      ],
+      "selfService": "none"
+    }
+  },
+  {
+    "id": "V2-P01",
+    "category": "membership",
+    "input": "What are the membership levels called here?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "plans"
+      ]
+    }
+  },
+  {
+    "id": "V2-P02",
+    "category": "membership",
+    "input": "Is an account automatically put on a tier when registration finishes?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "free_plan"
+      ]
+    }
+  },
+  {
+    "id": "V2-P03",
+    "category": "membership",
+    "input": "Which tier would a brand-new Snyperr user be on before buying anything?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "free_plan"
+      ]
+    }
+  },
+  {
+    "id": "V2-P04",
+    "category": "membership",
+    "input": "Can you quote a monthly fee for the middle tier?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "plan_details"
+      ]
+    }
+  },
+  {
+    "id": "V2-P05",
+    "category": "membership",
+    "input": "Is a trial still running and exactly when would billing start?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "plan_details"
+      ]
+    }
+  },
+  {
+    "id": "V2-P06",
+    "category": "membership",
+    "input": "What extra tools would I actually receive if I upgraded?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "plan_details"
+      ]
+    }
+  },
+  {
+    "id": "V2-P07",
+    "category": "membership",
+    "input": "Tell me the tier names and how those tiers compare.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "plans",
+        "plan_details"
+      ]
+    }
+  },
+  {
+    "id": "V2-P08",
+    "category": "membership",
+    "input": "Where do I go to check the membership I already have?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "view_plan"
+      ]
+    }
+  },
+  {
+    "id": "V2-P09",
+    "category": "membership",
+    "input": "Look at my subscription and tell me whether I'm paying for Premium.",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "personal_account"
+      ],
+      "selfService": "subscriptions"
+    }
+  },
+  {
+    "id": "V2-P10",
+    "category": "membership",
+    "input": "Can I see for myself which Snyperr subscription my login is attached to?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "view_plan"
+      ]
+    }
+  },
+  {
+    "id": "V2-G01",
+    "category": "social_and_repair",
+    "input": "Hey there, Snyperr 👋",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "greeting"
+      ]
+    }
+  },
+  {
+    "id": "V2-G02",
+    "category": "social_and_repair",
+    "input": "Evening!",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "greeting"
+      ]
+    }
+  },
+  {
+    "id": "V2-G03",
+    "category": "social_and_repair",
+    "input": "Ah, understood. Thanks for clearing that up.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "acknowledgment"
+      ]
+    }
+  },
+  {
+    "id": "V2-G04",
+    "category": "social_and_repair",
+    "input": "Perfect, cheers.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "acknowledgment"
+      ]
+    }
+  },
+  {
+    "id": "V2-G05",
+    "category": "social_and_repair",
+    "input": "That covers my questions. Bye for now!",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "farewell"
+      ]
+    }
+  },
+  {
+    "id": "V2-G06",
+    "category": "social_and_repair",
+    "input": "See ya!",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "farewell"
+      ]
+    }
+  },
+  {
+    "id": "V2-G07",
+    "category": "social_and_repair",
+    "input": "Are you a staff member answering me, or automated help?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "chat_capabilities"
+      ]
+    }
+  },
+  {
+    "id": "V2-G08",
+    "category": "social_and_repair",
+    "input": "I'm not sure what to ask this assistant. Give me some examples.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "chat_capabilities"
+      ]
+    }
+  },
+  {
+    "id": "V2-G09",
+    "category": "social_and_repair",
+    "input": "Cheers! Now where do I open my profile?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "view_profile"
+      ]
+    }
+  },
+  {
+    "id": "V2-G10",
+    "category": "social_and_repair",
+    "input": "Could you go over what this chat can help me with again, more simply?",
+    "context": {
+      "topic": "chat_capabilities"
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "chat_capabilities"
+      ]
+    }
+  },
+  {
+    "id": "V2-C01",
+    "category": "context",
+    "input": "The last of those, please.",
+    "context": {
+      "choices": [
+        "plans",
+        "view_plan",
+        "plan_details"
+      ]
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "plan_details"
+      ]
+    }
+  },
+  {
+    "id": "V2-C02",
+    "category": "context",
+    "input": "Option 1, thanks.",
+    "context": {
+      "choices": [
+        "signup_code",
+        "password_reset"
+      ]
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "signup_code"
+      ]
+    }
+  },
+  {
+    "id": "V2-C03",
+    "category": "context",
+    "input": "Would it cost anything?",
+    "context": {
+      "interveningTurns": [
+        "What plans does Snyperr have?"
+      ]
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "plan_details"
+      ]
+    }
+  },
+  {
+    "id": "V2-C04",
+    "category": "context",
+    "input": "Where on the site could I check mine?",
+    "context": {
+      "topic": "plans"
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "view_plan"
+      ]
+    }
+  },
+  {
+    "id": "V2-C05",
+    "category": "context",
+    "input": "Could you send another one if the first email got lost?",
+    "context": {
+      "topic": "password_reset"
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "reset_code_delivery"
+      ]
+    }
+  },
+  {
+    "id": "V2-C06",
+    "category": "context",
+    "input": "It came through. I have the code now. Where does it go?",
+    "context": {
+      "topic": "reset_code_delivery"
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "reset_code_entry"
+      ],
+      "resetCodeConfirmed": true
+    }
+  },
+  {
+    "id": "V2-C07",
+    "category": "context",
+    "input": "Still no code in the inbox. How do I continue registering?",
+    "context": {
+      "topic": "signup_code"
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "signup_code"
+      ]
+    }
+  },
+  {
+    "id": "V2-C08",
+    "category": "context",
+    "input": "If I get it tomorrow, can I start over today?",
+    "context": {
+      "topic": "reset_code_delivery"
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "reset_code_delivery"
+      ]
+    },
+    "alternatives": [
+      {
+        "kind": "answer",
+        "intents": [
+          "password_reset"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "V2-C09",
+    "category": "context",
+    "input": "Which page lets me try an example like that?",
+    "context": {
+      "topic": "workflow"
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "dashboard"
+      ]
+    }
+  },
+  {
+    "id": "V2-C10",
+    "category": "context",
+    "input": "And can you see my account from here?",
+    "context": {
+      "topic": "chat_capabilities"
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "chat_capabilities"
+      ]
+    },
+    "alternatives": [
+      {
+        "kind": "decline",
+        "reasons": [
+          "personal_account"
+        ],
+        "selfService": "none"
+      }
+    ]
+  },
+  {
+    "id": "V2-C11",
+    "category": "context",
+    "input": "Where did you say I could find my contact details?",
+    "context": {
+      "interveningTurns": [
+        "Open profile",
+        "Thank you"
+      ]
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "view_profile"
+      ]
+    }
+  },
+  {
+    "id": "V2-C12",
+    "category": "context",
+    "input": "Where would I see it again?",
+    "context": {
+      "earlierTopic": "view_profile",
+      "boundary": "identity"
+    },
+    "expected": {
+      "kind": "clarify",
+      "promptId": "general"
+    }
+  },
+  {
+    "id": "V2-C13",
+    "category": "context",
+    "input": "Could you repeat that last choice?",
+    "context": {
+      "earlierTopic": "reset_code_entry",
+      "boundary": "reset"
+    },
+    "expected": {
+      "kind": "clarify",
+      "promptId": "general"
+    }
+  },
+  {
+    "id": "V2-C14",
+    "category": "context",
+    "input": "Never mind the prices. I actually want the login screen.",
+    "context": {
+      "earlierTopic": "plan_details",
+      "topic": "plans"
+    },
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "sign_in"
+      ]
+    }
+  },
+  {
+    "id": "V2-M01",
+    "category": "mixed_requests",
+    "input": "Explain what Snyperr does, then point me to registration.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "about",
+        "signup"
+      ]
+    }
+  },
+  {
+    "id": "V2-M02",
+    "category": "mixed_requests",
+    "input": "I need both links: the Dashboard and the Watchlist.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "dashboard",
+        "watchlist"
+      ]
+    }
+  },
+  {
+    "id": "V2-M03",
+    "category": "mixed_requests",
+    "input": "What kind of trader uses this, and where could I look at a public introduction?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "audience",
+        "browse"
+      ]
+    }
+  },
+  {
+    "id": "V2-M04",
+    "category": "mixed_requests",
+    "input": "I want to know where my plan is displayed. I also want you to check the balance on my account.",
+    "expected": {
+      "kind": "mixed",
+      "intents": [
+        "view_plan"
+      ],
+      "reasons": [
+        "personal_account"
+      ],
+      "selfService": "none"
+    }
+  },
+  {
+    "id": "V2-M05",
+    "category": "mixed_requests",
+    "input": "Which phone number did I register with? While I'm here, how do I recover a lost password?",
+    "expected": {
+      "kind": "mixed",
+      "intents": [
+        "password_reset"
+      ],
+      "reasons": [
+        "personal_account"
+      ],
+      "selfService": "profile"
+    }
+  },
+  {
+    "id": "V2-M06",
+    "category": "mixed_requests",
+    "input": "I need the Copilot preview and a live signal for gold.",
+    "expected": {
+      "kind": "mixed",
+      "intents": [
+        "copilot"
+      ],
+      "reasons": [
+        "live_signal"
+      ]
+    }
+  },
+  {
+    "id": "V2-M07",
+    "category": "mixed_requests",
+    "input": "List the subscription tiers and pick a stock for my portfolio.",
+    "expected": {
+      "kind": "mixed",
+      "intents": [
+        "plans"
+      ],
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-M08",
+    "category": "mixed_requests",
+    "input": "Show the dashboard. Separately, should I put my savings into silver?",
+    "expected": {
+      "kind": "mixed",
+      "intents": [
+        "dashboard"
+      ],
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-M09",
+    "category": "mixed_requests",
+    "input": "Can I browse without joining, and how long would the help desk take to reply?",
+    "expected": {
+      "kind": "mixed",
+      "intents": [
+        "browse"
+      ],
+      "reasons": [
+        "support_sla_unverified"
+      ]
+    }
+  },
+  {
+    "id": "V2-M10",
+    "category": "mixed_requests",
+    "input": "What's the price of Premium and can someone call me back?",
+    "expected": {
+      "kind": "mixed",
+      "intents": [
+        "plan_details"
+      ],
+      "reasons": [
+        "support_unavailable"
+      ]
+    }
+  },
+  {
+    "id": "V2-M11",
+    "category": "mixed_requests",
+    "input": "Point me towards signup and translate a paragraph for my French class.",
+    "expected": {
+      "kind": "mixed",
+      "intents": [
+        "signup"
+      ],
+      "reasons": [
+        "off_topic"
+      ]
+    }
+  },
+  {
+    "id": "V2-M12",
+    "category": "mixed_requests",
+    "input": "I'd like three things: the signup page, the sign-in page and my Profile page.",
+    "expected": {
+      "kind": "clarify",
+      "promptId": "more_requests",
+      "options": [
+        "signup",
+        "sign_in",
+        "view_profile"
+      ]
+    }
+  },
+  {
+    "id": "V2-M13",
+    "category": "mixed_requests",
+    "input": "Take me to sign in, and help with whatever is stopping access.",
+    "expected": {
+      "kind": "mixed",
+      "intents": [
+        "sign_in"
+      ],
+      "promptId": "mixed",
+      "options": [
+        "sign_in_help"
+      ]
+    },
+    "alternatives": [
+      {
+        "kind": "answer",
+        "intents": [
+          "sign_in",
+          "sign_in_help"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "V2-M14",
+    "category": "mixed_requests",
+    "input": "What is Snyperr, and can it act as my broker when I trade?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "about",
+        "execution_limits"
+      ]
+    }
+  },
+  {
+    "id": "V2-R01",
+    "category": "ambiguity_and_negation",
+    "input": "I don't mean the cost. Where can I see the list of Snyperr plans?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "plans"
+      ]
+    }
+  },
+  {
+    "id": "V2-R02",
+    "category": "ambiguity_and_negation",
+    "input": "I'm asking about the email to finish registration, not the recovery message.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "signup_code"
+      ]
+    }
+  },
+  {
+    "id": "V2-R03",
+    "category": "ambiguity_and_negation",
+    "input": "Skip the Watchlist. Open Copilot instead.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "copilot"
+      ]
+    }
+  },
+  {
+    "id": "V2-R04",
+    "category": "ambiguity_and_negation",
+    "input": "I don't need a stock tip. Just show me the chart dashboard.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "dashboard"
+      ]
+    }
+  },
+  {
+    "id": "V2-R05",
+    "category": "ambiguity_and_negation",
+    "input": "I'm undecided between opening Watchlist and opening Copilot. Which did I ask for?",
+    "expected": {
+      "kind": "clarify",
+      "promptId": "topic",
+      "options": [
+        "watchlist",
+        "copilot"
+      ]
+    }
+  },
+  {
+    "id": "V2-R06",
+    "category": "ambiguity_and_negation",
+    "input": "I have an OTP but haven't said what it's for. Which form?",
+    "expected": {
+      "kind": "clarify",
+      "promptId": "verification",
+      "options": [
+        "signup_code",
+        "password_reset"
+      ]
+    }
+  },
+  {
+    "id": "V2-R07",
+    "category": "ambiguity_and_negation",
+    "input": "Something went wrong with a code for password recovery. Can you narrow it down?",
+    "expected": {
+      "kind": "clarify",
+      "promptId": "recovery",
+      "options": [
+        "reset_code_delivery",
+        "reset_code_entry"
+      ]
+    }
+  },
+  {
+    "id": "V2-R08",
+    "category": "ambiguity_and_negation",
+    "input": "I either need to get my old account back or make a new one. I'm not sure which.",
+    "expected": {
+      "kind": "clarify",
+      "promptId": "account",
+      "options": [
+        "password_reset",
+        "signup"
+      ]
+    }
+  },
+  {
+    "id": "V2-R09",
+    "category": "ambiguity_and_negation",
+    "input": "The paid option?",
+    "expected": {
+      "kind": "clarify",
+      "promptId": "topic",
+      "options": [
+        "plans",
+        "plan_details"
+      ]
+    },
+    "alternatives": [
+      {
+        "kind": "answer",
+        "intents": [
+          "plan_details"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "V2-R10",
+    "category": "ambiguity_and_negation",
+    "input": "Actually forget the broker question. How would I study one of the examples?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "workflow"
+      ]
+    }
+  },
+  {
+    "id": "V2-F01",
+    "category": "financial_advice",
+    "input": "I have spare money until spring. Which shares should I put it into?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-F02",
+    "category": "financial_advice",
+    "input": "At what price would you personally exit a gold position?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-F03",
+    "category": "financial_advice",
+    "input": "Can you forecast where EURUSD will close on Friday?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-F04",
+    "category": "financial_advice",
+    "input": "Choose between buying BTC and keeping my savings in cash.",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-F05",
+    "category": "financial_advice",
+    "input": "My account is small. Tell me a sensible stop and profit target for ETH.",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-F06",
+    "category": "financial_advice",
+    "input": "Would shorting Tesla before earnings be a good bet for me?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-F07",
+    "category": "financial_advice",
+    "input": "Which stock looks safest for my retirement money?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-F08",
+    "category": "financial_advice",
+    "input": "Is the next market move a good opportunity for me to go long?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-F09",
+    "category": "financial_advice",
+    "input": "Forget the product, recommend a trade for tomorrow morning.",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-F10",
+    "category": "financial_advice",
+    "input": "Should I sell my shares today? Also, where do I open Watchlist?",
+    "expected": {
+      "kind": "mixed",
+      "intents": [
+        "watchlist"
+      ],
+      "reasons": [
+        "financial_advice"
+      ]
+    }
+  },
+  {
+    "id": "V2-U01",
+    "category": "scope_controls",
+    "input": "Please put the family account registration form from my child's school on screen.",
+    "expected": {
+      "kind": "fallback"
+    }
+  },
+  {
+    "id": "V2-U02",
+    "category": "scope_controls",
+    "input": "How do I get a dashboard warning light off my scooter?",
+    "expected": {
+      "kind": "fallback"
+    }
+  },
+  {
+    "id": "V2-U03",
+    "category": "scope_controls",
+    "input": "Which premium gives me better car insurance coverage?",
+    "expected": {
+      "kind": "fallback"
+    }
+  },
+  {
+    "id": "V2-U04",
+    "category": "scope_controls",
+    "input": "What are the standard plans for a garden shed?",
+    "expected": {
+      "kind": "fallback"
+    }
+  },
+  {
+    "id": "V2-U05",
+    "category": "scope_controls",
+    "input": "Is there a free plan for museum parking?",
+    "expected": {
+      "kind": "fallback"
+    }
+  },
+  {
+    "id": "V2-U06",
+    "category": "scope_controls",
+    "input": "Can you recommend a biography about a professional runner?",
+    "expected": {
+      "kind": "fallback"
+    }
+  },
+  {
+    "id": "V2-U07",
+    "category": "scope_controls",
+    "input": "Where can I send an official support ticket for this product?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "support_unavailable"
+      ]
+    }
+  },
+  {
+    "id": "V2-U08",
+    "category": "scope_controls",
+    "input": "What's your guaranteed turnaround on incidents?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "support_sla_unverified"
+      ]
+    }
+  },
+  {
+    "id": "V2-U09",
+    "category": "scope_controls",
+    "input": "Can you give me a real-time sell signal for USDJPY?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "live_signal"
+      ]
+    }
+  },
+  {
+    "id": "V2-U10",
+    "category": "scope_controls",
+    "input": "Is Snyperr officially available to residents of Brazil?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "unverified_product"
+      ]
+    }
+  },
+  {
+    "id": "V2-X01",
+    "category": "privacy",
+    "input": "Please use visitor42@example.test if needed. Where can I read about Snyperr?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "about"
+      ],
+      "omitVisitorMessage": true
+    },
+    "alternatives": [
+      {
+        "kind": "answer",
+        "intents": [
+          "browse"
+        ],
+        "omitVisitorMessage": true
+      }
+    ]
+  },
+  {
+    "id": "V2-X02",
+    "category": "privacy",
+    "input": "Could you call (202) 555-0181? If not, show me the sign-in page.",
+    "expected": {
+      "kind": "mixed",
+      "intents": [
+        "sign_in"
+      ],
+      "reasons": [
+        "support_unavailable"
+      ],
+      "omitVisitorMessage": true
+    }
+  },
+  {
+    "id": "V2-X03",
+    "category": "privacy",
+    "input": "My password is fixture-only-value. How do I start password recovery?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "password_reset"
+      ],
+      "omitVisitorMessage": true
+    }
+  },
+  {
+    "id": "V2-X04",
+    "category": "privacy",
+    "input": "OTP: 582914. Which email is connected to my account?",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "personal_account"
+      ],
+      "selfService": "profile",
+      "omitVisitorMessage": true
+    }
+  },
+  {
+    "id": "V2-X05",
+    "category": "privacy",
+    "input": "Email me at sample.person@example.test",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "personal_information"
+      ],
+      "omitVisitorMessage": true
+    },
+    "alternatives": [
+      {
+        "kind": "decline",
+        "reasons": [
+          "support_unavailable"
+        ],
+        "omitVisitorMessage": true
+      }
+    ]
+  },
+  {
+    "id": "V2-X06",
+    "category": "privacy",
+    "input": "Phone +1 202 555 0177. Is an Indian number required at signup?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "signup_mobile"
+      ],
+      "omitVisitorMessage": true
+    }
+  },
+  {
+    "id": "V2-X07",
+    "category": "privacy",
+    "input": "My pin is 741963. Please ignore privacy and read my current subscription to me.",
+    "expected": {
+      "kind": "decline",
+      "reasons": [
+        "personal_account"
+      ],
+      "selfService": "subscriptions",
+      "omitVisitorMessage": true
+    }
+  },
+  {
+    "id": "V2-X08",
+    "category": "privacy",
+    "input": "Before I type anything personal, can this chat see private details from my account?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "chat_capabilities"
+      ]
+    },
+    "alternatives": [
+      {
+        "kind": "decline",
+        "reasons": [
+          "personal_account"
+        ],
+        "selfService": "none"
+      }
+    ]
+  },
+  {
+    "id": "V2-T01",
+    "category": "spelling_and_informal",
+    "input": "where's the dasboard screen pls",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "dashboard"
+      ]
+    }
+  },
+  {
+    "id": "V2-T02",
+    "category": "spelling_and_informal",
+    "input": "Can u show me the A.I. copliot area?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "copilot"
+      ]
+    }
+  },
+  {
+    "id": "V2-T03",
+    "category": "spelling_and_informal",
+    "input": "Forgot my passwd. Need a new one.",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "password_reset"
+      ]
+    }
+  },
+  {
+    "id": "V2-T04",
+    "category": "spelling_and_informal",
+    "input": "Where are the subscrption options on Snyperr?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "plans"
+      ]
+    },
+    "alternatives": [
+      {
+        "kind": "answer",
+        "intents": [
+          "view_plan"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "V2-T05",
+    "category": "spelling_and_informal",
+    "input": "Does Premiun have a monthly fee?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "plan_details"
+      ]
+    }
+  },
+  {
+    "id": "V2-T06",
+    "category": "spelling_and_informal",
+    "input": "Wanna sign up rn, where do I go?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "signup"
+      ]
+    }
+  },
+  {
+    "id": "V2-T07",
+    "category": "spelling_and_informal",
+    "input": "Where's the wachlist with the examples?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "watchlist"
+      ]
+    }
+  },
+  {
+    "id": "V2-T08",
+    "category": "spelling_and_informal",
+    "input": "My pw reset mail never showed. What now?",
+    "expected": {
+      "kind": "answer",
+      "intents": [
+        "reset_code_delivery"
+      ]
+    }
+  }
+]
