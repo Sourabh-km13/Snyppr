@@ -1,12 +1,85 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart, type IPrimitivePaneView, type UTCTimestamp } from 'lightweight-charts';
-import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, Maximize, Minimize, Minus, Plus, Settings2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, Eraser, Maximize, Minimize, Minus, Plus, Settings2 } from 'lucide-react';
 import { Button } from '@/components/workspace-ui/button';
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/workspace-ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '@/components/workspace-ui/dropdown-menu';
 import { useAuthStore } from '@/state/useAuthStore';
 import { useUIStore } from '@/state/useUIStore';
-import { formatPrice, markets, intervals, type Interval, type Market, type Candle } from './market';
+import { formatPrice, intervals, type Interval, type Market, type Candle as DomainCandle } from './market';
 import type { SetupTerms } from './setup-api';
+import type { MarketChartProps } from './chart-props';
+import { InstrumentQuote, InstrumentSelector } from './InstrumentControls';
+import { afterChartStartupFailure } from './gocharting-startup';
+
+type Candle = Omit<DomainCandle, 'time'> & { time: UTCTimestamp };
+
+// The publicly documented demo SDK is a local evaluation provider, never a production bundle.
+const LocalGoCharting = import.meta.env.DEV ? lazy(() => import('./GoChartingChart')) : null;
+
+export function MarketChart(props: MarketChartProps) {
+  const workspace = useRef<HTMLDivElement>(null);
+  const [focusMode, setFocusMode] = useState(false);
+  const previousFocusMode = useRef(false);
+  const animateFocusChange = useRef(false);
+  const restoreFocus = useRef(false);
+  const toggleFocusMode = useCallback((animate = false) => {
+    animateFocusChange.current = animate;
+    setFocusMode(value => !value);
+  }, []);
+  useEffect(() => {
+    if (!focusMode) return;
+    const exit = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
+      // The native SDK can consume Escape in its drawing-tool handlers. Let
+      // visible menus/dialogs and editable fields handle it first, but always
+      // allow Escape from the app's own focus-mode toggle.
+      if (!target?.closest('[data-chart-focus-toggle]')) {
+        if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+        if ([...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"]')].some(item => item.getClientRects().length > 0 && getComputedStyle(item).visibility !== 'hidden' && getComputedStyle(item).opacity !== '0' && !item.closest('[aria-hidden="true"]'))) return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      animateFocusChange.current = false;
+      restoreFocus.current = true;
+      setFocusMode(false);
+    };
+    window.addEventListener('keydown', exit, true);
+    return () => window.removeEventListener('keydown', exit, true);
+  }, [focusMode]);
+  useLayoutEffect(() => {
+    if (previousFocusMode.current === focusMode) return;
+    previousFocusMode.current = focusMode;
+    const root = workspace.current;
+    if (restoreFocus.current) {
+      restoreFocus.current = false;
+      root?.querySelector<HTMLButtonElement>('[data-chart-focus-toggle]')?.focus({ preventScroll: true });
+    }
+    if (!animateFocusChange.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !root) return;
+    // Resize the plot once at its final dimensions; only lightweight chrome moves.
+    const shell = root.closest('.charts-shell');
+    // Do not transform the header itself: its fixed mobile navigation must
+    // remain anchored to the viewport throughout the return transition.
+    const elements = [root.querySelector('.instrument-selector'), ...(!focusMode && shell ? [shell.querySelector('.workspace-brand'), shell.querySelector('.workspace-topbar-actions'), shell.querySelector('.analysis-rail')] : [])];
+    const animations = elements.flatMap(element => element ? [element.animate([{ opacity: .84, transform: 'translateY(-3px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 160, easing: 'cubic-bezier(.23,1,.32,1)' })] : []);
+    return () => animations.forEach(animation => animation.cancel());
+  }, [focusMode]);
+  const focusProps = props.quoteInRail ? { focusMode, onToggleFocusMode: toggleFocusMode } : {};
+  const [startup, setStartup] = useState({ attempt: 0, error: '' });
+  const onFailure = useCallback((message: string) => setStartup(previous => afterChartStartupFailure(previous, message)), []);
+  const demoAllowed = import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) && import.meta.env.VITE_GOCHARTING_DEMO !== 'false';
+  const bars = useMemo(() => props.bars?.map(bar => ({ ...bar, time: bar.time as UTCTimestamp })), [props.bars]);
+  const tick = useMemo(() => props.tick ? { ...props.tick, time: props.tick.time as UTCTimestamp } : undefined, [props.tick]);
+  return <div ref={workspace} className={`chart-workspace${props.quoteInRail ? ' chart-workspace-focused' : ''}`} data-focus-mode={props.quoteInRail && focusMode ? 'true' : undefined}>
+    {props.onMarketChange && <InstrumentSelector market={props.market} onSelect={props.onMarketChange} />}
+    {demoAllowed && LocalGoCharting && !startup.error ? <Suspense fallback={<section className="market-frame chart-loading-state chart-loading-frame" role="status"><span className="chart-loading-spinner" aria-hidden="true" /><p>Loading chart workspace</p></section>}>
+      <LocalGoCharting key={startup.attempt} {...props} {...focusProps} fullscreenRoot={workspace} onFailure={onFailure} recovering={startup.attempt > 0} />
+    </Suspense> : <>
+      {demoAllowed && startup.error && <div className="chart-notice chart-fallback-notice" role="status"><div><strong>GoCharting could not start after automatic retries</strong><p>{startup.error} The existing chart remains available.</p></div><Button variant="outline" onClick={() => setStartup({ attempt: 0, error: '' })}>Retry GoCharting</Button></div>}
+      <LegacyMarketChart {...props} {...focusProps} bars={bars} tick={tick} />
+    </>}
+  </div>;
+}
 
 function createSurface(host: HTMLDivElement) {
   const chart = createChart(host, {
@@ -45,11 +118,14 @@ type ChartData = {
 };
 
 type Props = ChartData & {
-  interval: Interval; archiveEnd?: number; current?: number; change?: number; freshness: string;
+  interval: Interval; archiveEnd?: number; current?: number; change?: number; freshness: string; at?: number;
   onMarketChange?: (symbol: Market['symbol']) => void; onIntervalChange?: (interval: Interval) => void;
+  quoteInRail?: boolean;
+  focusMode?: boolean;
+  onToggleFocusMode?: (animate?: boolean) => void;
 };
 
-export function MarketChart({ interval, archiveEnd, current, change, freshness, onMarketChange, onIntervalChange, ...data }: Props) {
+function LegacyMarketChart({ interval, archiveEnd, current, change, freshness, at, onMarketChange: _onMarketChange, onIntervalChange, quoteInRail, focusMode, onToggleFocusMode, ...data }: Props) {
   const { market } = data;
   const container = useRef<HTMLElement>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
@@ -67,7 +143,8 @@ export function MarketChart({ interval, archiveEnd, current, change, freshness, 
     document.addEventListener('fullscreenchange', changed);
     return () => document.removeEventListener('fullscreenchange', changed);
   }, []);
-  async function toggleFullscreen() {
+  async function toggleFullscreen(animate: boolean) {
+    if (onToggleFocusMode) { onToggleFocusMode(animate); return; }
     setFullError(false);
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -75,32 +152,12 @@ export function MarketChart({ interval, archiveEnd, current, change, freshness, 
     } catch { setFullError(true); }
   }
   const portal = fullscreen ? container.current : undefined;
+  const expanded = focusMode ?? fullscreen;
   return <section ref={container} aria-label={market.coin + ' to USDT market chart'} className="market-frame">
-    <header className="market-header">
+    <header className={`market-header${quoteInRail ? ' market-header-compact' : ''}`}>
       <div className="instrument-strip">
-        <div>
-          {onMarketChange ? <DropdownMenu modal={!fullscreen}>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="pair-trigger" aria-label={'Market pair, ' + market.coin + '/USDT'}>
-                {market.coin}<span className="quote-currency">/USDT</span><ChevronDown aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent portalContainer={portal} className="min-w-52">
-              <DropdownMenuRadioGroup value={market.symbol} onValueChange={value => onMarketChange(value as Market['symbol'])}>
-                {markets.map(item => <DropdownMenuRadioItem key={item.symbol} value={item.symbol} className="min-h-9 pointer-coarse:min-h-11">
-                  {item.coin}/USDT <span className="ms-auto me-6 text-xs text-muted-foreground">{item.name}</span>
-                </DropdownMenuRadioItem>)}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu> : <h2 className="font-semibold">{market.coin}/USDT</h2>}
-          <p className="instrument-caption">{market.name} · Binance Spot</p>
-        </div>
-        <div className="market-quote">
-          <p aria-label="Market price">{current === undefined ? '—' : formatPrice(current, market)}</p>
-          <span className="quote-change" data-rise={change === undefined ? undefined : change >= 0}>
-            {change === undefined ? (archiveEnd ? 'At close' : 'Last price') : new Intl.NumberFormat(undefined, { style: 'percent', signDisplay: 'exceptZero', minimumFractionDigits: 2 }).format(change / 100) + ' · 24h'}
-          </span>
-        </div>
+        {!quoteInRail && <InstrumentQuote market={market} current={current} change={change} freshness={freshness} at={at} archiveEnd={archiveEnd} />}
+        {quoteInRail && <span className="legacy-symbol">{market.coin}/USDT</span>}
         {onIntervalChange ? <label className="interval-control">
           <span className="sr-only">Chart interval</span>
           <select value={interval} onChange={event => onIntervalChange(event.target.value as Interval)}>
@@ -117,8 +174,8 @@ export function MarketChart({ interval, archiveEnd, current, change, freshness, 
             <DropdownMenuCheckboxItem checked={studyVisible} onCheckedChange={setStudyVisible}>EMA ({emaPeriod})</DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button ref={fullscreenButton} variant="ghost" size="icon" className="size-9 pointer-coarse:size-11" aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} onClick={() => void toggleFullscreen()}>
-          {fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
+        <Button ref={fullscreenButton} data-chart-focus-toggle variant="ghost" size="icon" className="size-9 pointer-coarse:size-11" aria-label={expanded ? 'Exit chart focus mode' : 'Expand chart'} title={expanded ? 'Exit chart focus mode (Esc)' : 'Expand chart'} aria-pressed={expanded} onClick={event => void toggleFullscreen(event.detail > 0)}>
+          {expanded ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
         </Button>
       </div>
     </header>
@@ -421,6 +478,10 @@ function ChartPlot({ market, bars, tick, terms, loading, error, onRetry, onLoadE
         <Button variant="ghost" className="min-h-11" onClick={() => surface.current?.chart.timeScale().scrollToPosition(0, false)}>Latest</Button>
         </div>
         <div className="plot-drawings">
+        <Button variant="ghost" className="min-h-11" disabled={!trend && drawing === undefined && trendMode.current === 'off'} onClick={() => {
+          trendMode.current = 'off'; trendStart.current = null;
+          setTrend(null); setDrawing(undefined); setTrendMessage('Personal drawings erased.');
+        }} title="Erase all personal drawings"><Eraser size={16} aria-hidden="true" /> Erase drawings</Button>
         <Button variant="ghost" className="min-h-11" disabled={!bars?.length} onClick={() => {
           if (trend) { setTrend(null); setTrendMessage('Trend line cleared.'); return; }
           trendMode.current = 'start';

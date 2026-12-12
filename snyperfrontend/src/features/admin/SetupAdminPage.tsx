@@ -6,6 +6,7 @@ import { ApiError } from '@/api/http';
 import { Button } from '@/components/workspace-ui/button';
 import { useAuthStore } from '@/state/useAuthStore';
 import { MarketChart } from '../charts/MarketChart';
+import { InstrumentSelector } from '../charts/InstrumentControls';
 import { markets, useMarketFeed, type Market } from '../charts/market';
 import { readableDate, setupLabels, setupRequest, type Setup, type SetupTerms } from '../charts/setup-api';
 
@@ -60,7 +61,7 @@ function PublicationForm({ market, refresh }: { market: Market; refresh: () => v
   const feed = useMarketFeed(market, '1h');
   return <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
     <MarketChart market={market} bars={feed.history.data} tick={feed.stream?.candle} terms={preview ? values : undefined} onLoadEarlier={feed.loadEarlier} loading={feed.history.isPending} error={feed.history.isError} onRetry={() => { feed.retryStream(); void feed.history.refetch(); }} interval="1h" current={feed.stream?.price ?? feed.stream?.candle?.close ?? feed.history.data?.at(-1)?.close}
-      change={feed.stream?.change} freshness={feed.stream?.state === 'live' ? 'Live' : feed.stream?.state === 'stale' ? 'Reconnecting' : 'Connecting'} />
+      change={feed.stream?.change} at={feed.stream?.tickerAt ?? feed.stream?.at} freshness={feed.stream?.state === 'live' ? 'Live' : feed.stream?.state === 'stale' ? 'Reconnecting' : 'Connecting'} />
     <form noValidate onSubmit={publish} className="space-y-3 rounded-xl border border-border bg-popover p-4">
       <h2 className="text-base font-semibold">Publish setup</h2>
       <label className="block space-y-1.5 text-sm font-medium"><span>Direction</span>
@@ -107,7 +108,7 @@ function PublishedSetup({ market, setup, refresh }: { market: Market; setup: Set
   }
   return <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
     <MarketChart market={market} bars={feed.history.data} tick={feed.stream?.candle} terms={setup} onLoadEarlier={feed.loadEarlier} loading={feed.history.isPending} error={feed.history.isError} onRetry={() => { feed.retryStream(); void feed.history.refetch(); }} interval="1h" current={feed.stream?.price ?? feed.stream?.candle?.close ?? feed.history.data?.at(-1)?.close}
-      change={feed.stream?.change} freshness={feed.stream?.state === 'live' ? 'Live' : feed.stream?.state === 'stale' ? 'Reconnecting' : 'Connecting'} />
+      change={feed.stream?.change} at={feed.stream?.tickerAt ?? feed.stream?.at} freshness={feed.stream?.state === 'live' ? 'Live' : feed.stream?.state === 'stale' ? 'Reconnecting' : 'Connecting'} />
     <section className="space-y-4 rounded-xl border border-border bg-popover p-4">
       <header>
         <h2 className="font-semibold">{setupLabels[setup.state]}</h2>
@@ -142,14 +143,11 @@ export default function SetupAdminPage() {
     refetchInterval: 5000,
   });
   const refresh = () => { void result.refetch(); };
-  return <div className="space-y-4">
+  return <div className="analysis-workspace space-y-4">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="flex items-center gap-2 text-[27px] font-semibold tracking-tight"><ShieldCheck size={23} aria-hidden="true" /> Setups</h1><p className="text-sm text-muted-foreground">Research and publish educational setups for Binance Spot.</p></div>
-      <select aria-label="Research pair" className="h-11 w-40 rounded-lg border border-border px-3 text-sm" value={market.symbol}
-        onChange={event => setParams({ pair: event.target.value }, { preventScrollReset: true })}>
-        {markets.map(coin => <option key={coin.symbol} value={coin.symbol}>{coin.coin}/USDT</option>)}
-      </select>
     </header>
+    <InstrumentSelector market={market} onSelect={symbol => setParams({ pair: symbol }, { preventScrollReset: true })} />
     {result.isPending ? <p role="status">Loading setup workspace…</p>
       : result.isError ? <div className="rounded-xl border border-border p-4" role="status"><p>Could not load this pair’s publishing workspace.</p><Button className="mt-2" onClick={refresh}>Retry</Button></div>
       : result.data.setup ? <PublishedSetup key={result.data.setup.id} market={market} setup={result.data.setup} refresh={refresh} />
