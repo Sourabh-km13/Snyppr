@@ -1,0 +1,72 @@
+# Charts integration and verification
+
+## Product and provider boundaries
+
+The customer Charts route and both setup administration chart consumers share `features/charts/MarketChart.tsx`. The pair strip is outside and above the chart frame; the customer quote and freshness are in the analysis rail, while administration retains its chart quote. The native GoCharting top toolbar and drawing toolbar own analytical tools. The existing trade setup panel remains server-driven. Chart interaction never calls the paid setup-check endpoint or publishes/changes an admin setup.
+
+The supported catalog is the existing eight Binance Spot USDT pairs. The customer URL remains authoritative for `pair`, `interval`, `setup` and `alert`. Selecting a different pair clears incompatible setup/alert context. Admin chart resolution remains 1h and its draft-discard guard is preserved. The native Compare control is disabled; symbol lookup at the datafeed boundary remains constrained to the supported market catalog. There is no order-execution provider, broker, position, simulated order, or P&L integration.
+
+## Local SDK access
+
+The official [Quick Start](https://gocharting.com/sdk/docs/tutorials/quick-start) documents a public demo CDN bundle and sample credential. The development-only lazy loader uses that exact option with ordinary SDK validation intact, and only on loopback hosts. The normal production build excludes the demo loader and uses the incumbent renderer until an authorized SDK distribution is ready. No `skipLicenseValidation`, private npm package copying, credential sharing, or unofficial bundle is used. Demo evaluation is separate from the project's later registered distribution under [Free Library Terms](https://gocharting.com/docs/documents/GoCharting-Free-Charting-Library-Terms.pdf). Do not use real customer accounts or send sensitive application data to a demo chart.
+
+## Responsibilities
+
+| Module | Responsibility |
+| --- | --- |
+| `market-domain.ts` | Allowlisted instruments, interval and epoch conversions, OHLCV validation, archive cutoff and deduplication. |
+| `binance-market-data.ts` | Public REST paging, bounded cache and coalescing, per-waiter cancellation, independent ticker and candle streams, shared subscriptions, reconnect/backoff and gap recovery. |
+| `market.ts` | React Query history and selected-pair feed state for all existing consumers. |
+| `gocharting-datafeed.ts` | SDK `resolveSymbol`, `onReady`, range history, restricted comparison search, native `subscribeBars`/`unsubscribeBars`, no live subscription in archives. |
+| `gocharting-loader.ts` | Official local demo script, single load promise, timeout/error recovery and narrow documented SDK API contract. |
+| `gocharting-startup.ts` | Bounded readiness probes and automatic retry budget before falling back. |
+| `GoChartingChart.tsx` | Stable widget lifecycle, controlled primary symbol/timeframe, native controls, website-owned theme and toolbar actions, measured resizing, setup shapes and automatic layout persistence. |
+| `gocharting-persistence.ts` | Per-user, per-market storage, safe personal drawing filtering and import of existing levels/trends. |
+| `InstrumentControls.tsx` | Visible pair buttons, search dialog, favorites and recents, recognizable locally vendored coin marks, market quote. |
+
+Binance prices and timestamps are validated before chart display. App-domain timestamps use epoch seconds; SDK bars and shape time coordinates use milliseconds. The older chart uses the same domain values at its own renderer boundary. A closed setup's archive excludes a bucket whose final close occurs after the cutoff; the quote is honestly labeled a historical candle close. Ticker data and candle data have separate validity; a stale connection is not labeled live. No simulated tick path or fake market data is used.
+
+### Startup recovery and erase drawings
+
+The public SDK can report `onReady` before its primary chart store or `onDataLoaded` subscription is usable. Snyppr waits for the actual chart API and retries the readiness probe every 150 ms for up to six seconds following the callback. A widget that never reports ready has an 18-second deadline. The integration makes up to three widget/SDK initialization attempts, cleaning up each failed instance before showing the Lightweight Charts fallback. Successful history requests provide a secondary, market-and-timeframe-scoped signal when an early data-loaded event was missed. Market-feed errors remain visible in GoCharting with a retry action rather than immediately switching providers.
+
+The eraser in the chart header removes personal drawing objects (including annotations in other visible chart panes), not indicators, candle data, or authoritative published setup levels. An empty personal drawing snapshot replaces the previous snapshot for the current market and user, and migrated legacy marks/trends are removed. Existing local layout snapshots are refreshed when possible and saved personal drawings take precedence when a layout is restored. Other markets and users are unaffected. The incumbent renderer also provides erase drawings for its own personal mark and trend.
+
+### Customer focus mode and theme ownership
+
+The expand action on `/dashboard` switches the existing chart workspace into an in-page focus mode. It hides the top navigation and setup rail, retains coin selection and the mounted chart, and allocates the plot from the remaining viewport height. Escape or the same toggle restores the surrounding workspace; keyboard and reduced-motion transitions are immediate. The SDK measures its actual host rather than the operating system fullscreen area. Administration retains its existing browser fullscreen mechanism.
+
+The SDK's theme menu and native fullscreen control are replaced by app-owned clear-drawings and expand controls in the header. The adapter is scoped to the observed SDK header and uses a fallback control row if that header is not exposed. The drawing rail remains scrollable without a visible scrollbar. The website theme store is the only light/dark source; the chart canvas is pinned to `#080808` or `#FFFFFF` from DESIGN.md, independent of saved SDK layouts. The chart background editors are hidden, but other settings are retained. Manual save/restore controls are removed; existing device-local layout and drawing snapshot persistence remains automatic and subject to its existing privacy restrictions.
+
+### Responsive customer workspace
+
+At 1200 CSS pixels and above, the navigation stays in the top bar and the chart and analysis rail sit side by side. Below 1200 pixels, the same primary navigation becomes a fixed, safe-area-aware bottom dock; the top masthead retains the brand, workspace search, appearance and account controls. The customer plot uses the available width, with market details and setup analysis following it in document flow. A jump link reaches analysis without covering the chart, and bottom spacing keeps the final action above the navigation. On very narrow screens the plot retains a minimum usable height rather than squeezing its time and volume scales. Focus mode hides both navigation surfaces and the analysis rail.
+
+The coin buttons stay in one horizontally scrollable row with recognizable marks, a visible selected state and automatic selected-coin reveal. Market search remains independently reachable, including when the last coin is offscreen. At phone widths, market and workspace search open as native modal sheets; their keyboard dismissal, focus restoration and scrollable results preserve access to the existing destinations. The workspace search keeps its existing search rules and includes quick access to frequent destinations. The compact chart legend suppresses repeated coin identity but preserves native symbol, interval, OHLCV and layer controls. These layout and interaction changes do not modify the chart datafeed, backend, provider permissions or setup-analysis contracts.
+
+## Analytical capability matrix
+
+The documented GoCharting chart types, study library, drawing tools, chart settings (excluding background customization), navigation, crosshair, timezone, pan/zoom, and native toolbars are enabled in the local SDK configuration. Symbol selection is intentionally owned by the Snyppr pair strip. Local layout persistence uses documented `save`/`load` when the runtime exposes those methods. Programmatic setup shapes use documented `createShape`/`removeEntity`; the analysis panel remains authoritative. Personal drawing snapshots filter server-owned drawing IDs, and full layout persistence is withheld once a widget has shown a setup so no private setup values are stored as ordinary layouts.
+
+| Capability | Current implementation and verification state |
+| --- | --- |
+| Native indicators, drawing tools, styles, chart types, settings, multi-chart layouts, navigation and customer focus mode | Configured through SDK defaults and APIs with app-owned focus and appearance; individual menu controls must still be verified before cutover. |
+| Binance bar history and streams, 15 supported intervals, archive and shared subscriptions | Implemented; deterministic local transport/adapter tests cover time conversion, pagination, cancellation, gap recovery and symbol restrictions. Live exchange/network verification remains required. |
+| Setup levels and migrated personal drawings | Implemented using documented shape methods; drawing filtering tested in isolation. Native rendering/interaction, per-object locking and any entry-zone fill remain runtime acceptance gates. |
+| User layout persistence | Device-local save/restore when SDK capability exists and the widget has not rendered a private setup; personal drawings have their own filtered snapshot. |
+| Bar replay / study templates / advanced native modes | Vendor advertises these analytical features. Leave supported native controls intact, but do not claim their runtime behavior until tested against the actual demo version. |
+| Footprint, genuine delta/CVD, tick-based profiles and depth | Not verified with the present OHLCV bar feed. `supports.footprint` is false; no synthetic ticks or fabricated order-flow data. A genuine raw-trades/depth feed is required before enabling these capabilities. |
+| Lipi/custom script and SDK user price alerts | SDK-specific availability not verified; no invented script editor or background-alert controls. Existing published-setup alert links and Telegram behavior remain untouched. |
+| Trade execution | Explicitly disabled by the SDK configuration; no execution callbacks, endpoints or account data wired. Verify the actual runtime does not display order-related controls before cutover. |
+
+References: [configuration](https://gocharting.com/sdk/docs/api/configuration), [chart API](https://gocharting.com/sdk/docs/api/chart), [datafeed](https://gocharting.com/sdk/docs/api/datafeed), [advanced features](https://gocharting.com/sdk/docs/tutorials/advanced-features), [official developer library](https://gocharting.com/developers/libraries), [Binance Spot API](https://developers.binance.com/en/docs/products/spot/rest-api).
+
+## Required browser gate before removing Lightweight Charts
+
+Use the real local app in both site themes at desktop 1440x900/1024x768, tablet 768x1024, mobile 390x844 and small/zoom stress. Exercise fast pair and interval switches, settings and available indicator/drawing controls, chart layouts, historical/replay navigation, outline visibility, keyboard/focus return, reduced motion, in-page focus mode, persistence, reconnect and missing history, both admin chart branches and paid/locked/archive setup links. In focus mode verify that the document never enters browser fullscreen, the selected coin controls stay visible, navigation and analysis are hidden, the volume and native timeline fit inside the host, and the same widget is retained. Confirm Compare and the SDK theme controls are absent, settings remain available, the drawing tools can still scroll, and the canvas follows the website theme after reload and restore. Inspect actual console/network and check live subscriptions and cleanup. Use only seeded disposable data and do not trigger real external alerts in tests.
+
+The incumbent renderer remains available until the full provider acceptance gate passes. The frontend test commands are `npm run test:charts` and `npm run test:workspace`; run them together with `npm run typecheck` and `npm run build`. No backend API, schema, role, entitlement, or setup business logic has changed.
+
+Focus-mode regression verification (12 December 2026): the actual local demo SDK was exercised with a seeded account at 1440×900, 1024×768, 768×1024, 390×844 and 320×640. Both website themes rendered the intended chart background. Expanded chart host and SDK dimensions matched, volume and scale controls fit, browser fullscreen remained inactive, and the widget instance survived the toggle. Escape returned focus, reduced-motion mode worked, Compare/theme controls and the redundant footer were absent, the clear action reported success, other settings remained accessible, and pair/route switching worked. Native SDK font-decoding warnings remained; the focused checks reported no page errors. This scoped verification does not replace the full provider acceptance gate or physical touch-device testing.
+
+Responsive workspace regression verification (12 December 2026): actual Chromium checks at 1440x900, 1200x800, 1024x768, 768x1024, 390x844 and 320x640 showed no horizontal document overflow; both themes were inspected. The bottom dock, More and account menus, selected-pair reveal, market and workspace search, keyboard navigation and Escape focus restoration, analysis access above the dock, and in-page focus mode with reduced motion were exercised. A 390x844 touch-emulated context also exercised search and More. The final checks retained the native candle and volume legends and timeline and reported no uncaught page errors. Physical device testing and the full SDK acceptance gate remain outstanding.

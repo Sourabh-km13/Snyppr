@@ -53,3 +53,17 @@ Run checks from each affected package directory. Check both packages when a chan
 ## Handoff
 
 Summarize the behavior change, checks run and their results, and any verification gaps or coordination needed before merge.
+
+# Snyppr.ai project instructions
+
+## Mandatory premium frontend workflow
+
+When a task creates, changes, reviews, or plans UI, UX, frontend design, styling, layout, typography, colors, components, responsive behavior, accessibility, charts, interactions, or animations, invoke `premium-frontend` before making design or implementation decisions. This applies to small refinements as well as new surfaces; do not wait for the user to spell out the skill name.
+
+1. Read `DESIGN.md` and `.agents/skills/premium-frontend/SKILL.md`. If the latter is not present, read `design-workflow/premium-frontend/SKILL.md` as the repository-local fallback. Follow its ordered Taste → Impeccable → Unslop → Emil workflow. The skill's source resolution table explains how to load the real upstream instructions and relevant references.
+2. Preserve the approved design direction, existing purple brand, current functionality, accessibility, responsiveness, data accuracy, security, and performance. Respect the requested scope. Do not redesign a screen or change its behavior incidentally.
+3. Use the existing React/TypeScript/Vite/Tailwind/shadcn/Radix/Motion stack and semantic tokens. Only introduce dependencies, new visual directions, or design-system changes when justified and authorized.
+4. After any visual implementation, use a real browser whenever available: inspect the actual affected route/component in both themes and representative desktop/tablet/mobile viewports; exercise relevant interactions and states, keyboard/focus, and reduced motion. Fix regressions; if browser verification is concretely unavailable, say what could not be verified and why. A build or screenshot alone is not sufficient verification.
+5. Report the checks run, important design decisions and any remaining limitations. Never claim a skill, script, or visual check ran unless it actually did.
+
+Backend-only or non-visual changes do not need this workflow. Retain any more-specific instructions in nested `AGENTS.md` files.

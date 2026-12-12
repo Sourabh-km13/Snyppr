@@ -45,39 +45,34 @@ const PageLoader = () => (
   </div>
 );
 
-// Top progress bar + spinner shown during every route transition
+// Keep fast route changes immediate. A quiet progress line appears only for
+// genuinely pending pathname changes, never for chart query-parameter changes.
 const NavigationProgress = () => {
   const navigation = useNavigation();
+  const pathname = useLocation().pathname;
+  const pending = navigation.state !== 'idle' && navigation.location?.pathname !== pathname;
   const [visible, setVisible] = React.useState(false);
 
   React.useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    if (navigation.state !== 'idle') {
-      // Show immediately
-      setVisible(true);
-    } else {
-      // Keep visible briefly so it doesn't flash away too fast
-      timer = setTimeout(() => setVisible(false), 300);
-    }
+    if (!pending) { setVisible(false); return; }
+    const timer = setTimeout(() => setVisible(true), 140);
     return () => clearTimeout(timer);
-  }, [navigation.state]);
+  }, [pending]);
 
-  if (!visible) return null;
+  if (!pending || !visible) return null;
 
   return (
-    <>
-      {/* Slim top bar */}
-      <div className="fixed top-0 left-0 right-0 z-[9999] h-[3px] bg-[var(--brand-primary)]/20">
+      <div role="status" aria-label="Loading page" className="pointer-events-none fixed top-0 left-0 right-0 z-[9999] h-0.5 bg-[var(--brand-primary)]/15">
         <div
-          className="h-full bg-[var(--brand-primary)] rounded-full shadow-[0_0_8px_var(--brand-primary)]"
-          style={{ animation: 'nav-progress 1s ease-in-out infinite' }}
+          className="h-full bg-[var(--brand-primary)] rounded-full motion-safe:animate-[nav-progress_1s_linear_infinite]"
         />
       </div>
-      {/* Spinner in top-right corner */}
-      <div className="fixed top-4 right-4 z-[9999] w-8 h-8 rounded-full border-2 border-[var(--brand-primary)]/20 border-t-[var(--brand-primary)] animate-spin shadow-[0_0_12px_var(--brand-primary)]" />
-    </>
   );
 };
+
+const WorkspacePageLoader = () => (
+  <div className="workspace-page-loading" role="status"><span className="chart-loading-spinner" aria-hidden="true" /> Loading workspace</div>
+);
 
 // Root Layout with scroll restoration on route change
 const RootLayout = () => (
@@ -134,7 +129,7 @@ const AppLayout = () => {
   }
   return (
   <AppShell>
-    <Suspense fallback={<PageLoader />}>
+    <Suspense fallback={<WorkspacePageLoader />}>
       <Outlet />
     </Suspense>
   </AppShell>

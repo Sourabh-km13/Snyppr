@@ -1,25 +1,30 @@
-import { useEffect } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { CalendarDays, ChartNoAxesCombined, CandlestickChart, ChevronDown, MessagesSquare, Moon, Newspaper, Search, Sun } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Bell, Bookmark, CalendarDays, ChartNoAxesCombined, CandlestickChart, ChevronDown, CreditCard, Ellipsis, LifeBuoy, LogOut, MessagesSquare, Moon, Newspaper, Search, Send, Settings2, ShieldCheck, Sun, UserRound, UsersRound } from 'lucide-react';
 import { Logo } from '../components/ui/Logo';
 import { useAuthStore } from '../state/useAuthStore';
 import { useUIStore } from '../state/useUIStore';
 import { Button } from '@/components/workspace-ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/workspace-ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/workspace-ui/dropdown-menu';
 
 const primaryLinks = [
-  { label: 'Charts', to: '/dashboard', icon: CandlestickChart },
-  { label: 'Performance', to: '/performance', icon: ChartNoAxesCombined },
-  { label: 'AI Copilot', to: '/ai-copilot', icon: MessagesSquare },
-  { label: 'News', to: '/news', icon: Newspaper },
-  { label: 'Calendar', to: '/calendar', icon: CalendarDays },
+  { label: 'Charts', compact: 'Charts', to: '/dashboard', icon: CandlestickChart },
+  { label: 'Performance', compact: 'Stats', to: '/performance', icon: ChartNoAxesCombined },
+  { label: 'AI Copilot', compact: 'Copilot', to: '/ai-copilot', icon: MessagesSquare },
+  { label: 'News', compact: 'News', to: '/news', icon: Newspaper },
+  { label: 'Calendar', compact: 'Calendar', to: '/calendar', icon: CalendarDays },
 ] as const;
 const marketLinks = [
-  ['Watchlist', '/watchlist'], ['Traders', '/traders'],
+  { label: 'Watchlist', to: '/watchlist', icon: Bookmark },
+  { label: 'Traders', to: '/traders', icon: UsersRound },
 ] as const;
 const accountLinks = [
-  ['Profile', '/profile'], ['Settings', '/settings'], ['Notifications', '/notifications'],
-  ['Subscription', '/subscriptions'], ['Telegram alerts', '/settings/telegram'], ['Support', '/contact'],
+  { label: 'Profile', to: '/profile', icon: UserRound },
+  { label: 'Settings', to: '/settings', icon: Settings2 },
+  { label: 'Notifications', to: '/notifications', icon: Bell },
+  { label: 'Subscription', to: '/subscriptions', icon: CreditCard },
+  { label: 'Telegram alerts', to: '/settings/telegram', icon: Send },
+  { label: 'Support', to: '/contact', icon: LifeBuoy },
 ] as const;
 const tabClass = ({ isActive }: { isActive: boolean }) =>
   'workspace-nav-link' + (isActive ? ' is-active' : '');
@@ -31,6 +36,19 @@ export function Topbar() {
   const toggleTheme = useUIStore(state => state.toggleTheme);
   const openSearch = useUIStore(state => state.setGlobalSearchOpen);
   const navigate = useNavigate();
+  const pathname = useLocation().pathname;
+  const admin = user?.role === 'ADMIN';
+  const tier = admin ? 'Admin' : (user?.subscriptionTier ?? 'FREE').toLowerCase().replace(/^./, letter => letter.toUpperCase());
+  const name = user?.name?.trim() || 'Your account';
+  const initial = name.slice(0, 1).toUpperCase();
+  const moreActive = marketLinks.some(({ to }) => pathname === to || pathname.startsWith(to + '/'));
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 1199px)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 1199px)');
+    const update = () => setCompact(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
 
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -44,43 +62,48 @@ export function Topbar() {
   }, [openSearch]);
 
   return (
-    <header className="border-b border-border bg-popover">
-      <div className="mx-auto flex min-h-15 max-w-[1920px] flex-wrap items-center gap-x-4 px-3 sm:px-5">
-        <Link to="/dashboard" aria-label="Snyprr home" className="inline-flex min-h-11 shrink-0 items-center md:me-4">
-          <Logo className="h-8 w-24 object-contain" />
+    <header className="workspace-topbar">
+      <div className="workspace-topbar-inner mx-auto max-w-[1920px]">
+        <Link to="/dashboard" aria-label="Snyprr home" className="workspace-brand">
+          <Logo className="workspace-brand-mark" />
         </Link>
-        <nav aria-label="Workspace" className="order-last grid w-full grid-cols-3 items-center border-t border-border sm:flex sm:gap-1 xl:order-0 xl:w-auto xl:border-0">
-          {primaryLinks.map(({ label, to, icon: Icon }) => (
-            <NavLink key={to} to={to} className={tabClass}>
-              <Icon aria-hidden="true" size={16} className="hidden sm:block" />{label}
+        <nav aria-label="Workspace" className="workspace-topbar-nav">
+          {primaryLinks.map(({ label, compact, to, icon: Icon }) => (
+            <NavLink key={to} to={to} className={tabClass} aria-label={label}>
+              <Icon aria-hidden="true" size={18} strokeWidth={1.7} />
+              <span className="workspace-nav-label">{label}</span><span className="workspace-nav-compact-label" aria-hidden="true">{compact}</span>
             </NavLink>
           ))}
-          {user?.role === 'ADMIN' && <NavLink to="/admin/setups" className={tabClass}>Setups</NavLink>}
+          {admin && !compact && <NavLink to="/admin/setups" className={state => `${tabClass(state)} workspace-admin-nav`}><ShieldCheck size={18} aria-hidden="true" strokeWidth={1.7} />Setups</NavLink>}
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" className="min-h-11 justify-start gap-1.5 px-3 text-muted-foreground">More <ChevronDown aria-hidden="true" size={13} /></Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-42">
-              {marketLinks.map(([label, path]) => <DropdownMenuItem asChild key={path}><Link to={path}>{label}</Link></DropdownMenuItem>)}
+            <DropdownMenuTrigger asChild><Button variant="ghost" className="workspace-nav-more" data-route-active={moreActive} data-admin-active={admin && pathname === '/admin/setups'}><Ellipsis className="workspace-more-icon" size={20} strokeWidth={1.7} aria-hidden="true" /><span>More</span><ChevronDown className="workspace-more-chevron" aria-hidden="true" size={14} /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={9} collisionPadding={12} className="workspace-menu workspace-more-menu">
+              <DropdownMenuLabel className="workspace-menu-label">Explore markets</DropdownMenuLabel>
+              {marketLinks.map(({ label, to, icon: Icon }) => <DropdownMenuItem asChild key={to}><NavLink to={to}><Icon size={17} strokeWidth={1.7} aria-hidden="true" />{label}</NavLink></DropdownMenuItem>)}
+              {admin && compact && <DropdownMenuItem asChild><NavLink to="/admin/setups"><ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />Setups</NavLink></DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
         </nav>
-        <div className="ms-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
-          <Button variant="ghost" size="icon" className="size-11" aria-label="Search workspace" onClick={() => openSearch(true)}><Search size={17} aria-hidden="true" /></Button>
-          <Button variant="ghost" size="icon" className="size-11" aria-label={theme === 'neo-dark' ? 'Use light theme' : 'Use dark theme'} onClick={toggleTheme}>
-            {theme === 'neo-dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+        <div className="workspace-topbar-actions">
+          <Button variant="ghost" className="workspace-search-trigger" aria-label="Search workspace" aria-keyshortcuts="Control+K Meta+K" onClick={() => openSearch(true)}><Search size={18} strokeWidth={1.8} aria-hidden="true" /><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></Button>
+          <Button variant="ghost" size="icon" className="workspace-icon-action" aria-label={theme === 'neo-dark' ? 'Use light theme' : 'Use dark theme'} onClick={toggleTheme}>
+            {theme === 'neo-dark' ? <Sun size={18} strokeWidth={1.7} aria-hidden="true" /> : <Moon size={18} strokeWidth={1.7} aria-hidden="true" />}
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="min-h-11 gap-2 px-2.5" aria-label="Account menu">
-                <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-border bg-muted text-xs font-semibold">{user?.name?.trim().slice(0, 1).toUpperCase() || 'U'}</span>
-                <span className="hidden text-xs sm:inline">{user?.role === 'ADMIN' ? 'Admin' : (user?.subscriptionTier ?? 'FREE').toLowerCase()}</span>
-                <ChevronDown size={13} aria-hidden="true" />
+              <Button variant="ghost" className="workspace-account-trigger" aria-label="Account menu">
+                <span aria-hidden="true" className="workspace-account-avatar">{initial}</span>
+                <span className="workspace-account-tier">{tier}</span>
+                <ChevronDown className="workspace-account-chevron" size={14} aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-44">
-              {accountLinks.map(([label, path]) => <DropdownMenuItem asChild key={path}><Link to={path}>{label}</Link></DropdownMenuItem>)}
-              {user?.role === 'ADMIN' && <DropdownMenuItem asChild><Link to="/admin">Administration</Link></DropdownMenuItem>}
+            <DropdownMenuContent align="end" sideOffset={9} collisionPadding={12} className="workspace-menu workspace-account-menu">
+              <DropdownMenuLabel className="workspace-account-heading"><span className="workspace-account-avatar" aria-hidden="true">{initial}</span><span><strong>{name}</strong><small>{tier}{admin ? ' access' : ' plan'}</small></span></DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => { void logout().then(() => navigate('/login')); }}>Sign out</DropdownMenuItem>
+              {accountLinks.map(({ label, to, icon: Icon }) => <DropdownMenuItem asChild key={to}><NavLink to={to} end><Icon size={17} strokeWidth={1.7} aria-hidden="true" />{label}</NavLink></DropdownMenuItem>)}
+              {admin && <DropdownMenuItem asChild><NavLink to="/admin" end><ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />Administration</NavLink></DropdownMenuItem>}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => { void logout().then(() => navigate('/login')); }}><LogOut size={17} strokeWidth={1.7} aria-hidden="true" />Sign out</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

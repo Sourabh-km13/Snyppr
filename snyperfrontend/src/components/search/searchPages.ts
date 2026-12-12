@@ -19,3 +19,8 @@ export function searchPages(query: string) {
   if (term.length < 2) return [];
   return pages.filter(({ label, keywords }) => (label + ' ' + keywords).toLowerCase().includes(term)).slice(0, 6);
 }
+
+export function quickSearchPages() {
+  const paths = ['/dashboard', '/performance', '/ai-copilot', '/watchlist', '/calendar'];
+  return paths.flatMap(path => pages.filter(page => page.path === path));
+}

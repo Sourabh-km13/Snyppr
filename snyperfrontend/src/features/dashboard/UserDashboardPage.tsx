@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUpRight, Coins, LoaderCircle } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
+import { ArrowDown, ArrowUpRight, Coins, LoaderCircle, ScanLine } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '@/api/http';
 import { Button } from '@/components/workspace-ui/button';
 import { EconomicCalendarWidget } from '@/components/news/EconomicCalendar';
 import { useAuthStore } from '@/state/useAuthStore';
 import { MarketChart } from '../charts/MarketChart';
+import { InstrumentQuote } from '../charts/InstrumentControls';
 import { formatPrice, intervals, markets, useMarketFeed, type Interval, type Market } from '../charts/market';
 import { readableDate, setupLabels, setupRequest, type CheckResult, type Setup, type SetupAccess } from '../charts/setup-api';
 
@@ -32,8 +32,8 @@ function SetupLevels({ setup, market }: { setup: Setup; market: Market }) {
       <span className="text-sm font-semibold">{setup.direction === 'LONG' ? 'Long' : 'Short'}</span>
     </div>
     <p className="text-xs text-muted-foreground">Published {readableDate(setup.publishedAt)}</p>
-    <dl className="divide-y divide-border rounded-lg border border-border text-sm">
-      {levels.map(([label, price, detail]) => <div key={label} className="grid grid-cols-[1fr_auto] gap-1 px-3 py-2">
+    <dl className="setup-levels">
+      {levels.map(([label, price, detail]) => <div key={label} className="setup-level-row" data-level={label.startsWith('TP') ? 'target' : label === 'Stop-loss' ? 'stop' : 'entry'}>
         <dt className="text-muted-foreground">{label}</dt>
         <dd className="text-end font-medium tabular-nums">{price} {detail && <span className="ms-1 text-xs text-muted-foreground">{detail}</span>}</dd>
       </div>)}
@@ -53,7 +53,6 @@ export default function UserDashboardPage() {
   const [params, setParams] = useSearchParams();
   const userId = useAuthStore(state => state.currentUser?.id);
   const client = useQueryClient();
-  const reduced = useReducedMotion();
   const market = markets.find(item => item.symbol === params.get('pair')) ?? markets[0];
   const interval = intervals.find(value => value === params.get('interval')) ?? '1h';
   const selected = useRef(market.symbol);
@@ -131,43 +130,52 @@ export default function UserDashboardPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-medium tracking-tight">Charts</h1>
-        <a className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground lg:hidden" href="#trade-analysis">Analysis <ArrowDown size={14} aria-hidden="true" /></a>
-      </div>
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(275px,22%)]">
-        <MarketChart market={market} interval={interval} current={current} change={change} freshness={freshness}
+    <div className="analysis-workspace">
+      <h1 className="sr-only">Charts</h1>
+      <div className="analysis-chart-grid">
+        <MarketChart quoteInRail market={market} interval={interval} current={current} change={change} freshness={freshness} at={feed.stream?.tickerAt ?? feed.stream?.at}
           archiveEnd={archiveEnd} onMarketChange={selectMarket} onIntervalChange={selectInterval}
           bars={feed.history.data} tick={feed.stream?.candle} terms={setup} onLoadEarlier={feed.loadEarlier}
           loading={feed.history.isPending} error={feed.history.isError} onRetry={() => { feed.retryStream(); void feed.history.refetch(); }} />
-        <aside id="trade-analysis" className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-popover lg:max-h-[calc(100dvh-9rem)]">
-          <header className="border-b border-border px-5 py-4">
-            <h2 className="text-lg font-medium tracking-tight">Trade setup</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">{market.name} · {market.coin}/USDT</p>
+        <a className="analysis-jump" href="#trade-analysis">View market &amp; setup analysis <ArrowDown size={16} aria-hidden="true" /></a>
+        <aside id="trade-analysis" className="analysis-rail" aria-label="Market quote and trade setup">
+          <section className="analysis-panel analysis-market-summary">
+            <InstrumentQuote market={market} current={current} change={change} freshness={freshness} at={feed.stream?.tickerAt ?? feed.stream?.at} archiveEnd={archiveEnd} />
+          </section>
+          <section className="analysis-panel analysis-setup-panel" aria-labelledby="setup-analysis-heading">
+          <header className="setup-panel-heading">
+            <h2 id="setup-analysis-heading"><ScanLine size={19} aria-hidden="true" /> AI setup analysis</h2>
+            <p>{market.coin}/USDT · {interval} chart</p>
           </header>
-          <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4">
+          <div className="setup-panel-body">
             {setup ? <div className="space-y-3.5"><SetupLevels setup={setup} market={market} /></div> : (
-              <div className="space-y-4 py-2">
+              <div className="setup-empty">
                 <div aria-live="polite">
                   {setupId && definition.isPending ? <p className="text-sm text-muted-foreground">Opening setup…</p>
                     : knownError ? <><p className="text-sm font-semibold">Could not open setup</p><p className="mt-1 text-sm text-muted-foreground">{knownError}</p><Button variant="outline" className="mt-3 min-h-11" onClick={() => { void definition.refetch(); }}>Retry opening setup</Button></>
                     : check?.state === 'empty' ? <><p className="text-sm font-semibold">No current setup for this pair.</p><p className="mt-1 text-sm text-muted-foreground">You can continue exploring the chart.</p></>
                     : check?.state === 'error' ? <><p className="text-sm font-semibold">Could not check</p><p className="mt-1 text-sm text-muted-foreground">{check.message}</p></>
-                    : <p className="text-sm leading-relaxed text-muted-foreground">Check the latest published setup for entry, targets and stop-loss.</p>}
+                    : <><h3>Find your next setup</h3><p className="setup-description">Check for the latest published setup on {market.name}. Review the reasoning and key price levels before making your own decision.</p></>}
+                </div>
+                <div className="setup-preview" aria-label="Information included when a setup is available">
+                  <p>What a setup includes</p>
+                  <dl>
+                    <div><dt><span className="level-dot" data-level="entry" />Entry</dt><dd>Price zone &amp; conditions</dd></div>
+                    <div><dt><span className="level-dot" data-level="target" />Targets</dt><dd>TP1, TP2 &amp; reward-to-risk</dd></div>
+                    <div><dt><span className="level-dot" data-level="stop" />Stop-loss</dt><dd>Invalidation level</dd></div>
+                  </dl>
+                  <p className="setup-preview-note">Plus the market thesis, supporting evidence and entry conditions.</p>
                 </div>
                 {!alertId && access.data?.unlockedSetupId && <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--desk-purple)] hover:underline" to={'/dashboard?pair=' + market.symbol + '&interval=' + interval + '&setup=' + access.data.unlockedSetupId}>Reopen unlocked setup</Link>}
-                <motion.div whileTap={reduced ? undefined : { scale: .985 }} transition={{ duration: .13 }}>
-                  <Button className="h-11 w-full justify-between px-4" disabled={check?.state === 'busy' || !access.data || (!alertId && !access.data.included && access.data.balance < 3 && check?.state !== 'error')} onClick={() => { void runCheck(); }}>
-                    {check?.state === 'busy' && <LoaderCircle size={15} className="motion-safe:animate-spin" aria-hidden="true" />}
-                    Check for setup {check?.state !== 'busy' && <ArrowUpRight size={16} aria-hidden="true" />}
-                  </Button>
-                </motion.div>
-                {check?.state === 'busy' && <p className="sr-only" role="status">Checking for a setup…</p>}
               </div>
             )}
           </div>
-          <footer className="space-y-2 border-t border-border px-5 py-3 text-xs text-muted-foreground">
+          <footer className="setup-panel-footer">
+            {!setup && <Button className="setup-check-button h-11 w-full justify-between px-4" disabled={check?.state === 'busy' || !access.data || (!alertId && !access.data.included && access.data.balance < 3 && check?.state !== 'error')} onClick={() => { void runCheck(); }}>
+                    {check?.state === 'busy' && <LoaderCircle size={15} className="motion-safe:animate-spin" aria-hidden="true" />}
+                    {check?.state === 'busy' ? 'Checking for setup' : 'Check for setup'} {check?.state !== 'busy' && <ArrowUpRight size={16} aria-hidden="true" />}
+                  </Button>}
+                {check?.state === 'busy' && <p className="sr-only" role="status">Checking for a setup…</p>}
             {access.isError ? <Button variant="outline" onClick={() => { void access.refetch(); }}>Retry loading access</Button>
               : access.data?.included ? <span>Checks included with your access</span>
               : access.data ? <>
@@ -176,6 +184,7 @@ export default function UserDashboardPage() {
                 {access.data.balance < 3 && <Link to="/subscriptions" className="inline-flex min-h-11 items-center font-semibold text-[var(--desk-purple)] hover:underline">View subscription options</Link>}
               </> : <span>Loading access…</span>}
           </footer>
+          </section>
         </aside>
       </div>
       <EconomicCalendarWidget />
