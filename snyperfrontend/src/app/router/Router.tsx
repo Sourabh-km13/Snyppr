@@ -3,6 +3,8 @@ import { createBrowserRouter, Link, Navigate, RouterProvider, Outlet, ScrollRest
 import { AppShell } from '../../layouts/AppShell';
 import { AuthLayout } from '../../layouts/AuthLayout';
 import { restoreSession, useAuthStore } from '../../state/useAuthStore';
+import { useQueryClient } from '@tanstack/react-query';
+import { calendarEventLink } from '../../features/calendar/calendar-link';
 
 // Lazy-loaded pages
 const LandingPage = lazy(() => import('../../features/landing/LandingPage'));
@@ -101,6 +103,11 @@ const AppLayout = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { currentUser, restoring, restoreError } = useAuthStore();
+  const client = useQueryClient();
+  React.useEffect(() => useAuthStore.subscribe((state, previous) => {
+    const id = previous.currentUser?.id;
+    if (id && id !== state.currentUser?.id) client.removeQueries({ queryKey: ['calendar', id] });
+  }), [client]);
   React.useEffect(() => {
     if (!currentUser || restoring) return;
     try {
@@ -117,6 +124,9 @@ const AppLayout = () => {
   if (!currentUser && restoreError) return <main className="p-8 space-y-4"><p role="alert">{restoreError}</p><button className="underline" onClick={() => void restoreSession()}>Try again</button></main>;
   if (!currentUser) {
     const params = new URLSearchParams(location.search);
+    if (location.pathname === '/calendar' && calendarEventLink(params.get('event'))) {
+      return <Navigate to={'/login?event=' + params.get('event')} replace />;
+    }
     if (location.pathname === '/dashboard' && (params.has('alert') || params.has('setup'))) {
       return <SetupLoginRedirect returnTo={location.pathname + location.search} />;
     }

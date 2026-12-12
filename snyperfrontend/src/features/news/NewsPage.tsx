@@ -412,10 +412,7 @@ export default function NewsPage() {
                         }`}
                 >
                     <CalendarDays className="w-3.5 h-3.5" />
-                    Upcoming Events
-                    <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--color-warning)]/20 text-[var(--color-warning)] border border-[var(--color-warning)]/30 ml-0.5">
-                        NEW
-                    </span>
+                    Economic Calendar
                 </button>
             </div>
 

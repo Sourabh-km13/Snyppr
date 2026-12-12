@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '@/api/http';
 import { Button } from '@/components/workspace-ui/button';
+import { EconomicCalendarWidget } from '@/components/news/EconomicCalendar';
 import { useAuthStore } from '@/state/useAuthStore';
 import { MarketChart } from '../charts/MarketChart';
 import { formatPrice, intervals, markets, useMarketFeed, type Interval, type Market } from '../charts/market';
@@ -177,6 +178,7 @@ export default function UserDashboardPage() {
           </footer>
         </aside>
       </div>
+      <EconomicCalendarWidget />
     </div>
   );
 }
