@@ -230,3 +230,13 @@ test('a malformed schedule keeps last success and HTTP rate limits postpone retr
   const [limited] = await db.select().from(state).where(eq(state.stream, 'fed'));
   assert.ok(limited && limited.nextDueAt.getTime() >= before + 7200000);
 });
+
+test('a denied first jobs schedule skips both observation requests', async () => {
+  const requested: string[] = [];
+  const result = await syncDue(db, logger, ['bls-jobs'], async stream => {
+    requested.push(stream);
+    throw new UpstreamError('http_403');
+  }, signal);
+  assert.equal(result, false);
+  assert.deepEqual(requested, ['bls-jobs']);
+});

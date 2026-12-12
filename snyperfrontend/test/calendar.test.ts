@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  canCountDown, countdown, coverageOf, defaultFilters, eventSchema, formatTime, localDay, matches, monthRange, plusDays, shiftMonth, weekStart,
+  canCountDown, countdown, referenceLabel, statusText, coverageOf, defaultFilters, eventSchema, formatTime, localDay, matches, monthRange, plusDays, shiftMonth, weekStart,
   type CalendarEvent, type CalendarMeta, type CalendarPreferences,
 } from '../src/features/calendar/calendar-model.ts';
-import { fxOpen, sessionDay } from '../src/features/calendar/sessions.ts';
+import { fxOpen, sessionDay, weekendReopen } from '../src/features/calendar/sessions.ts';
 
 const event: CalendarEvent = {
   id: '10000000-0000-0000-0000-000000000001', revision: 1, seriesKey: 'usCpi', source: 'bls-cpi',
@@ -54,11 +54,12 @@ test('filters combine categories, currencies, statuses and search aliases', () =
 
 test('coverage stays partial and stale sources cannot produce confirmed upcoming markers', () => {
   const day = { from: '2026-12-10', to: '2026-12-11' };
-  assert.equal(coverageOf(meta, day), 'partial');
+  assert.equal(coverageOf(meta, day), 'limited');
   assert.equal(coverageOf(meta, { from: '2026-10-01', to: '2026-10-02' }), 'unavailable');
   const now = Date.parse(meta.serverNow);
   assert.ok(canCountDown(event, meta, now));
   assert.equal(canCountDown({ ...event, status: 'provisional' }, meta, now), false);
+  assert.equal(coverageOf(meta, { from: '2026-12-08', to: day.to }), 'partial');
   const source = meta.sources[0]!;
   const complete = { ...source, coverage: source.coverage.map(item => ({ ...item, quality: 'covered' as const })) };
   assert.equal(coverageOf({ ...meta, sources: [complete] }, day), 'covered');
@@ -95,4 +96,14 @@ test('FX sessions respect DST in both hemispheres, mismatch weeks and weekend bo
   assert.equal(spring.end - spring.start, 23 * 3_600_000);
   const overlap = hours('2026-03-10', 'London')[0]!.end - hours('2026-03-10', 'New York')[0]!.start;
   assert.equal(overlap, 5 * 3_600_000);
+});
+
+test('floating dates expire in the display zone without inferring publication', () => {
+  const floating = { ...event, status: 'unknown' as const, scheduledAt: null, precision: 'date_only' as const };
+  const now = Date.parse('2026-12-10T22:30Z');
+  assert.equal(statusText(floating, now, 'Asia/Kolkata'), 'Release date passed');
+  assert.equal(statusText(floating, now, 'UTC'), 'Unconfirmed');
+  assert.equal(referenceLabel('2026-11'), 'November 2026');
+  assert.equal(referenceLabel('2026-Q3'), 'Q3 2026');
+  assert.equal(weekendReopen(Date.parse('2026-12-12T15:00Z')), Date.parse('2026-12-13T22:00Z'));
 });

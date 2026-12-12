@@ -1,3 +1,5 @@
+import { eq } from 'drizzle-orm';
+import { calendarSyncState } from '../../db/schemas/calendar-sync-state.schema.ts';
 import type { Logger } from 'pino';
 import type { Database, Transaction } from '../../db/client.ts';
 import type { Coverage } from '../../db/schemas/calendar-sync-state.schema.ts';
@@ -23,6 +25,12 @@ export function streamsFor(sources: Source[]) {
 type Stream = Source | Measure | 'retention';
 
 async function runStream(db: Database, logger: Logger, stream: Stream, read: Reader, signal: AbortSignal) {
+  if (Object.hasOwn(measures, stream)) {
+    const source = catalogue[measures[stream as Measure].series].source;
+    const [scheduleState] = await db.select({ lastSuccess: calendarSyncState.lastSuccess })
+      .from(calendarSyncState).where(eq(calendarSyncState.stream, source));
+    if (!scheduleState?.lastSuccess) return;
+  }
   const lease = await claimStream(db, stream);
   if (!lease) return;
   let stage = 'network';

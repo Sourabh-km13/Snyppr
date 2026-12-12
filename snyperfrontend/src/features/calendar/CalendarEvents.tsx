@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { ArrowRight, ArrowUpRight, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { categories, formatDay, formatTime, markets, statuses, type CalendarEvent, type CalendarMeta } from './calendar-model';
+import { categories, formatDay, formatTime, markets, statusText, referenceLabel, canCountDown, countdown, type CalendarEvent, type CalendarMeta } from './calendar-model';
 
 const longDay = { weekday: 'long', day: 'numeric', month: 'long' } as const;
 const shortDay = { weekday: 'short', day: 'numeric', month: 'short' } as const;
@@ -19,13 +19,6 @@ export function timing(event: CalendarEvent, zone: string) {
   return event.scheduledAt ? formatTime(event.scheduledAt, zone) : 'Time unconfirmed';
 }
 
-export function statusText(event: CalendarEvent, now: number) {
-  if (event.status === 'unknown' && event.scheduledAt && Date.parse(event.scheduledAt) <= now) return 'Scheduled time passed';
-  if (event.status === 'scheduled' && event.scheduledAt && Date.parse(event.scheduledAt) <= now) return 'Scheduled time passed';
-  if (event.status === 'scheduled' && !event.scheduledAt) return 'Date only';
-  return statuses[event.status];
-}
-
 export function Importance({ value }: { value: CalendarEvent['importance'] }) {
   return <span className="mc-impact" data-impact={value}>{value}</span>;
 }
@@ -33,19 +26,26 @@ export function Importance({ value }: { value: CalendarEvent['importance'] }) {
 export function SourceNotes({ meta, rangePartial, zone }: { meta: CalendarMeta; rangePartial: boolean; zone: string }) {
   const delayed = meta.sources.filter(source => source.degraded || source.freshness !== 'fresh');
   const delayedNames = [...new Set(delayed.map(source => source.institution))];
-  return <details className="mc-sources">
-    <summary>{rangePartial ? 'Incomplete coverage' : 'Publisher coverage'}{delayedNames.length > 0 && ' · Updates delayed for ' + delayedNames.join(', ')}</summary>
+  const missing = [
+    ['bls-cpi', 'US CPI'], ['bls-jobs', 'US payrolls and unemployment'],
+  ].filter(([key]) => !meta.sources.some(s => s.stream === key && s.freshness === 'fresh' && !s.degraded))
+    .map(([, label]) => label);
+  return <div className="mc-sources">
+    {delayedNames.length > 0 && <p role="status">Updates delayed for {delayedNames.join(', ')}. Dates may change.</p>}
+    {missing.length > 0 && <p>Schedule coverage unavailable for {missing.join(' and ')}.</p>}
+    <details><summary>Data sources · {rangePartial ? 'Some dates have limited coverage' : 'Selected releases only'}</summary>
     <ul>{meta.sources.map(source => <li key={source.stream}>
       <strong><a href={source.url} target="_blank" rel="noreferrer">{source.institution}</a></strong>
       {' · '}{source.freshness}{source.degraded ? ', latest check failed' : ''}
       {source.checkedAt && <> · Checked {formatDay(source.checkedAt.slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' })} (UTC)</>}
       <p>{source.notice} <a href={source.licence} target="_blank" rel="noreferrer">Reuse terms</a></p>
       <p>{source.coverage.map(item => item.from && item.to
-        ? item.seriesKey + ' ' + item.from + ' to ' + item.to + ' (exclusive, ' + item.quality + ')'
-        : item.seriesKey + ' unavailable').join(' · ')}</p>
+        ? item.seriesKey.replace(/([a-z])([A-Z])/g, '$1 $2') + ' ' + item.from + ' to ' + item.to + ' (exclusive, ' + item.quality + ')'
+        : item.seriesKey.replace(/([a-z])([A-Z])/g, '$1 $2') + ' unavailable').join(' · ')}</p>
     </li>)}</ul>
     <p>Coverage dates use the publisher’s calendar. Event times are shown in {zone}.</p>
-  </details>;
+    </details>
+  </div>;
 }
 
 type RowsProps = {
@@ -66,9 +66,9 @@ export function EventRows({ events, zone, now, detailed, open, selected, meta }:
         const measures = event.figures.length ? event.figures : [null];
         return measures.map(figure => <tr key={event.id + (figure?.key ?? '')}>
           <td>{timing(event, zone)}</td>
-          <td><EventAction event={event} open={open} selected={selected} /><small>{event.currency} · {event.importance} · {statusText(event, now)}</small>
+          <td><EventAction event={event} open={open} selected={selected} /><small>{event.currency} · {event.importance} · {statusText(event, now, zone)}</small>
             {figure && <small>{figure.label}</small>}</td>
-          <td>{event.referencePeriod ?? 'Unavailable'}</td>
+          <td>{event.referencePeriod ? referenceLabel(event.referencePeriod) : 'Unavailable'}</td>
           {published && <td>{figure?.actual == null ? 'Unavailable' : <>{valueWithUnit(figure.actual, figure.unit)}{figure.preliminary && <small>Preliminary</small>}</>}</td>}
           {prior && <td>{figure?.previous == null ? '—' : valueWithUnit(figure.previous, figure.unit)}</td>}
           {revised && <td>{figure?.revisedPrevious == null ? '—' : valueWithUnit(figure.revisedPrevious, figure.unit)}</td>}
@@ -84,7 +84,7 @@ export function EventRows({ events, zone, now, detailed, open, selected, meta }:
     return <li key={event.id} data-selected={selected === event.id}>
       <span className="mc-event-time">{timing(event, zone)}</span>
       <div><EventAction event={event} open={open} selected={selected} />
-        <p className="mc-event-caption">{event.currency} · {statusText(event, now)}{source && source.freshness !== 'fresh' ? ' · ' + source.freshness : ''}</p>
+        <p className="mc-event-caption">{event.currency} · {statusText(event, now, zone)}{meta && event.scheduledAt && canCountDown(event, meta, now) && ' · ' + countdown(event.scheduledAt, now)}{source && source.freshness !== 'fresh' ? ' · ' + source.freshness : ''}</p>
         <p className="mc-event-explanation">{event.explanation}</p>
       </div>
       <Importance value={event.importance} />
@@ -118,12 +118,12 @@ export function EventDetail({ event, meta, now, zone, close, copy, feedback, mob
     <h3 id="mc-detail-title">{event.title}</h3>
     <p className="mc-muted">{event.institution}</p>
     {source && (source.degraded || source.freshness !== 'fresh') && <p role="status">Schedule updates delayed. Check the official source before relying on this date.</p>}
-    <div className="mc-detail-meta"><Importance value={event.importance} /><span>{statusText(event, now)}</span></div>
+    <div className="mc-detail-meta"><Importance value={event.importance} /><span>{statusText(event, now, zone)}</span></div>
     <dl className="mc-detail-facts">
       <div><dt>Release date</dt><dd>{formatDay(event.displayDate, longDay)}</dd></div>
       <div><dt>{event.scheduledAt ? 'Scheduled time' : 'Release time'}</dt><dd>{timing(event, zone)}{event.scheduledAt && <> · {zone}</>}</dd></div>
       {event.scheduledAt && <div><dt>UTC</dt><dd>{formatTime(event.scheduledAt, 'UTC')} · {formatDay(event.scheduledAt.slice(0, 10), shortDay)}</dd></div>}
-      {event.referencePeriod && <div><dt>Reference period</dt><dd>{event.referencePeriod}</dd></div>}
+      {event.referencePeriod && <div><dt>Reference period</dt><dd>{referenceLabel(event.referencePeriod)}</dd></div>}
       {event.reviewedOn && <div><dt>Date reviewed</dt><dd>{event.reviewedOn}</dd></div>}
     </dl>
     <h4>What it measures</h4><p>{event.explanation}</p>

@@ -13,6 +13,7 @@ function calendar(...events: string[]) {
 }
 
 test('calendar has explicit network opt-in and validates source and agent configuration', () => {
+  assert.deepEqual(readCalendarConfig({}).sources, ['bea', 'ons', 'eurostat', 'fed', 'eia']);
   assert.equal(readCalendarConfig({}).sync, false);
   assert.throws(() => readCalendarConfig({ CALENDAR_SYNC_ENABLED: 'true' }));
   assert.throws(() => readCalendarConfig({ CALENDAR_ENABLED: 'yes' }));

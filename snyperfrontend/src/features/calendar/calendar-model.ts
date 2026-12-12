@@ -124,13 +124,34 @@ export function matches(event: CalendarEvent, filters: CalendarPreferences, sear
   return search.trim().toLowerCase().split(/\s+/).every(word => text.includes(word));
 }
 
+export function referenceLabel(period: string) {
+  if (/^\d{4}-Q[1-4]$/.test(period)) return period.slice(5) + ' ' + period.slice(0, 4);
+  if (/^\d{4}-\d{2}$/.test(period)) return formatDay(period + '-01', { month: 'long', year: 'numeric' });
+  return daySchema.safeParse(period).success ? formatDay(period, { dateStyle: 'medium' }) : period;
+}
+
+export function statusText(event: CalendarEvent, now: number, zone: string) {
+  if (event.status === 'unknown' || event.status === 'scheduled' || event.status === 'provisional') {
+    if (event.scheduledAt && Date.parse(event.scheduledAt) <= now) return 'Scheduled time passed';
+    if (!event.scheduledAt && event.displayDate < localDay(now, zone)) return 'Release date passed';
+    if (event.status === 'scheduled' && !event.scheduledAt) return 'Date only';
+  }
+  return statuses[event.status];
+}
+
 export function coverageOf(meta: CalendarMeta, range: CalendarRange) {
   const intervals = meta.sources.flatMap(source => source.coverage);
   const overlaps = intervals.filter(item => item.from && item.to && item.from < range.to && item.to > range.from);
   if (!overlaps.length) return 'unavailable';
   if (meta.sources.some(source => source.degraded || source.freshness !== 'fresh' || !source.coverage.length)) return 'partial';
+  // Rolling publishers can omit whole series. A listed count only describes the
+  // selected feeds. Reserve warnings for lost health or missing publisher windows.
+  const spansRange = meta.sources.every(source => source.coverage.some(item =>
+    item.from && item.to && item.from <= range.from && item.to >= range.to));
+  if (intervals.some(item => item.quality === 'covered' && (!item.from || !item.to || item.from > range.from || item.to < range.to))) return 'partial';
+  if (!spansRange) return 'partial';
   return intervals.every(item => item.quality === 'covered' && item.from! <= range.from && item.to! >= range.to)
-    ? 'covered' : 'partial';
+    ? 'covered' : 'limited';
 }
 
 export function canCountDown(event: CalendarEvent, meta: CalendarMeta, now: number) {

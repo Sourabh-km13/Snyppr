@@ -4,7 +4,7 @@
 
 Use Node 24 with the [backend setup](../README.md). Run `npm run db:migrate` through `0008_market_calendar`, then `npm run db:seed`. Check that `economic_calendar` has all three intended mappings. No new packages, accounts or subscription fees are required.
 
-1. Keep `CALENDAR_ENABLED=false` during initialization. Set `CALENDAR_SOURCES=bea,ons,eurostat,bls-cpi,bls-jobs,fed,eia` or a comma-separated subset. Omitting the variable selects all seven. The same list controls reads and imports. Removing a schedule hides its data and disables associated figures.
+1. Keep `CALENDAR_ENABLED=false` during initialization. Set `CALENDAR_SOURCES=bea,ons,eurostat,fed,eia` or a comma-separated subset. These five are the default. Explicitly opt into bls-cpi and bls-jobs only after verifying access. Figure requests begin after the parent schedule first succeeds. The same list controls reads and imports. Removing a schedule hides its data and disables associated figures.
 2. Set `CALENDAR_CONTACT_URL` to the organisation's public HTTPS contact page and `CALENDAR_SYNC_ENABLED=true` only where publisher access is intended. Use a public URL without personal information, credentials or query parameters. Every request identifies SnyperCalendar.
 3. Run `npm run calendar:sync` for one pass over due streams, including available history. The command returns nonzero on attempted failures. It cannot force a refresh through an active lease or backoff. Use the same command from an existing scheduler if the API sleeps. The API process also checks on startup and five minutes after each pass when sync is enabled.
 4. Inspect the following query. Verify a sample of dates and required notices before switching `CALENDAR_ENABLED=true` and restarting. Both flags default to false. Disabled routes return 404. Release the frontend with the API available, then check an authenticated date range and event link, News and the Charts widget. Use the reference seed only in a release environment. Never load development accounts, test fixtures or browser snapshots.
@@ -31,6 +31,8 @@ Both GET routes use the [session and entitlement guards](AUTH.md#entitlement-con
 
 ## Data decisions and limits
 
+Editorial priority (December 2026) is high for policy decisions, headline CPI, flash HICP, US employment, first GDP estimates and PCE. Later estimates, final HICP, other labour, retail, trade and petroleum are medium. Priority is independent of schedule certainty.
+
 | Publisher | Coverage and operational limits |
 | --- | --- |
 | [BEA](https://www.bea.gov/news/schedule) · [reuse](https://www.bea.gov/help/faq/147) | Personal income and outlays including PCE, trade, and three GDP stages. Schedule only. [GDP vintages](https://www.bea.gov/news/gdp-release-additional-information) and [monthly PCE](https://www.bea.gov/data/personal-consumption-expenditures-price-index) require validated release-specific joins. No keyed API access assumed. |
@@ -46,7 +48,7 @@ The [iCalendar reader](../src/modules/calendar/ical.ts) accepts the three observ
 
 ## Recovery
 
-Each stream normally runs every six hours, including figure rechecks for revisions. This costs 44 scheduled requests daily across all feeds, including 12 BLS API calls under the [unregistered limit](https://www.bls.gov/developers/api_faqs.htm). No real-time guarantee. A fixed destination, no redirects, 15-second timeout and 1 MiB decoded limit bound each request. Failed attempts back off with jitter and respect Retry-After. BLS API retries wait at least four hours. Access denials wait at least a day. Disable blocked sources pending review and never work around restrictions.
+Each stream normally runs every six hours, including figure rechecks for revisions. The defaults cost up to 24 scheduled requests daily. Enabling all feeds costs up to 44 daily, including 12 BLS API calls under the [unregistered limit](https://www.bls.gov/developers/api_faqs.htm). No real-time guarantee. A fixed destination, no redirects, 15-second timeout and 1 MiB decoded limit bound each request. Failed attempts back off with jitter and respect Retry-After. BLS API retries wait at least four hours. Access denials wait at least a day. Disable blocked sources pending review and never work around restrictions.
 
 A 90-second fenced lease protects each stream. Fetch outside the transaction. Commit rows and coverage together. Reject identity conflicts, lower sequences and malformed snapshots. A missing future event becomes uncertain. A failed snapshot keeps last-good data, flags degradation and becomes stale 12 hours after success. Logs contain stream, count or failure class. Check failures and missing coverage per publisher. Fix parser changes against fixtures before resuming. Daily retention removes events older than 180 days plus a two-day zone buffer. No raw payloads are retained.
 

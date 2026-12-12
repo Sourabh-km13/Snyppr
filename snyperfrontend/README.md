@@ -16,6 +16,8 @@ Signup and password recovery send codes through the configured Resend or Gmail s
 
 Enable calendar reads and import data using the [backend calendar guide](../snyper%20backend/docs/CALENDAR.md). The calendar page, News calendar tab and Charts widget share the same checked API responses. A disabled or unavailable backend shows an availability message. Calendar preferences are stored on this device per account. Event links use the stable ID and resolve again after sign-in.
 
+Use the arrow keys to move through dates and Enter to focus the selected agenda. Detailed mode is available when matching observations exist. Counts describe listed releases only. Source notes identify omitted US reports, limited dates and delayed updates.
+
 The session clock uses conventional local FX hours for Sydney, Tokyo, London and New York, clipped to the New York FX week. It accounts for daylight-saving changes. Publisher coverage and latest-vintage figure notes appear alongside releases. The frontend refreshes visible ranges from Snyper every five minutes and on stale focus. Publisher fetching follows the independent backend schedule.
 
 Run `npm run test:calendar` with Node 24 for date, filter, status and session calculations.

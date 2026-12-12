@@ -28,6 +28,11 @@ function localTime(day: string, hour: number, zone: string) {
   return approx + (hour * 60 - (hours! * 60 + minutes!)) * 60_000;
 }
 
+export function weekendReopen(instant: number) {
+  const day = localDay(instant, newYork);
+  return localTime(plusDays(day, (7 - new Date(day).getUTCDay()) % 7), 17, newYork);
+}
+
 export function fxOpen(instant: number) {
   const date = localDay(instant, newYork);
   const day = new Date(date).getUTCDay();

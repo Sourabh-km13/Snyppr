@@ -57,7 +57,7 @@ function CompactCalendar({ userId, widget }: { userId: string; widget: boolean }
         <h3 className="mc-day-heading">{formatDay(day, { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
         <EventRows events={shown.filter(event => event.displayDate === day)} zone={zone} now={now} meta={data.meta} />
       </section>)}
-      <SourceNotes meta={data.meta} rangePartial={coverage !== 'covered'} zone={zone} />
+      <SourceNotes meta={data.meta} rangePartial={coverage === 'partial'} zone={zone} />
     </>}
   </section>;
 }

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Clock3 } from 'lucide-react';
 import { formatDay, formatTime, localDay, type CalendarEvent } from './calendar-model';
-import { fxOpen, sessionDay } from './sessions';
+import { fxOpen, sessionDay, weekendReopen } from './sessions';
 
 export function SessionClock({ now, zone, preview, stopPreview }: {
   now: number; zone: string; preview?: CalendarEvent; stopPreview: () => void;
@@ -12,6 +12,7 @@ export function SessionClock({ now, zone, preview, stopPreview }: {
   const hasMarker = marker !== null && marker >= start && marker < end;
   const position = (time: number) => (time - start) / Math.max(1, end - start) * 100;
   const active = hasMarker ? tracks.filter(track => track.spans.some(span => span.start <= marker && span.end > marker)).map(track => track.name) : [];
+  const reopen = hasMarker && !fxOpen(marker) ? weekendReopen(marker) : null;
   const boundaries = tracks.flatMap(track => track.spans.flatMap(span => [
     { time: span.start, label: track.name + ' opens' }, { time: span.end, label: track.name + ' closes' },
   ])).filter(point => hasMarker && point.time > marker && point.time < end).sort((a, b) => a.time - b.time);
@@ -26,7 +27,7 @@ export function SessionClock({ now, zone, preview, stopPreview }: {
       {preview && <button type="button" className="mc-control" onClick={stopPreview}>Back to now</button>}
     </header>
     <p className="mc-session-state">{preview ? 'Release preview · ' : 'Now · '}
-      {hasMarker ? formatTime(marker, zone) + ' · ' + (active.length ? active.join(' + ') : fxOpen(marker) ? 'No tracked session active' : 'FX weekend closure') : 'Time unconfirmed'}
+      {hasMarker ? formatTime(marker, zone) + ' · ' + (active.length ? active.join(' + ') : fxOpen(marker) ? 'FX open outside tracked sessions' : 'FX closed for the weekend') : 'Time unconfirmed'}
     </p>
     <div className="mc-timeline">
       <div className="mc-ticks" aria-hidden><span /> <div>{tickLabels.map((label, i) => <span key={i}>{label}</span>)}</div></div>
@@ -41,7 +42,8 @@ export function SessionClock({ now, zone, preview, stopPreview }: {
     </div>
     <div className="mc-session-footer">
       <p>London–New York overlap {overlap.length ? overlap.map(span => formatTime(span.start, zone) + '–' + formatTime(span.end, zone)).join(', ') : 'unavailable on this date'}.</p>
-      {boundaries[0] && <p>Next on this date · {boundaries[0].label} at {formatTime(boundaries[0].time, zone)}.</p>}
+      {reopen && <p>FX reopens {formatDay(localDay(reopen, zone), { weekday: 'long' })} at {formatTime(reopen, zone)} {zone}.</p>}
+      {!reopen && boundaries[0] && <p>Next on this date · {boundaries[0].label} at {formatTime(boundaries[0].time, zone)}.</p>}
       {end - start !== 86_400_000 && <p>This local day spans {(end - start) / 3_600_000} hours due to a clock change.</p>}
       <p>Indicative FX sessions. Holidays and venue hours can differ.</p>
     </div>

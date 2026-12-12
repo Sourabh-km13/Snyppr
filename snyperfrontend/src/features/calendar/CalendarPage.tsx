@@ -81,6 +81,8 @@ function CalendarWorkspace({ userId }: { userId: string }) {
   const upcoming = matchesInWeek.filter(event => isUpcoming(event, today, now));
   const timed = outlookQuery.isError ? none : upcoming.filter(event => weekData && canCountDown(event, weekData.meta, now));
   const next = timed.find(event => event.importance === 'high') ?? timed.find(event => event.importance === 'medium');
+  const updatesDelayed = outlookQuery.isError || weekData?.meta.sources.some(source =>
+    source.degraded || source.freshness !== 'fresh');
   const counts = matchesInWeek.filter(event => event.displayDate === today);
   const todayCoverage = weekData && coverageOf(weekData.meta, { from: today, to: plusDays(today, 1) });
   const coverage = rangeData && coverageOf(rangeData.meta, calendarRange);
@@ -97,7 +99,14 @@ function CalendarWorkspace({ userId }: { userId: string }) {
 
   useEffect(() => {
     if (!activeDetail || mobile) return;
-    detailsAnchor.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    const panel = detailsAnchor.current;
+    panel?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    if (panel) {
+      const rect = panel.getBoundingClientRect();
+      if (rect.top < 88 || rect.top + Math.min(380, rect.height) > window.innerHeight) {
+        panel.scrollIntoView({ block: 'start' });
+      }
+    }
   }, [activeDetail?.event.id, mobile]); // Focus only when opening a different release.
 
   function update(change: Record<string, string | null>, replace = false) {
@@ -158,6 +167,8 @@ function CalendarWorkspace({ userId }: { userId: string }) {
   const title = preferredView === 'month' ? formatDay(selected, { month: 'long', year: 'numeric' })
     : formatDay(week, short) + ' – ' + formatDay(plusDays(week, 6), { ...short, year: 'numeric' });
   const selectedEvents = byDay.get(selected) ?? none;
+  const hasFigures = filtered.some(event => event.figures.some(figure => figure.actual !== null || figure.previous !== null));
+  const detailed = hasFigures && mode === 'detailed';
   const optionZones = [...new Set([...commonZones, local, zone, ...Intl.supportedValuesOf('timeZone')])].sort();
   const availableCategories = [...new Set([...(rangeData?.events ?? none), ...matchesInWeek].map(event => event.category))].sort();
   const filtersActive = Boolean(search.trim() || preferences.currencies.length || preferences.categories.length || preferences.statuses.length
@@ -176,40 +187,39 @@ function CalendarWorkspace({ userId }: { userId: string }) {
     </header>
 
     <section className="mc-overview" aria-label="Calendar overview">
-      <article className="mc-panel mc-summary"><p className="mc-eyebrow"><CalendarDays size={14} aria-hidden /> Today</p>
-        <div className="mc-stat">{todayCoverage && todayCoverage !== 'unavailable' ? <>{todayCoverage === 'partial' && counts.length > 0 && <small>At least </small>}{counts.length}</> : '—'}</div>
-        <p>{!todayCoverage || todayCoverage === 'unavailable' ? 'Coverage unavailable for today' : todayCoverage === 'partial' && !counts.length
-          ? 'No matching releases listed · incomplete coverage' : counts.filter(event => event.importance === 'high').length + ' high priority among matching releases'}</p>
-      </article>
-      <article className="mc-panel mc-summary"><p className="mc-eyebrow"><Sparkles size={14} aria-hidden /> {next?.importance === 'medium' ? 'Next medium-priority release' : 'Next high-priority release'}</p>
-        {next ? <><button type="button" className="mc-event-action mc-next" onClick={() => open(next.id)}>{next.title}</button>
-          <p>{formatDay(next.displayDate, short)} · {timing(next, zone)} <Importance value={next.importance} /></p>
-          {next.scheduledAt && <p className="mc-countdown">{countdown(next.scheduledAt, now)}</p>}
-          {next.importance === 'medium' && <p>No confirmed high-priority match in this outlook.</p>}</>
-          : <><strong className="mc-next">{weekData ? 'No confirmed release time' : 'Schedule unavailable'}</strong>
-            <p>{weekData ? 'Among matching High and Medium releases in the covered outlook.' : 'Waiting for current schedule coverage.'}</p></>}
+      <article className="mc-panel mc-summary">
+        <p className="mc-eyebrow"><Sparkles size={14} aria-hidden /> {next ? 'Next ' + next.importance + '-priority release' : 'Next seven days'}</p>
+        {next && next.scheduledAt ? <>
+          <button type="button" className="mc-event-action mc-next" onClick={() => open(next.id)}>{next.title}</button>
+          <p>{formatDay(next.displayDate, short)} · {timing(next, zone)} · {countdown(next.scheduledAt, now)}</p>
+        </> : <strong className="mc-next">{outlookQuery.isPending ? 'Checking schedules…' : !weekData ? 'Schedule unavailable'
+          : updatesDelayed ? 'Schedule updates delayed' : 'No matching confirmed times listed in the next seven days'}</strong>}
+        {next && updatesDelayed && <p role="status">Some schedule updates are delayed.</p>}
+        {todayCoverage && todayCoverage !== 'unavailable' && <p>Today · {counts.length} listed · {counts.filter(event => event.importance === 'high').length} high priority</p>}
       </article>
       <article className="mc-panel mc-summary mc-outlook"><p className="mc-eyebrow"><Clock3 size={14} aria-hidden /> Seven-day outlook</p>
         <div className="mc-strip">{daysIn(outlookRange).map(day => {
           const events = matchesInWeek.filter(event => event.displayDate === day);
           const dayCoverage = weekData && coverageOf(weekData.meta, { from: day, to: plusDays(day, 1) });
-          const count = dayCoverage && dayCoverage !== 'unavailable' ? events.length + (dayCoverage === 'partial' ? '+' : '') : '—';
+          const count = dayCoverage && dayCoverage !== 'unavailable' ? events.length + (events.length > 0 && dayCoverage === 'partial' ? '+' : '') : '—';
           return <button type="button" key={day} aria-pressed={day === selected} aria-label={dayLabel(day) + ', ' +
             (count === '—' ? 'coverage unavailable' : events.length + ' matching releases' + (dayCoverage === 'partial' ? ', incomplete coverage' : ''))} onClick={() => pick(day)}>
             <span>{formatDay(day, { weekday: 'short' })}</span><strong>{Number(day.slice(-2))}</strong>
             <small data-high={events.some(event => event.importance === 'high')}>{count}</small></button>;
         })}</div>
-        {weekData && coverageOf(weekData.meta, outlookRange) !== 'covered' && <p>Incomplete coverage · + marks a minimum count</p>}
+        {weekData && matchesInWeek.some(event => coverageOf(weekData.meta, {
+          from: event.displayDate, to: plusDays(event.displayDate, 1),
+        }) === 'partial') && <p>Some dates have limited coverage · + marks a minimum count</p>}
       </article>
     </section>
 
-    <section className="mc-panel mc-schedule" aria-labelledby="mc-schedule-title" aria-busy={range.isFetching}>
+    <div className="mc-content" data-view={preferredView}>
+      <section className="mc-panel mc-schedule" aria-labelledby="mc-schedule-title" aria-busy={range.isFetching}>
       <header className="mc-panel-head mc-toolbar">
         <div><span className="mc-eyebrow">Release schedule</span><h2 id="mc-schedule-title" aria-live="polite">{title}</h2></div>
         <div className="mc-actions">
           <button className="mc-icon" type="button" aria-label="Previous range" disabled={calendarRange.from <= supported.from} onClick={() => move(-1)}><ChevronLeft size={18} /></button>
           <button className="mc-control" type="button" onClick={() => pick(today)}>Today</button>
-          <button className="mc-control" type="button" onClick={() => pick(plusDays(today, 1))}>Tomorrow</button>
           <button className="mc-icon" type="button" aria-label="Next range" disabled={calendarRange.to >= supported.to} onClick={() => move(1)}><ChevronRight size={18} /></button>
           <input className="mc-control mc-jump" aria-label="Jump to date" type="date" value={selected} min={supported.from}
             max={plusDays(supported.to, -1)} onChange={e => { if (daySchema.safeParse(e.target.value).success) pick(e.target.value); }} />
@@ -219,8 +229,8 @@ function CalendarWorkspace({ userId }: { userId: string }) {
         <div className="mc-actions">
           <div className="mc-segment" role="group" aria-label="Calendar view">{views.map(view => <button type="button" key={view}
             aria-pressed={view === preferredView} onClick={() => changeView(view)}>{view}</button>)}</div>
-          <div className="mc-segment" role="group" aria-label="Calendar detail level">{modes.map(value => <button type="button" key={value}
-            aria-pressed={value === mode} onClick={() => { setPreferences(current => ({ ...current, mode: value })); update({ mode: value }, true); }}>{value}</button>)}</div>
+          {hasFigures ? <div className="mc-segment" role="group" aria-label="Calendar detail level">{modes.map(value => <button type="button" key={value}
+            aria-pressed={value === mode} onClick={() => { setPreferences(current => ({ ...current, mode: value })); update({ mode: value }, true); }}>{value}</button>)}</div> : rangeData && <small className="mc-muted">Detailed view available with figures</small>}
         </div>
       </header>
       <div className="mc-filters">
@@ -253,33 +263,33 @@ function CalendarWorkspace({ userId }: { userId: string }) {
         }}>Reset filters</button>}
         <span className="mc-filter-count" aria-live="polite">{rangeData ? filtered.length + ' matching' : ''}</span>
       </div>
+      {rangeData && preferredView !== 'agenda' && <div className="mc-legend"><span>Priority</span><Importance value="high" /><Importance value="medium" /></div>}
       {range.isPending && <p className="mc-placeholder" role="status">Loading schedule…</p>}
-      {range.isError && <p className="mc-placeholder" role="alert">{rangeData ? 'Refresh failed. Showing the last loaded schedule.' : calendarError(range.error)}</p>}
-      {preferredView !== 'agenda' && <CalendarGrid range={calendarRange} supported={supported} view={preferredView}
+      {range.isError && <div className="mc-placeholder" role="alert">
+        <p>{rangeData ? 'Refresh failed. Showing the last loaded schedule.' : calendarError(range.error)}</p>
+        <button type="button" className="mc-control" onClick={() => { void range.refetch(); if (!includesOutlook) void outlook.refetch(); }}>Retry</button>
+      </div>}
+      {(rangeData || range.isPending) && preferredView !== 'agenda' && <CalendarGrid range={calendarRange} supported={supported} view={preferredView}
         selected={selected} today={today} zone={zone} eventsByDay={byDay} choose={pick} open={open}
         showDay={day => { pick(day); requestAnimationFrame(() => document.getElementById('mc-selected-day')?.focus()); }} />}
-      {preferredView === 'agenda' && <div className="mc-agenda-strip" aria-label="Days in this week">{daysIn(calendarRange).map(day =>
+      {rangeData && preferredView === 'agenda' && <div className="mc-agenda-strip" aria-label="Days in this week">{daysIn(calendarRange).map(day =>
         <button type="button" className="mc-control" key={day} aria-pressed={selected === day} disabled={day < supported.from || day >= supported.to}
           onClick={() => pick(day)}>{formatDay(day, { weekday: 'short' })} {Number(day.slice(-2))}</button>)}</div>}
-      {rangeData && <SourceNotes meta={rangeData.meta} rangePartial={coverage !== 'covered'} zone={zone} />}
+      {rangeData && <SourceNotes meta={rangeData.meta} rangePartial={coverage === 'partial' || coverage === 'unavailable'} zone={zone} />}
     </section>
 
-    <div className="mc-content">
       <div className="mc-agenda-column">
-      <section className="mc-panel mc-agenda" aria-labelledby="mc-selected-day">
+      {(rangeData || range.isPending) && <section className="mc-panel mc-agenda" aria-labelledby="mc-selected-day">
         <header className="mc-panel-head"><div><p className="mc-eyebrow">{preferredView === 'agenda' ? 'Week agenda' : 'Selected day'}</p>
           <h2 id="mc-selected-day" tabIndex={-1}>{dayLabel(selected)}</h2></div></header>
-        {selectedEvents.length > 0 ? <EventRows events={selectedEvents} zone={zone} now={now} selected={validId} detailed={mode === 'detailed'} open={open} meta={rangeData?.meta} />
-          : <p className="mc-placeholder">{range.isPending ? 'Loading releases…' : !rangeData ? 'Schedule unavailable.' :
-            coverageOf(rangeData.meta, { from: selected, to: plusDays(selected, 1) }) === 'unavailable' ? 'Coverage unavailable for this date.' :
+        {selectedEvents.length > 0 ? <EventRows events={selectedEvents} zone={zone} now={now} selected={validId} detailed={detailed} open={open} meta={rangeData?.meta} />
+          : <p className="mc-placeholder">{
+            !rangeData ? 'Loading releases…' : coverageOf(rangeData.meta, { from: selected, to: plusDays(selected, 1) }) === 'unavailable' ? 'Coverage unavailable for this date.' :
             filtersActive ? 'No matching releases. Try changing the filters.' : 'No releases listed for this date in the available coverage.'}</p>}
         {preferredView === 'agenda' && daysIn(calendarRange).filter(day => day !== selected && byDay.has(day)).map(day =>
           <section key={day}><h3 className="mc-day-heading">{dayLabel(day)}</h3>
-            <EventRows events={byDay.get(day)!} zone={zone} now={now} selected={validId} detailed={mode === 'detailed'} open={open} meta={rangeData?.meta} /></section>)}
-      </section>
-      <SessionClock now={now} zone={zone} preview={clockEvent ?? (activeDetail && (preview === validId || !opened) && preview !== '' ? activeDetail.event : undefined)}
-        stopPreview={() => { setClockEvent(undefined); setPreview(''); }} />
-      </div>
+            <EventRows events={byDay.get(day)!} zone={zone} now={now} selected={validId} detailed={detailed} open={open} meta={rangeData?.meta} /></section>)}
+      </section>}
       <aside className="mc-panel mc-side" aria-label="Event intelligence" ref={detailsAnchor}>
         {activeDetail ? <>
           {!matches(activeDetail.event, preferences, search) && <p className="mc-placeholder">This linked event is hidden by your current filters.</p>}
@@ -299,15 +309,18 @@ function CalendarWorkspace({ userId }: { userId: string }) {
           <button className="mc-control" type="button" onClick={close}>Back to schedule</button>
         </div> : <div className="mc-insight">
           <p className="mc-eyebrow">Next seven days</p><h2>Release outlook</h2>
-          {!timed.length && <p className="mc-muted">No matching confirmed times in the available outlook.</p>}
+          {!timed.length && <p className="mc-muted">{outlookQuery.isPending ? 'Checking schedules…' : !weekData ? 'Outlook unavailable.' : 'No matching confirmed times in the available outlook.'}</p>}
           <ul>{timed.slice(0, 3).map(event => <li key={event.id}><button type="button" className="mc-event-action" onClick={() => open(event.id)}>{event.title}</button>
-            <p>{formatDay(event.displayDate, short)} · {timing(event, zone)} · {event.importance}</p></li>)}</ul>
+            <p>{formatDay(event.displayDate, short)} · {timing(event, zone)} · {event.scheduledAt && countdown(event.scheduledAt, now)} <Importance value={event.importance} /></p></li>)}</ul>
           {upcoming.some(event => !event.scheduledAt || event.status === 'provisional') && <><h3>Provisional or untimed</h3>
             <ul>{upcoming.filter(event => !event.scheduledAt || event.status === 'provisional').slice(0, 3).map(event => <li key={event.id}>
               <button type="button" className="mc-event-action" onClick={() => open(event.id)}>{event.title}</button>
               <p>{formatDay(event.displayDate, short)} · {event.status === 'provisional' ? 'Provisional' : 'Time unconfirmed'}</p></li>)}</ul></>}
         </div>}
       </aside>
+      </div>
+      <SessionClock now={now} zone={zone} preview={clockEvent ?? (activeDetail && (preview === validId || !opened) && preview !== '' ? activeDetail.event : undefined)}
+        stopPreview={() => { setClockEvent(undefined); setPreview(''); }} />
     </div>
   </div>;
 }

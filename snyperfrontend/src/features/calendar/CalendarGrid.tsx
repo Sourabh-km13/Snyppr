@@ -2,6 +2,14 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { daysIn, formatDay, isActive, plusDays, shiftMonth, weekStart, type CalendarEvent, type CalendarRange } from './calendar-model';
 import { timing } from './CalendarEvents';
 
+const shortTitles: Record<string, string> = {
+  pce: 'PCE & income', gdpAdvance: 'GDP · first', gdpSecond: 'GDP · second', gdpThird: 'GDP · third',
+  trade: 'Trade', ukCpi: 'CPI', ukGdp: 'Monthly GDP', ukLabour: 'Labour market', ukRetail: 'Retail sales',
+  hicpFlash: 'Flash HICP', hicp: 'HICP', euGdpFirst: 'GDP · first', euGdpFlash: 'GDP · flash',
+  euGdp: 'GDP & jobs', euJobs: 'Unemployment', usCpi: 'CPI', jobs: 'Nonfarm payrolls',
+  fomc: 'Fed decision', petroleum: 'Crude stocks',
+};
+
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 type Props = {
   range: CalendarRange; supported: CalendarRange; view: 'month' | 'week'; selected: string; today: string; zone: string;
@@ -22,6 +30,11 @@ export function CalendarGrid({ range, supported, view, selected, today, zone, ev
   });
 
   function moveFocus(event: KeyboardEvent<HTMLButtonElement>, day: string) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      showDay(day);
+      return;
+    }
     const offsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
     let target: string;
     if (event.key in offsets) target = plusDays(day, offsets[event.key]!);
@@ -47,21 +60,21 @@ export function CalendarGrid({ range, supported, view, selected, today, zone, ev
         const available = day >= supported.from && day < supported.to;
         const visible = view === 'week' ? events : events.slice(0, 3);
         return <div key={day} className="mc-cell" role="gridcell" aria-selected={day === selected}
-          data-selected={day === selected} data-adjacent={view === 'month' && day.slice(0, 7) !== selected.slice(0, 7)}>
+          data-past={day < today} data-selected={day === selected} data-adjacent={view === 'month' && day.slice(0, 7) !== selected.slice(0, 7)}>
           <button type="button" className="mc-date" data-date={day} aria-current={day === today ? 'date' : undefined}
-            aria-label={formatDay(day, { dateStyle: 'full' }) + (available ? ', ' + active.length + ' matching events' : ', outside coverage window')}
+            aria-label={formatDay(day, { dateStyle: 'full' }) + (available ? ', ' + active.length + ' listed events. Press Enter for the agenda' : ', outside coverage window')}
             tabIndex={day === tabDay ? 0 : -1} disabled={!available}
-            onFocus={() => setFocusDay(day)} onKeyDown={event => moveFocus(event, day)} onClick={() => choose(day)}>
+            onFocus={() => setFocusDay(day)} onKeyDown={event => moveFocus(event, day)} onClick={event => event.detail === 0 ? showDay(day) : choose(day)}>
             <span>{Number(day.slice(-2))}</span>
             <small data-high={active.some(event => event.importance === 'high')}>{available && active.length > 0 ? active.length : ''}</small>
           </button>
           <div className="mc-cell-events">
-            {visible.map(event => <button key={event.id} type="button" className="mc-event-chip" data-impact={event.importance}
+            {visible.map(event => <button key={event.id} type="button" tabIndex={-1} aria-label={event.title + ', ' + event.importance + ' priority'} className="mc-event-chip" data-impact={event.importance}
               onClick={() => open(event.id)} title={event.title}>
               {view === 'week' && <small>{timing(event, zone)}</small>}
-              <span><b>{event.currency}</b> {event.title}</span>
+              <span><b>{event.currency}</b> {shortTitles[event.seriesKey] ?? event.title}</span>
             </button>)}
-            {visible.length < events.length && <button type="button" className="mc-more" onClick={() => showDay(day)}>+{events.length - visible.length} more</button>}
+            {visible.length < events.length && <button type="button" tabIndex={-1} className="mc-more" onClick={() => showDay(day)}>+{events.length - visible.length} more</button>}
           </div>
         </div>;
       })}
