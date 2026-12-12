@@ -1,0 +1,70 @@
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { daysIn, formatDay, isActive, plusDays, shiftMonth, weekStart, type CalendarEvent, type CalendarRange } from './calendar-model';
+import { timing } from './CalendarEvents';
+
+const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+type Props = {
+  range: CalendarRange; supported: CalendarRange; view: 'month' | 'week'; selected: string; today: string; zone: string;
+  eventsByDay: Map<string, CalendarEvent[]>; choose: (day: string) => void; open: (id: string) => void; showDay: (day: string) => void;
+};
+
+export function CalendarGrid({ range, supported, view, selected, today, zone, eventsByDay, choose, open, showDay }: Props) {
+  const [focusDay, setFocusDay] = useState(selected);
+  const pendingFocus = useRef<string | undefined>(undefined);
+  const grid = useRef<HTMLDivElement>(null);
+  const days = daysIn(range);
+  const fallback = days.find(day => day >= supported.from && day < supported.to);
+  const tabDay = days.includes(focusDay) ? focusDay : days.includes(selected) ? selected : fallback;
+  useLayoutEffect(() => {
+    if (!pendingFocus.current) return;
+    const button = grid.current?.querySelector<HTMLButtonElement>('[data-date="' + pendingFocus.current + '"]');
+    if (button) { button.focus(); pendingFocus.current = undefined; }
+  });
+
+  function moveFocus(event: KeyboardEvent<HTMLButtonElement>, day: string) {
+    const offsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    let target: string;
+    if (event.key in offsets) target = plusDays(day, offsets[event.key]!);
+    else if (event.key === 'Home') target = weekStart(day);
+    else if (event.key === 'End') target = plusDays(weekStart(day), 6);
+    else if (event.key === 'PageUp' || event.key === 'PageDown') {
+      const delta = event.key === 'PageUp' ? -1 : 1;
+      target = shiftMonth(day, delta * (event.shiftKey ? 12 : 1));
+    } else return;
+    event.preventDefault();
+    if (target < supported.from || target >= supported.to) return;
+    pendingFocus.current = target;
+    setFocusDay(target);
+    if (target < range.from || target >= range.to) choose(target);
+  }
+
+  return <div ref={grid} className={'mc-grid mc-' + view} role="grid" aria-label={view === 'month' ? 'Month calendar' : 'Week calendar'}>
+    <div className="mc-grid-row mc-weekdays" role="row">{weekdays.map(day => <span key={day} role="columnheader">{day}</span>)}</div>
+    {Array.from({ length: days.length / 7 }, (_, index) => <div key={days[index * 7]} className="mc-grid-row" role="row">
+      {days.slice(index * 7, index * 7 + 7).map(day => {
+        const events = eventsByDay.get(day) ?? [];
+        const active = events.filter(isActive);
+        const available = day >= supported.from && day < supported.to;
+        const visible = view === 'week' ? events : events.slice(0, 3);
+        return <div key={day} className="mc-cell" role="gridcell" aria-selected={day === selected}
+          data-selected={day === selected} data-adjacent={view === 'month' && day.slice(0, 7) !== selected.slice(0, 7)}>
+          <button type="button" className="mc-date" data-date={day} aria-current={day === today ? 'date' : undefined}
+            aria-label={formatDay(day, { dateStyle: 'full' }) + (available ? ', ' + active.length + ' matching events' : ', outside coverage window')}
+            tabIndex={day === tabDay ? 0 : -1} disabled={!available}
+            onFocus={() => setFocusDay(day)} onKeyDown={event => moveFocus(event, day)} onClick={() => choose(day)}>
+            <span>{Number(day.slice(-2))}</span>
+            <small data-high={active.some(event => event.importance === 'high')}>{available && active.length > 0 ? active.length : ''}</small>
+          </button>
+          <div className="mc-cell-events">
+            {visible.map(event => <button key={event.id} type="button" className="mc-event-chip" data-impact={event.importance}
+              onClick={() => open(event.id)} title={event.title}>
+              {view === 'week' && <small>{timing(event, zone)}</small>}
+              <span><b>{event.currency}</b> {event.title}</span>
+            </button>)}
+            {visible.length < events.length && <button type="button" className="mc-more" onClick={() => showDay(day)}>+{events.length - visible.length} more</button>}
+          </div>
+        </div>;
+      })}
+    </div>)}
+  </div>;
+}

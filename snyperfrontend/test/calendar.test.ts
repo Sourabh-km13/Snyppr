@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  canCountDown, coverageOf, defaultFilters, eventSchema, formatTime, localDay, matches, monthRange, plusDays, shiftMonth, weekStart,
+  type CalendarEvent, type CalendarMeta, type CalendarPreferences,
+} from '../src/features/calendar/calendar-model.ts';
+import { fxOpen, sessionDay } from '../src/features/calendar/sessions.ts';
+
+const event: CalendarEvent = {
+  id: '10000000-0000-0000-0000-000000000001', revision: 1, seriesKey: 'usCpi', source: 'bls-cpi',
+  title: 'US consumer price index', region: 'US', institution: 'U.S. Bureau of Labor Statistics', category: 'inflation',
+  currency: 'USD', importance: 'high', explanation: 'All-items CPI index level.', sourceUrl: 'https://www.bls.gov/',
+  referencePeriod: '2026-11', sourceDate: '2026-12-10', displayDate: '2026-12-10',
+  scheduledAt: '2026-12-10T13:30:00.000Z', precision: 'timed', status: 'scheduled', reviewedOn: null, figures: [],
+  forecast: null, releasedAt: null, exportEligible: false,
+};
+const meta: CalendarMeta = {
+  serverNow: '2026-12-09T00:00:00Z', timeZone: 'UTC', supported: { from: '2026-09-10', to: '2027-03-10' },
+  sources: [{ stream: 'bls-cpi', freshness: 'fresh', degraded: false, checkedAt: '2026-12-09T00:00:00Z',
+    institution: event.institution, url: event.sourceUrl, licence: event.sourceUrl, notice: 'BLS',
+    coverage: [{ seriesKey: event.seriesKey, from: '2026-12-09', to: '2027-01-10', quality: 'partial' }] }], figureStreams: [],
+};
+
+test('Gregorian navigation remains Monday-first and clamps leap and short months', () => {
+  assert.deepEqual(monthRange('2026-12-01'), { from: '2026-11-30', to: '2027-01-04' });
+  assert.deepEqual(monthRange('2026-03-20'), { from: '2026-02-23', to: '2026-04-06' });
+  assert.equal(shiftMonth('2028-01-31', 1), '2028-02-29');
+  assert.equal(weekStart('2027-01-03'), '2026-12-28');
+  assert.equal(plusDays('2026-12-31', 1), '2027-01-01');
+});
+
+test('floating dates, numeric zero and HTTPS provenance survive validation', () => {
+  const valid = eventSchema.parse({ ...event, figures: [{ key: 'CPI', label: 'CPI-U', unit: 'index points',
+    sourceUrl: event.sourceUrl, actual: '0', previous: null, revisedPrevious: null, preliminary: false,
+    asOf: '2026-12-11T00:00:00.000Z', vintage: 'latest_available' }] });
+  assert.equal(valid.figures[0]?.actual, '0');
+  assert.equal(valid.figures[0]?.unit, 'index points');
+  assert.equal(eventSchema.safeParse({ ...event, precision: 'date_only' }).success, false);
+  assert.equal(eventSchema.safeParse({ ...event, sourceUrl: 'javascript:alert(1)' }).success, false);
+  assert.equal(eventSchema.safeParse({ ...event, sourceDate: '2026-02-30' }).success, false);
+  assert.equal(localDay(Date.parse('2026-12-10T22:00:00Z'), 'Asia/Kolkata'), '2026-12-11');
+  assert.equal(formatTime(event.scheduledAt!, 'Asia/Kolkata'), '19:00');
+});
+
+test('filters combine categories, currencies, statuses and search aliases', () => {
+  const preferences: CalendarPreferences = { ...defaultFilters, mode: 'simple', view: 'month', zone: null,
+    currencies: ['USD', 'GBP'], categories: ['inflation'], statuses: ['scheduled'] };
+  assert.equal(matches(event, preferences, 'gold index'), true);
+  assert.equal(matches({ ...event, status: 'released' }, preferences, ''), false);
+  assert.equal(matches(event, { ...preferences, currencies: ['EUR'] }, ''), false);
+  assert.equal(matches(event, preferences, 'payrolls'), false);
+  assert.equal(matches({ ...event, seriesKey: 'jobs' }, { ...preferences, categories: [] }, 'nfp'), true);
+});
+
+test('coverage stays partial and stale sources cannot produce confirmed upcoming markers', () => {
+  const day = { from: '2026-12-10', to: '2026-12-11' };
+  assert.equal(coverageOf(meta, day), 'partial');
+  assert.equal(coverageOf(meta, { from: '2026-10-01', to: '2026-10-02' }), 'unavailable');
+  const now = Date.parse(meta.serverNow);
+  assert.ok(canCountDown(event, meta, now));
+  assert.equal(canCountDown({ ...event, status: 'provisional' }, meta, now), false);
+  meta.sources[0]!.degraded = true;
+  assert.equal(canCountDown(event, meta, now), false);
+});
+
+test('FX sessions respect DST in both hemispheres, mismatch weeks and weekend boundaries', () => {
+  const hours = (day: string, city: string) => sessionDay(day, 'UTC').tracks.find(track => track.name === city)!.spans;
+  assert.equal(formatTime(hours('2026-03-10', 'New York')[0]!.start, 'UTC'), '12:00');
+  assert.equal(formatTime(hours('2026-03-10', 'London')[0]!.end, 'UTC'), '17:00');
+  assert.equal(formatTime(hours('2026-04-07', 'London')[0]!.end, 'UTC'), '16:00');
+  assert.equal(formatTime(hours('2026-01-07', 'Sydney')[0]!.end, 'UTC'), '05:00');
+  assert.equal(formatTime(hours('2026-07-07', 'Sydney')[0]!.end, 'UTC'), '06:00');
+  assert.equal(fxOpen(Date.parse('2026-03-08T20:59:00Z')), false);
+  assert.equal(fxOpen(Date.parse('2026-03-08T21:00:00Z')), true);
+  assert.equal(fxOpen(Date.parse('2026-03-13T21:00:00Z')), false);
+  assert.ok(sessionDay('2026-11-07', 'America/New_York').tracks.every(track => track.spans.length === 0));
+  const day = sessionDay('2026-11-01', 'America/New_York');
+  assert.equal(day.end - day.start, 25 * 3_600_000);
+});

@@ -1,6 +1,6 @@
 # Snyper frontend
 
-The React and Tailwind app uses the Express API for accounts, sessions, subscriptions, and local administration. Charts, news, trading, and Copilot still use local preview data.
+The React and Tailwind app uses the Express API for accounts, sessions, subscriptions, local administration, and the official-source market calendar. Editorial news and parts of the trading workspace still use preview data.
 
 ## Run locally
 
@@ -11,6 +11,14 @@ Follow the [repository setup guide](../README.md) for a fresh checkout with Post
 3. To use the local admin screens, run `npm run db:seed:dev` in the backend folder and use the [development admin account](../snyper%20backend/README.md#local-admin-account) on the normal sign-in form.
 
 Signup and password recovery send codes through the configured Resend or Gmail sender. Run `npm run typecheck` and `npm run build` to check the frontend locally.
+
+## Market calendar
+
+Enable calendar reads and import data using the [backend calendar guide](../snyper%20backend/docs/CALENDAR.md). The calendar page, News calendar tab and Charts widget share the same checked API responses. A disabled or unavailable backend shows an availability message. Calendar preferences are stored on this device per account. Event links use the stable ID and resolve again after sign-in.
+
+The session clock uses conventional local FX hours for Sydney, Tokyo, London and New York, clipped to the New York FX week. It accounts for daylight-saving changes. Publisher coverage and latest-vintage figure notes appear alongside releases. The frontend refreshes visible ranges from Snyper every five minutes and on stale focus. Publisher fetching follows the independent backend schedule.
+
+Run `npm run test:calendar` with Node 24 for date, filter, status and session calculations.
 
 ## Landing chat
 

@@ -6,10 +6,13 @@ import { Input } from '../../components/ui/Input';
 import { useAuthStore } from '../../state/useAuthStore';
 import { Logo } from '../../components/ui/Logo';
 import SEO from '../../components/seo/SEO';
+import { calendarEventLink } from '../calendar/calendar-link';
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const notice: string | undefined = useLocation().state?.notice;
+  const location = useLocation();
+  const notice: string | undefined = location.state?.notice;
+  const calendarEvent = calendarEventLink(new URLSearchParams(location.search).get('event'));
   const { login, isLoading, authError, clearError } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -26,7 +29,8 @@ export default function LoginPage() {
     setLocalError('');
     try {
       const account = await login(email.trim(), password);
-      navigate(account.role === 'ADMIN' ? '/admin' : '/dashboard', { replace: true });
+      const destination = calendarEvent ?? (account.role === 'ADMIN' ? '/admin' : '/dashboard');
+      navigate(destination, { replace: true });
     } catch { /* The store supplies the error message. */ }
   };
 
