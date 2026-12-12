@@ -1,197 +1,90 @@
-import { Bell, Menu, Search, UserCircle, ChevronDown, Home, Mail } from 'lucide-react';
-import React, { useState, useRef, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ThemeToggle } from '../components/ui/ThemeToggle';
-import { SubscriptionTierBadge } from '../components/ui/SubscriptionTierBadge';
-import { InlineSearch } from '../components/search/InlineSearch';
+import { useEffect } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { CalendarDays, ChartNoAxesCombined, CandlestickChart, ChevronDown, MessagesSquare, Moon, Newspaper, Search, Sun } from 'lucide-react';
+import { Logo } from '../components/ui/Logo';
 import { useAuthStore } from '../state/useAuthStore';
 import { useUIStore } from '../state/useUIStore';
-import { useNotifications, useMarkAllNotificationsAsRead } from '../hooks/useNotificationsQuery';
+import { Button } from '@/components/workspace-ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/workspace-ui/dropdown-menu';
 
-export const Topbar: React.FC = () => {
-  const { currentUser, logout } = useAuthStore();
-  const { toggleSidebar, toggleGlobalSearch } = useUIStore();
-  const { data: notificationsData } = useNotifications();
-  const markAllAsRead = useMarkAllNotificationsAsRead();
-  const unreadCount = notificationsData?.data?.filter((n) => !n.read).length || 0;
+const primaryLinks = [
+  { label: 'Charts', to: '/dashboard', icon: CandlestickChart },
+  { label: 'Performance', to: '/performance', icon: ChartNoAxesCombined },
+  { label: 'AI Copilot', to: '/ai-copilot', icon: MessagesSquare },
+  { label: 'News', to: '/news', icon: Newspaper },
+  { label: 'Calendar', to: '/calendar', icon: CalendarDays },
+] as const;
+const marketLinks = [
+  ['Watchlist', '/watchlist'], ['Traders', '/traders'],
+] as const;
+const accountLinks = [
+  ['Profile', '/profile'], ['Settings', '/settings'], ['Notifications', '/notifications'],
+  ['Subscription', '/subscriptions'], ['Telegram alerts', '/settings/telegram'], ['Support', '/contact'],
+] as const;
+const tabClass = ({ isActive }: { isActive: boolean }) =>
+  'workspace-nav-link' + (isActive ? ' is-active' : '');
+
+export function Topbar() {
+  const user = useAuthStore(state => state.currentUser);
+  const logout = useAuthStore(state => state.logout);
+  const theme = useUIStore(state => state.theme);
+  const toggleTheme = useUIStore(state => state.toggleTheme);
+  const openSearch = useUIStore(state => state.setGlobalSearchOpen);
   const navigate = useNavigate();
-  const [profileOpen, setProfileOpen] = useState(false);
-  const profileRef = useRef<HTMLDivElement>(null);
 
-  // Close dropdowns on outside click or Escape key
   useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
-        setProfileOpen(false);
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        openSearch(true);
       }
     };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setProfileOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    document.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('mousedown', handleClick);
-      document.removeEventListener('keydown', handleKey);
-    };
-  }, []);
-
-  // Keyboard shortcut for search
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        toggleGlobalSearch();
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [toggleGlobalSearch]);
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [openSearch]);
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between px-3 sm:px-4 h-16 bg-[var(--bg-secondary)]/90 backdrop-blur-xl border-b border-[var(--border-subtle)] w-full">
-
-      {/* Left: hamburger — only show on mobile/tablet where sidebar is hidden (< lg = 1024px) */}
-      <div className="flex items-center gap-2 flex-shrink-0">
-        <button
-          onClick={toggleSidebar}
-          className="lg:hidden w-9 h-9 rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] border border-[var(--border-subtle)] transition-all"
-          aria-label="Toggle sidebar"
-        >
-          <Menu className="w-4.5 h-4.5" />
-        </button>
-      </div>
-
-      {/* Centre: Search bar */}
-      <div className="flex-1 flex justify-center px-2 sm:px-4 min-w-0">
-        <InlineSearch />
-      </div>
-
-      {/* Right: Controls */}
-      <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
-        {/* Mobile Search */}
-        <button
-          onClick={toggleGlobalSearch}
-          className="md:hidden w-9 h-9 rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] border border-[var(--border-subtle)] transition-all"
-          aria-label="Search"
-          title="Search"
-        >
-          <Search className="w-4.5 h-4.5" />
-        </button>
-
-        {/* Home */}
-        <Link
-          to="/"
-          className="w-9 h-9 rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] border border-[var(--border-subtle)] transition-all"
-          aria-label="Home"
-          title="Home"
-        >
-          <Home className="w-4.5 h-4.5" />
+    <header className="border-b border-border bg-popover">
+      <div className="mx-auto flex min-h-15 max-w-[1920px] flex-wrap items-center gap-x-4 px-3 sm:px-5">
+        <Link to="/dashboard" aria-label="Snyprr home" className="inline-flex min-h-11 shrink-0 items-center md:me-4">
+          <Logo className="h-8 w-24 object-contain" />
         </Link>
-
-        {/* Notifications */}
-        <Link
-          to="/notifications"
-          onClick={() => {
-            if (unreadCount > 0) markAllAsRead.mutate();
-          }}
-          className="w-9 h-9 rounded-xl relative flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] border border-[var(--border-subtle)] transition-all"
-          aria-label="Notifications"
-        >
-          <Bell className="w-4.5 h-4.5" />
-          {unreadCount > 0 && (
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--brand-primary)] ring-2 ring-[var(--bg-secondary)]" />
-          )}
-        </Link>
-
-        <ThemeToggle />
-
-        {/* Profile Menu */}
-        <div className="relative" ref={profileRef}>
-          <button
-            onClick={() => { setProfileOpen(!profileOpen); }}
-            className="flex items-center gap-2 pl-2 pr-1.5 py-1.5 rounded-xl hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-all"
-          >
-            <div className="w-7 h-7 rounded-lg overflow-hidden ring-1 ring-[var(--brand-primary)]/40">
-              {currentUser?.avatar ? (
-                <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" />
-              ) : (
-                <UserCircle className="w-7 h-7 text-[var(--text-muted)]" />
-              )}
-            </div>
-            <div className="hidden xl:block text-left">
-              <p className="text-xs font-semibold text-[var(--text-primary)] leading-none">{currentUser?.name?.split(' ')[0]}</p>
-
-            </div>
-            <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-          </button>
-
-          {profileOpen && (
-            <div
-              role="menu"
-              aria-label="Profile menu"
-              className="absolute right-0 top-full mt-2 w-56 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl py-2 z-50"
-              onKeyDown={(e) => {
-                if (e.key === 'Tab') {
-                  // Trap focus inside the dropdown
-                  const focusable = Array.from(
-                    e.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'),
-                  );
-                  if (focusable.length === 0) return;
-                  const first = focusable[0];
-                  const last = focusable[focusable.length - 1];
-                  if (e.shiftKey) {
-                    if (document.activeElement === first) {
-                      e.preventDefault();
-                      last.focus();
-                    }
-                  } else {
-                    if (document.activeElement === last) {
-                      e.preventDefault();
-                      first.focus();
-                    }
-                  }
-                }
-              }}
-            >
-              <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] mb-1 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-[var(--text-primary)] truncate">{currentUser?.name}</p>
-                  {currentUser?.role === 'ADMIN' ? <span className="text-xs font-semibold text-[var(--brand-primary)]">Admin access</span> : <SubscriptionTierBadge tier={currentUser?.subscriptionTier || 'FREE'} size="sm" />}
-                </div>
-                <p className="text-xs text-[var(--text-muted)] truncate">{currentUser?.email}</p>
-              </div>
-              <Link
-                to="/profile"
-                role="menuitem"
-                onClick={() => setProfileOpen(false)}
-                className="flex items-center gap-2.5 px-4 py-2 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors focus:outline-none focus:bg-[var(--bg-secondary)]"
-              >
-                <UserCircle className="w-4 h-4" /> Profile
-              </Link>
-
-              <Link
-                to="/contact"
-                role="menuitem"
-                onClick={() => setProfileOpen(false)}
-                className="flex items-center gap-2.5 px-4 py-2 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors focus:outline-none focus:bg-[var(--bg-secondary)]"
-              >
-                <Mail className="w-4 h-4" /> Contact Us
-              </Link>
-
-              <button
-                role="menuitem"
-                onClick={() => { void logout().then(() => navigate('/login', { replace: true })).catch(error => useUIStore.getState().addToast({ type: 'danger', title: 'Sign out failed', message: error.message })); setProfileOpen(false); }}
-                className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-[var(--color-danger)] hover:bg-[var(--color-danger-bg)] transition-colors rounded-b-2xl focus:outline-none focus:bg-[var(--color-danger-bg)]"
-              >
-                Sign Out
-              </button>
-            </div>
-          )}
+        <nav aria-label="Workspace" className="order-last grid w-full grid-cols-3 items-center border-t border-border sm:flex sm:gap-1 xl:order-0 xl:w-auto xl:border-0">
+          {primaryLinks.map(({ label, to, icon: Icon }) => (
+            <NavLink key={to} to={to} className={tabClass}>
+              <Icon aria-hidden="true" size={16} className="hidden sm:block" />{label}
+            </NavLink>
+          ))}
+          {user?.role === 'ADMIN' && <NavLink to="/admin/setups" className={tabClass}>Setups</NavLink>}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="ghost" className="min-h-11 justify-start gap-1.5 px-3 text-muted-foreground">More <ChevronDown aria-hidden="true" size={13} /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-42">
+              {marketLinks.map(([label, path]) => <DropdownMenuItem asChild key={path}><Link to={path}>{label}</Link></DropdownMenuItem>)}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </nav>
+        <div className="ms-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
+          <Button variant="ghost" size="icon" className="size-11" aria-label="Search workspace" onClick={() => openSearch(true)}><Search size={17} aria-hidden="true" /></Button>
+          <Button variant="ghost" size="icon" className="size-11" aria-label={theme === 'neo-dark' ? 'Use light theme' : 'Use dark theme'} onClick={toggleTheme}>
+            {theme === 'neo-dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" className="min-h-11 gap-2 px-2.5" aria-label="Account menu">
+                <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-border bg-muted text-xs font-semibold">{user?.name?.trim().slice(0, 1).toUpperCase() || 'U'}</span>
+                <span className="hidden text-xs sm:inline">{user?.role === 'ADMIN' ? 'Admin' : (user?.subscriptionTier ?? 'FREE').toLowerCase()}</span>
+                <ChevronDown size={13} aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              {accountLinks.map(([label, path]) => <DropdownMenuItem asChild key={path}><Link to={path}>{label}</Link></DropdownMenuItem>)}
+              {user?.role === 'ADMIN' && <DropdownMenuItem asChild><Link to="/admin">Administration</Link></DropdownMenuItem>}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => { void logout().then(() => navigate('/login')); }}>Sign out</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
     </header>
   );
-};
+}

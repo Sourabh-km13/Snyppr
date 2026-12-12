@@ -1,5 +1,5 @@
 import React, { lazy, Suspense } from 'react';
-import { createBrowserRouter, Link, Navigate, RouterProvider, Outlet, ScrollRestoration, useNavigation } from 'react-router-dom';
+import { createBrowserRouter, Link, Navigate, RouterProvider, Outlet, ScrollRestoration, useLocation, useNavigate, useNavigation } from 'react-router-dom';
 import { AppShell } from '../../layouts/AppShell';
 import { AuthLayout } from '../../layouts/AuthLayout';
 import { restoreSession, useAuthStore } from '../../state/useAuthStore';
@@ -21,7 +21,6 @@ const SubscriptionsPage = lazy(() => import('../../features/subscriptions/Subscr
 const CalendarPage = lazy(() => import('../../features/calendar/CalendarPage'));
 const ProfilePage = lazy(() => import('../../features/profile/ProfilePage'));
 const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
-const AnalyticsPage = lazy(() => import('../../features/analytics/AnalyticsPage'));
 const PerformancePage = lazy(() => import('../../features/performance/PerformancePage'));
 const ContactPage = lazy(() => import('../../features/contact/ContactPage'));
 const ForgotPasswordPage = lazy(() => import('../../features/auth/ForgotPasswordPage'));
@@ -87,11 +86,42 @@ const RootLayout = () => (
   </>
 );
 
+const setupReturnKey = 'snypper:setup-return';
+
+function SetupLoginRedirect({ returnTo }: { returnTo: string }) {
+  const navigate = useNavigate();
+  React.useEffect(() => {
+    try { sessionStorage.setItem(setupReturnKey, returnTo); } catch { /* Navigation still works. */ }
+    void navigate('/login', { replace: true });
+  }, [navigate, returnTo]);
+  return <PageLoader />;
+}
+
 const AppLayout = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { currentUser, restoring, restoreError } = useAuthStore();
+  React.useEffect(() => {
+    if (!currentUser || restoring) return;
+    try {
+      const returnTo = sessionStorage.getItem(setupReturnKey);
+      if (!returnTo) return;
+      sessionStorage.removeItem(setupReturnKey);
+      const url = new URL(returnTo, window.location.origin);
+      if (url.origin === window.location.origin && url.pathname === '/dashboard' && (url.searchParams.has('alert') || url.searchParams.has('setup'))) {
+        void navigate(url.pathname + url.search, { replace: true });
+      }
+    } catch { /* A stale link does not block the workspace. */ }
+  }, [currentUser, navigate, restoring]);
   if (restoring) return <PageLoader />;
   if (!currentUser && restoreError) return <main className="p-8 space-y-4"><p role="alert">{restoreError}</p><button className="underline" onClick={() => void restoreSession()}>Try again</button></main>;
-  if (!currentUser) return <Navigate to="/login" replace />;
+  if (!currentUser) {
+    const params = new URLSearchParams(location.search);
+    if (location.pathname === '/dashboard' && (params.has('alert') || params.has('setup'))) {
+      return <SetupLoginRedirect returnTo={location.pathname + location.search} />;
+    }
+    return <Navigate to="/login" replace />;
+  }
   return (
   <AppShell>
     <Suspense fallback={<PageLoader />}>
@@ -101,6 +131,9 @@ const AppLayout = () => {
   );
 };
 
+const TelegramSetupPage = React.lazy(() => import('../../features/settings/TelegramSetupPage'));
+const SetupAdminPage = React.lazy(() => import('../../features/admin/SetupAdminPage'));
+const SetupAdminRoute = () => useAuthStore(state => state.currentUser?.role) === 'ADMIN' ? <SetupAdminPage /> : <Navigate to="/dashboard" replace />;
 const AdminRoute = () => useAuthStore(state => state.currentUser?.role) === 'ADMIN' ? <AdminPage /> : <Navigate to="/dashboard" replace />;
 
 const router = createBrowserRouter([
@@ -189,16 +222,18 @@ const router = createBrowserRouter([
         children: [
           { path: '/dashboard', element: <UserDashboardPage /> },
           { path: '/admin', element: <AdminRoute /> },
+          { path: '/admin/setups', element: <SetupAdminRoute /> },
           { path: '/traders', element: <TradersDirectoryPage /> },
           { path: '/traders/:id', element: <TraderProfilePage /> },
           { path: '/watchlist', element: <WatchlistPage /> },
           { path: '/notifications', element: <NotificationsPage /> },
-          { path: '/analytics', element: <AnalyticsPage /> },
+          { path: '/analytics', element: <Navigate to="/performance" replace /> },
           { path: '/performance', element: <PerformancePage /> },
           { path: '/calendar', element: <CalendarPage /> },
           { path: '/subscriptions', element: <SubscriptionsPage /> },
           { path: '/profile', element: <ProfilePage /> },
           { path: '/settings', element: <SettingsPage /> },
+          { path: '/settings/telegram', element: <TelegramSetupPage /> },
           { path: '/contact', element: <ContactPage /> },
           { path: '/news', element: <NewsPage /> },
           { path: '/ai-copilot', element: <AICopilotPage /> },
