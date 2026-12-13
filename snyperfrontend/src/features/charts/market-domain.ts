@@ -15,7 +15,7 @@ export type Market = typeof markets[number];
 export type Interval = typeof intervals[number];
 export type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
 
-export function formatPrice(value: number | string, market: Market) {
+export function formatPrice(value: number | string, market: { precision: number }) {
   const price = Number(value);
   return Number.isFinite(price) ? new Intl.NumberFormat(undefined, { minimumFractionDigits: market.precision, maximumFractionDigits: market.precision }).format(price) : '—';
 }

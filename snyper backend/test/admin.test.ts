@@ -27,7 +27,7 @@ async function listen(t: TestContext, enableAdmin = true) {
   const sent: string[] = [];
   const rateSecret = Buffer.alloc(32, 51);
   const auth = createAuthService({ db, logger, secret: rateSecret, mailer: { async send({ code }) { sent.push(code); } } });
-  const sessions = createSessionService({ db, rateSecret, accessSecret: Buffer.alloc(32, 52), issuer: origin });
+  const sessions = createSessionService({ db, rateSecret, accessSecret: Buffer.alloc(32, 52), issuer: origin, adminPolicy: { development: true } });
   const app = createApp({
     logger, checkDatabase: () => pool.query('select 1'),
     authRouter: createAuthRouter(auth, sessions, { allowedOrigins: [origin], secureCookies: false }),
@@ -114,10 +114,14 @@ test('admin reads enforce the live ADMIN role, paginate, and minimize account fi
   assert.equal((await (await get('/admin/subscriptions?limit=1', access)).json()).items.length, 1);
   assert.equal((await get('/admin/activity?limit=101', access)).status, 400);
   assert.equal((await get('/admin/users?page=1&page=2', access)).status, 400);
+  await assert.rejects(db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.id, paid.id)),
+    (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === '23505');
+  await db.update(users).set({ roleCode: 'USER' }).where(eq(users.email, developmentAdmin.email));
   await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.id, paid.id));
   assert.equal((await get('/admin/users', paidAccess)).status, 200);
   await db.update(users).set({ roleCode: 'USER' }).where(eq(users.id, paid.id));
   assert.equal((await get('/admin/users', paidAccess)).status, 403);
+  await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.email, developmentAdmin.email));
 });
 
 test('concurrent paid revocations commit one audit event and remove access immediately', async (t) => {
@@ -164,7 +168,12 @@ test('activity records account, reset and direct database changes and retains on
   const { get, post, signIn, sent } = await listen(t);
   const subject = await fixtureUser('activity-audit');
   const access = await signIn();
+  assert.equal((await post('/auth/forgot-password', { email: developmentAdmin.email })).status, 202);
+  assert.equal(sent.length, 0);
+  await db.update(users).set({ roleCode: 'USER' }).where(eq(users.email, developmentAdmin.email));
   await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.id, subject.id));
+  await db.update(users).set({ roleCode: 'USER' }).where(eq(users.id, subject.id));
+  await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.email, developmentAdmin.email));
   const now = Date.now();
   const paidId = await fixtureSubscription(subject.id, 'PREMIUM', new Date(now - 120_000), new Date(now - 60_000));
   await fixtureSubscription(subject.id, 'STANDARD', new Date(now - 92 * 86_400_000), new Date(now - 91 * 86_400_000));

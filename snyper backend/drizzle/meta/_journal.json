@@ -64,6 +64,41 @@
       "when": 1797073952898,
       "tag": "0008_market_calendar",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797100244151,
+      "tag": "0009_secure_admin_chart_workflow",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797100428242,
+      "tag": "0010_setup_telegram_recipient",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797101001020,
+      "tag": "0011_admin_security_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797104459740,
+      "tag": "0012_setup_publication_context",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797147305388,
+      "tag": "0013_setup_review_release",
+      "breakpoints": true
     }
   ]
 }

@@ -20,7 +20,7 @@ The demo SDK is not loaded from a production build or a public host, and its cre
 
 ## Market calendar
 
-Enable calendar reads and import data using the [backend calendar guide](../snyper%20backend/docs/CALENDAR.md). The calendar page, News calendar tab and Charts widget share the same checked API responses. A disabled or unavailable backend shows an availability message. Calendar preferences are stored on this device per account. Event links use the stable ID and resolve again after sign-in.
+Enable calendar reads and import data using the [backend calendar guide](../snyper%20backend/docs/CALENDAR.md). The Calendar page and News calendar tab share the same checked API responses. A disabled or unavailable backend shows an availability message. Calendar preferences are stored on this device per account. Event links use the stable ID and resolve again after sign-in.
 
 Use the arrow keys to move through dates and Enter to focus the selected agenda. Detailed mode is available when matching observations exist. Counts describe listed releases only. Source notes identify omitted US reports, limited dates and delayed updates.
 

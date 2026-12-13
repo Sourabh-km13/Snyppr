@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, eq, gt, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Database, Transaction } from '../../db/client.ts';
 import { tradeSetups } from '../../db/schemas/trade-setups.schema.ts';
@@ -11,6 +11,7 @@ import { fail } from './setup-terms.ts';
 
 type TelegramConfig = { token: string; name: string; linkOrigin: string };
 const hashed = (input: string) => createHash('sha256').update(input).digest('hex');
+const maxBatch = 6;
 
 export function readSetupTelegram(env: NodeJS.ProcessEnv): TelegramConfig | undefined {
   const token = env.SETUP_TELEGRAM_BOT_TOKEN?.trim();
@@ -28,6 +29,7 @@ export async function queueSetupAlert(tx: Transaction, setupId: string) {
     tx.select({
       setupId: sql<string>`${setupId}::uuid`.as('setup_id'),
       userId: users.id,
+      recipientChatId: setupTelegramLinks.chatId,
       state: sql<'PENDING'>`'PENDING'`.as('state'),
       updatedAt: sql<Date>`statement_timestamp()`.as('updated_at'),
     }).from(users).innerJoin(setupTelegramLinks, eq(setupTelegramLinks.userId, users.id))
@@ -62,15 +64,29 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig)
 }
 
 type TelegramUpdate = { update_id: number; message?: { chat?: { id: number; type: string }; text?: string } };
+class TelegramRateLimit extends Error {
+  readonly retryMs: number;
+  constructor(retryMs: number) {
+    super('Telegram rate limit');
+    this.retryMs = retryMs;
+  }
+}
+
 export function startSetupTelegram(db: Database, logger: Logger, config?: TelegramConfig) {
   if (!config) return async () => {};
   const { token, linkOrigin } = config;
+  let blockedUntil = 0;
   async function call(method: string, body: object) {
     const response = await fetch('https://api.telegram.org/bot' + token + '/' + method, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body), signal: AbortSignal.timeout(6500),
     });
     const json = await response.json();
+    if (response.status === 429) {
+      const seconds = Number(json.parameters?.retry_after);
+      throw new TelegramRateLimit(Number.isFinite(seconds) ? Math.max(1000, seconds * 1000) : 60_000);
+    }
+    if (response.status >= 500) throw new Error('Telegram delivery could not be confirmed');
     if (!response.ok || !json.ok) return null;
     return json.result as unknown;
   }
@@ -89,6 +105,9 @@ export function startSetupTelegram(db: Database, logger: Logger, config?: Telegr
           const [pending] = await tx.select().from(setupTelegramLinks)
             .where(and(eq(setupTelegramLinks.linkHash, hashed(linkToken)), gt(setupTelegramLinks.linkExpiresAt, new Date()))).for('update');
           if (pending && (!linked || linked.userId === pending.userId)) {
+            const [eligible] = await tx.select({ id: users.id }).from(users).innerJoin(subscriptions, effectiveSubscriptionJoin)
+              .where(and(eq(users.id, pending.userId), eq(users.status, 'ACTIVE'), ne(subscriptions.planCode, 'FREE')));
+            if (!eligible) return;
             await tx.update(setupTelegramLinks).set({ chatId, linkHash: null, linkExpiresAt: null })
               .where(eq(setupTelegramLinks.userId, pending.userId));
           }
@@ -99,26 +118,32 @@ export function startSetupTelegram(db: Database, logger: Logger, config?: Telegr
   }
 
   async function deliverOne() {
-    await db.update(setupTelegramAlerts).set({ state: 'UNCERTAIN', updatedAt: new Date() })
-      .where(and(eq(setupTelegramAlerts.state, 'SENDING'), lt(setupTelegramAlerts.updatedAt, new Date(Date.now() - 60_000))));
     const alert = await db.transaction(async tx => {
-      const [candidate] = await tx.select({ setupId: setupTelegramAlerts.setupId, userId: setupTelegramAlerts.userId })
+      const [candidate] = await tx.select({ setupId: setupTelegramAlerts.setupId, userId: setupTelegramAlerts.userId, expectedChat: setupTelegramAlerts.recipientChatId })
         .from(setupTelegramAlerts).innerJoin(tradeSetups, eq(tradeSetups.id, setupTelegramAlerts.setupId))
-        .where(and(eq(setupTelegramAlerts.state, 'PENDING'), sql`(${tradeSetups.lastTradeId} IS NOT NULL OR ${tradeSetups.closedAt} IS NOT NULL)`))
+        .where(and(eq(setupTelegramAlerts.state, 'PENDING'), lte(setupTelegramAlerts.updatedAt, new Date()),
+          or(isNotNull(tradeSetups.closedAt), and(isNotNull(tradeSetups.releasedAt), isNotNull(tradeSetups.trackingReadyAt), isNull(tradeSetups.trackingIssue),
+            gt(tradeSetups.trackedThroughAt, new Date(Date.now() - 15_000))))))
         .orderBy(asc(setupTelegramAlerts.updatedAt)).limit(1).for('update', { of: setupTelegramAlerts, skipLocked: true });
       if (!candidate) return null;
       const filter = and(eq(setupTelegramAlerts.setupId, candidate.setupId), eq(setupTelegramAlerts.userId, candidate.userId));
       await tx.update(setupTelegramAlerts).set({ state: 'SENDING', updatedAt: new Date() }).where(filter);
       return { ...candidate, filter };
     });
-    if (!alert) return;
-    const [current] = await db.select({ chatId: setupTelegramLinks.chatId, symbol: tradeSetups.symbol, closedAt: tradeSetups.closedAt })
+    if (!alert) return false;
+    const [current] = await db.select({ chatId: setupTelegramLinks.chatId, symbol: tradeSetups.symbol, closedAt: tradeSetups.closedAt,
+      trackingReadyAt: tradeSetups.trackingReadyAt, trackedThroughAt: tradeSetups.trackedThroughAt, trackingIssue: tradeSetups.trackingIssue })
       .from(users).innerJoin(setupTelegramLinks, eq(setupTelegramLinks.userId, users.id))
       .innerJoin(subscriptions, effectiveSubscriptionJoin)
       .innerJoin(tradeSetups, eq(tradeSetups.id, alert.setupId))
-      .where(and(eq(users.id, alert.userId), eq(users.status, 'ACTIVE'), ne(subscriptions.planCode, 'FREE')));
+      .where(and(eq(users.id, alert.userId), eq(users.status, 'ACTIVE'), ne(subscriptions.planCode, 'FREE'), isNotNull(tradeSetups.releasedAt)));
     let state: typeof setupTelegramAlerts.$inferSelect.state = 'SUPPRESSED';
-    if (current?.chatId && !current.closedAt) {
+    let retryAt: Date | undefined;
+    if (current?.chatId && current.chatId === alert.expectedChat && !current.closedAt) {
+      if (!current.trackingReadyAt || current.trackingIssue || !current.trackedThroughAt || Date.now() - +current.trackedThroughAt > 15_000) {
+        await db.update(setupTelegramAlerts).set({ state: 'PENDING', updatedAt: new Date(Date.now() + 3000) }).where(alert.filter);
+        return false;
+      }
       const link = new URL('/dashboard', linkOrigin);
       link.search = new URLSearchParams({ pair: current.symbol, alert: alert.setupId }).toString();
       try {
@@ -127,9 +152,25 @@ export function startSetupTelegram(db: Database, logger: Logger, config?: Telegr
           link_preview_options: { is_disabled: true },
         });
         state = result ? 'SENT' : 'FAILED';
-      } catch { state = 'UNCERTAIN'; }
+      } catch (error) {
+        if (error instanceof TelegramRateLimit) {
+          state = 'PENDING';
+          blockedUntil = Date.now() + error.retryMs;
+          retryAt = new Date(blockedUntil);
+        } else state = 'UNCERTAIN';
+      }
     }
-    await db.update(setupTelegramAlerts).set({ state, updatedAt: new Date() }).where(alert.filter);
+    await db.update(setupTelegramAlerts).set({ state, updatedAt: retryAt ?? new Date() }).where(alert.filter);
+    return !retryAt;
+  }
+
+  async function deliverBatch() {
+    if (Date.now() < blockedUntil) return;
+    await db.update(setupTelegramAlerts).set({ state: 'UNCERTAIN', updatedAt: new Date() })
+      .where(and(eq(setupTelegramAlerts.state, 'SENDING'), lt(setupTelegramAlerts.updatedAt, new Date(Date.now() - 60_000))));
+    for (let index = 0; index < maxBatch; index++) {
+      if (!await deliverOne()) break;
+    }
   }
 
   let running = false;
@@ -137,7 +178,7 @@ export function startSetupTelegram(db: Database, logger: Logger, config?: Telegr
   const timer = setInterval(() => {
     if (running) return;
     running = true;
-    task = Promise.allSettled([readUpdates(), deliverOne()]).then(results => {
+    task = Promise.allSettled([readUpdates(), deliverBatch()]).then(results => {
       if (results.some(result => result.status === 'rejected')) logger.warn('A Telegram setup operation was deferred');
     }).finally(() => { running = false; });
   }, 3000);

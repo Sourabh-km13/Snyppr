@@ -15,7 +15,9 @@ function matchingSession(identity: SessionIdentity) {
 }
 
 export async function findLiveSession(db: Database | Transaction, identity: SessionIdentity, now: Date) {
-  const [session] = await db.select({ role: users.roleCode }).from(sessions)
+  const [session] = await db.select({
+    role: users.roleCode, adminVerifiedAt: sessions.adminVerifiedAt, adminActivityAt: sessions.adminActivityAt,
+  }).from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(matchingSession(identity), liveSession(now), eq(users.status, 'ACTIVE')));
   return session;
@@ -30,12 +32,18 @@ export async function insertSession(tx: Transaction, session: typeof sessions.$i
   return created;
 }
 
-export async function rotateSession(db: Database, previousHash: string, refreshHash: string, now: Date) {
+export async function rotateSession(db: Database | Transaction, previousHash: string, refreshHash: string, now: Date) {
   const [session] = await db.update(sessions).set({ refreshHash, lastRefreshedAt: now }).where(and(
     eq(sessions.refreshHash, previousHash), liveSession(now),
     exists(db.select({ id: users.id }).from(users).where(and(eq(users.id, sessions.userId), eq(users.status, 'ACTIVE')))),
   )).returning(issuedSession);
   return session;
+}
+
+export async function touchAdminActivity(db: Database | Transaction, identity: SessionIdentity, previous: Date, now: Date) {
+  await db.update(sessions).set({ adminActivityAt: now }).where(and(
+    matchingSession(identity), liveSession(now), eq(sessions.adminActivityAt, previous),
+  ));
 }
 
 export async function revokeSession(db: Database, identity: SessionIdentity, now: Date) {

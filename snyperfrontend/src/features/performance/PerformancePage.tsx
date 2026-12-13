@@ -43,7 +43,7 @@ export default function PerformancePage() {
                   {event.kind === 'ENTRY' ? 'Entry' : event.kind === 'TP1' ? 'TP1 reached' : setupLabels[item.state]} · {readableDate(event.time)}{event.reason && ' · ' + event.reason}
                 </p>)}
               </td>
-              <td className="px-4 py-3.5">{item.canOpen ? <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-[var(--desk-purple)] hover:underline" to={'/dashboard?pair=' + item.symbol + '&setup=' + item.id}>Open chart <ExternalLink size={13} aria-hidden="true" /></Link> : <span className="text-muted-foreground">Summary only</span>}</td>
+              <td className="px-4 py-3.5">{item.canOpen ? <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-[var(--desk-purple)] hover:underline" to={'/dashboard?pair=' + item.symbol + '&setup=' + item.id + '&archive=1'}>Open chart <ExternalLink size={13} aria-hidden="true" /></Link> : <span className="text-muted-foreground">Summary only</span>}</td>
             </tr>)}
           </tbody>
         </table></div>}

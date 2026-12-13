@@ -1,8 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { checkPassword, hashPassword } from '../../modules/auth/utils/credential.util.ts';
 import type { Database } from '../client.ts';
 import { subscriptions } from '../schemas/subscriptions.schema.ts';
 import { users } from '../schemas/users.schema.ts';
+import { isEmail } from '../../modules/email/email.validator.ts';
 
 // Shared credentials for the local development fixture only.
 export const developmentAdmin = { email: 'admin@snyper.test', password: 'SnyperDev-Admin-2026!' };
@@ -66,6 +67,40 @@ export async function seedDevelopmentUsers(db: Database) {
         await tx.insert(subscriptions).values({ userId: created.id, planCode: demo.plan,
           startsAt: paidStartsAt, endsAt, scheduledEndsAt: endsAt, createdAt: paidStartsAt });
       }
+    }
+  });
+}
+
+export function developmentPaidEmails(value: string | undefined) {
+  const emails = [...new Set((value ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean))].sort();
+  if (emails.length > 25 || emails.some(email => !isEmail(email))) throw new Error('Use up to 25 valid developer emails.');
+  return emails;
+}
+
+export async function seedDevelopmentPaidAccess(db: Database, emails: string[]) {
+  if (!emails.length) return;
+  await db.transaction(async tx => {
+    for (const email of emails) {
+      const [account] = await tx.select({ id: users.id, status: users.status, role: users.roleCode }).from(users)
+        .where(eq(users.email, email)).for('update');
+      if (account?.status !== 'ACTIVE' || account.role !== 'USER') {
+        throw new Error('Every configured developer email must already have an active customer account in this local database.');
+      }
+      const { rows: [clock] } = await tx.execute<{ now_ms: string }>(sql`
+        select floor(extract(epoch from statement_timestamp()) * 1000)::bigint as now_ms`
+      );
+      const now = new Date(Number(clock!.now_ms));
+      const terms = await tx.select().from(subscriptions).where(eq(subscriptions.userId, account.id)).orderBy(asc(subscriptions.startsAt));
+      const current = terms.find(term => term.startsAt <= now && (!term.endsAt || term.endsAt > now));
+      if (current && current.planCode !== 'FREE') continue;
+      const future = terms.find(term => term.startsAt > now);
+      const endsAt = new Date(Math.min(+now + 30 * dayMs, future ? +future.startsAt : Infinity));
+      // Temporary local entitlement until the gateway supplies verified, idempotent subscription grants.
+      // Reuse the production entitlement lookup so the UI and Telegram exercise the same policy.
+      if (current) await tx.update(subscriptions).set({ endsAt: now }).where(eq(subscriptions.id, current.id));
+      await tx.insert(subscriptions).values({
+        userId: account.id, planCode: 'PREMIUM', startsAt: now, endsAt, scheduledEndsAt: endsAt,
+      });
     }
   });
 }

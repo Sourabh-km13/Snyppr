@@ -18,6 +18,13 @@ export function lockSigninScope(tx: Transaction, secret: Buffer, email: string, 
   });
 }
 
+export function lockAdminSigninScope(tx: Transaction, secret: Buffer, userId: string, ip: string) {
+  return lockRateScope(tx, {
+    emailKey: scopeHash(secret, 'admin-signin-account', userId),
+    ipKey: scopeHash(secret, 'admin-signin-ip', ip),
+  });
+}
+
 async function checkLimit(tx: Transaction, scope: RateScope, kind: RateKind, now: Date, options: {
   emailCap: number; ipCap: number; cooldownMs?: number; errorCode: string;
 }) {

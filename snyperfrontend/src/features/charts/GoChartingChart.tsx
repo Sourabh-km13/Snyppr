@@ -5,29 +5,18 @@ import { Button } from '@/components/workspace-ui/button';
 import { useAuthStore } from '@/state/useAuthStore';
 import { useUIStore } from '@/state/useUIStore';
 import type { MarketChartProps } from './chart-props';
+import { setupPricePrecision } from './setup-api';
 import { InstrumentQuote } from './InstrumentControls';
 import { createGoChartingDatafeed } from './gocharting-datafeed';
-import { demoLicenseKey, loadGoChartingDemo, subscribeToEvent, type ChartApi, type GoChartingWidget } from './gocharting-loader';
+import { demoLicenseKey, loadGoChartingDemo, subscribeToEvent, type GoChartingWidget, type ShapeInput } from './gocharting-loader';
+import { setupDrawingPane, syncSetupDrawings } from './gocharting-setup-drawings';
 import { persistErasedDrawings, personalDrawingState, preferenceKey, readPreference, restorePersonalDrawings, validateLineTools, writePreference } from './gocharting-persistence';
 import { createChartStartup } from './gocharting-startup';
 import { chartThemeOptions, chartToolbarFits } from './chart-workspace-policy';
 import { findMarket, formatPrice, resolveInterval, sdkInterval, sdkSymbol, type Market } from './market-domain';
+import { setupLevelPalette, setupLevels } from './setup-levels';
 
 type Props = MarketChartProps & { onFailure: (message: string) => void; fullscreenRoot: RefObject<HTMLDivElement | null>; recovering: boolean };
-type Overlay = { id: string; y: number };
-
-function levels(terms: MarketChartProps['terms']) {
-  if (!terms) return [];
-  const low = Number(terms.entryLow), high = Number(terms.entryHigh);
-  return [
-    { label: low === high ? 'Entry' : 'Entry low', price: low, kind: 'entry' },
-    ...(high === low ? [] : [{ label: 'Entry high', price: high, kind: 'entry' }]),
-    { label: 'TP1', price: Number(terms.targetOne), kind: 'target' },
-    { label: 'TP2', price: Number(terms.targetTwo), kind: 'target' },
-    { label: 'SL', price: Number(terms.stop), kind: 'stop' },
-  ].filter(level => Number.isFinite(level.price) && level.price > 0);
-}
-
 function primaryChart(widget: GoChartingWidget) { return widget.chart(0) ?? widget.activeChart(); }
 
 function syncWebsiteTheme(widget: GoChartingWidget, theme: 'neo-dark' | 'neo-light') {
@@ -38,7 +27,7 @@ function syncWebsiteTheme(widget: GoChartingWidget, theme: 'neo-dark' | 'neo-lig
 
 /** SDK lifecycle and data use the public API; a scoped adapter replaces only the theme and focus controls. */
 export default function GoChartingChart(props: Props) {
-  const { market, interval, archiveEnd, terms, fullscreenRoot } = props;
+  const { market, interval, archiveEnd, terms, termsKey, fullscreenRoot } = props;
   const theme = useUIStore(state => state.theme);
   const userId = useAuthStore(state => state.currentUser?.id);
   const mode = props.onIntervalChange ? 'chart' : 'admin';
@@ -74,16 +63,15 @@ export default function GoChartingChart(props: Props) {
     let currentMarket: Market = latest.current.market;
     let currentKey = preferenceKey(userId, currentMarket, mode);
     let pendingRestore = true;
-    let overlay: Overlay[] = [];
+    const overlay = new Map<string, { id: string; signature: string }>();
     const allSystemIds = new Set<string>();
-    let overlaySignature = '';
     let overlayWasRendered = false;
     let drawingTimer: ReturnType<typeof setTimeout> | undefined, intervalTimer: ReturnType<typeof setTimeout> | undefined, historyTimer: ReturnType<typeof setTimeout> | undefined, layoutTimer: ReturnType<typeof setTimeout> | undefined;
     let startup: ReturnType<typeof createChartStartup> | undefined;
     let startupError = '';
     let expectedInterval: MarketChartProps['interval'] | undefined;
     let subscriptions: (() => void)[] = [];
-    let boundApi: ChartApi | undefined;
+    let boundLayout: string | undefined;
     const datafeed = createGoChartingDatafeed({ archiveEnd, fixedInterval: mode === 'admin' ? '1h' : undefined, onHistoryError: message => { if (!disposed) setHistoryError(message); }, onHistoryLoaded: () => scheduleHistoryCheck() });
     setReady(false); setLoadedContext(''); setHistoryError(''); setStatus('');
     const tell = (message: string) => { if (!disposed) setStatus(message); };
@@ -97,66 +85,41 @@ export default function GoChartingChart(props: Props) {
       } catch { tell('Personal drawings are available for this visit only.'); }
     };
 
-    const removeOverlays = () => {
-      if (!overlay.length) { overlaySignature = ''; return; }
+    const reconcileOverlays = (desired: ReadonlyMap<string, ShapeInput>) => {
+      const api = getApi();
+      if (!api || updatingShapes) return;
       updatingShapes = true;
       try {
-        const api = getApi();
-        for (const item of overlay) {
-          try { api?.removeEntity?.(item.id); }
-          catch { tell('One or more setup drawings could not be cleared. Refer to the analysis panel.'); }
-        }
-      }
-      finally { overlay = []; overlaySignature = ''; updatingShapes = false; }
+        syncSetupDrawings(api, overlay, desired, allSystemIds);
+      } catch (error) {
+        tell(error instanceof Error ? error.message : 'Setup levels could not be updated.');
+      } finally { updatingShapes = false; }
     };
 
-    const applyOverlays = (force = false) => {
+    const applyOverlays = () => {
       if (disposed || !widget || restoring || pendingRestore) return;
       const current = latest.current;
       const api = getApi();
       if (!api || findMarket(api.symbol())?.symbol !== current.market.symbol) return;
-      const points = levels(current.terms);
-      const signature = JSON.stringify([current.market.symbol, points, latestTheme.current]);
-      if (!force && overlaySignature === signature) return;
-      removeOverlays();
-      overlaySignature = signature;
-      if (!points.length) return;
-      if (!api.createShape || !api.removeEntity) { tell('The SDK does not expose the required setup drawing API. The server setup levels remain in the analysis panel.'); return; }
-      const dark = latestTheme.current === 'neo-dark';
-      const palette = dark ? { entry: '#B17CFE', target: '#38D39F', stop: '#E38D7E' } : { entry: '#6936BC', target: '#167965', stop: '#AF473B' };
-      const range = api.getVisibleRange?.();
-      const lastTime = current.bars?.at(-1)?.time;
-      const labelTime = range ? Math.round((range.from + .78 * (range.to - range.from)) * 1000) : lastTime !== undefined ? lastTime * 1000 : undefined;
-      updatingShapes = true;
-      overlayWasRendered = true;
-      try {
-        for (const point of points) {
-          const ink = palette[point.kind as keyof typeof palette];
-          const line = api.createShape({ type: 'HORIZONTAL_LINE', name: 'Horizontal Line', chartId: 'MAIN_CHART', shape: { y: point.price }, appearance: { strokeStyle: ink, lineWidth: 1, lineDash: 'Solid' } });
-          allSystemIds.add(line);
-          overlay.push({ id: line, y: point.price });
-          if (labelTime !== undefined) {
-            const label = api.createShape({ type: 'TEXT', name: 'Text', chartId: 'MAIN_CHART', shape: { x: labelTime, y: point.price }, appearance: { text: `${point.label} · ${formatPrice(point.price, current.market)}`, strokeStyle: ink } });
-            allSystemIds.add(label);
-            overlay.push({ id: label, y: point.price });
-          }
-        }
-      } catch (error) {
-        removeOverlays();
-        tell(error instanceof Error ? 'Setup drawings could not be rendered: ' + error.message : 'Setup drawings could not be rendered.');
-      } finally { updatingShapes = false; }
-    };
-
-    const verifySystemShapes = () => {
-      const api = getApi();
-      if (!overlay.length || !api?.getAllShapes || updatingShapes || restoring) return;
-      try {
-        const shapes = api.getAllShapes();
-        if (overlay.some(item => {
-          const shape = shapes.find(candidate => candidate.id === item.id);
-          return !shape || (typeof shape.shape?.y === 'number' && shape.shape.y !== item.y);
-        })) applyOverlays(true);
-      } catch { tell('Setup drawings could not be checked. Refer to the analysis panel for authoritative levels.'); }
+      const palette = setupLevelPalette[latestTheme.current];
+      const precision = setupPricePrecision(current.terms?.tickSize, current.market.precision);
+      const desired = new Map<string, ShapeInput>();
+      for (const mark of setupLevels(current.terms)) {
+        const ink = palette[mark.kind];
+        const price = formatPrice(mark.price, { precision });
+        desired.set(mark.key, {
+          type: 'HORIZONTAL_LINE', name: 'Horizontal Line', chartId: setupDrawingPane, shape: { y: mark.price },
+          appearance: {
+            strokeStyle: ink, labelStyle: ink, lineWidth: mark.width,
+            lineDash: { solid: 'Solid', dashed: 'Dash', dotted: 'Dot' }[mark.style],
+            lock: true, edges: true,
+            text: mark.kind === 'entry' ? mark.label : mark.label + ' · ' + price,
+            fontSize: 13, fontWeight: 'bold', textPosition: 'Right', textYPosition: 'Top',
+          },
+        });
+      }
+      overlayWasRendered ||= desired.size > 0;
+      reconcileOverlays(desired);
     };
 
     const restoreDrawings = () => {
@@ -192,7 +155,7 @@ export default function GoChartingChart(props: Props) {
     }
 
     const saveLayout = (quiet = false) => {
-      if (!widget || restoring || pendingRestore || latest.current.terms || overlayWasRendered || overlay.length) {
+      if (!widget || restoring || pendingRestore || latest.current.terms || overlayWasRendered || overlay.size) {
         if (!quiet) tell('Save layouts from a chart without a published setup; personal drawings are saved separately.');
         return;
       }
@@ -216,7 +179,7 @@ export default function GoChartingChart(props: Props) {
         // Remove drawings in all visible charts, not indicators or candle data.
         for (let index = 1; index < (widget.chartsCount?.() ?? 1); index++) widget.chart(index).removeAllShapes?.();
         api.removeAllShapes();
-        overlay = []; overlaySignature = '';
+        overlay.clear();
         const state = validateLineTools(api.getLineToolsState?.());
         if (!state || Object.values(state.charts).some(pane => Object.keys(pane.objects).length > 0)) throw new Error('The SDK did not confirm that all drawings were erased.');
         erased = true;
@@ -230,7 +193,7 @@ export default function GoChartingChart(props: Props) {
       } finally {
         updatingShapes = false;
         // Published setup levels are analysis, not personal annotations.
-        applyOverlays(true);
+        applyOverlays();
       }
     };
 
@@ -238,14 +201,14 @@ export default function GoChartingChart(props: Props) {
       for (const stop of subscriptions) {
         try { stop(); } catch (cause) { console.warn('GoCharting event cleanup failed', cause); }
       }
-      subscriptions = []; boundApi = undefined;
+      subscriptions = []; boundLayout = undefined;
     };
 
     const bindEvents = () => {
       unbindEvents();
       if (!widget) return;
       const api = getApi(); if (!api) throw new Error('GoCharting primary chart is not ready.');
-      boundApi = api;
+      boundLayout = widget.layout?.();
       const dataLoaded = api.onDataLoaded?.();
       if (!dataLoaded || typeof dataLoaded.subscribe !== 'function') throw new Error(startupError || 'GoCharting data-loaded event is not ready.');
       subscriptions.push(subscribeToEvent(dataLoaded, dataReady));
@@ -271,7 +234,7 @@ export default function GoChartingChart(props: Props) {
       subscriptions.push(subscribeToEvent(api.onDrawingEvent?.(), () => {
         if (disposed || updatingShapes || restoring) return;
         clearTimeout(drawingTimer);
-        drawingTimer = setTimeout(() => { verifySystemShapes(); saveDrawings(); }, 250);
+        drawingTimer = setTimeout(() => { applyOverlays(); saveDrawings(); }, 250);
       }));
       const listener = () => { saveDrawings(); saveLayout(true); };
       const unsub = widget.subscribe?.('onAutoSaveNeeded', listener);
@@ -284,12 +247,12 @@ export default function GoChartingChart(props: Props) {
       const current = latest.current;
       const changedMarket = currentMarket.symbol !== current.market.symbol;
       if (changedMarket) {
-        saveDrawings(); saveLayout(true); removeOverlays();
+        saveDrawings(); saveLayout(true);
         currentMarket = current.market; currentKey = preferenceKey(userId, currentMarket, mode);
         pendingRestore = true; setStatus('');
         if (widget.chartsCount?.() === 1) datafeed.cancelHistory();
         updatingShapes = true;
-        try { api.removeAllShapes?.(); } finally { updatingShapes = false; }
+        try { api.removeAllShapes?.(); overlay.clear(); } finally { updatingShapes = false; }
       }
       syncGuard = true;
       try {
@@ -314,7 +277,6 @@ export default function GoChartingChart(props: Props) {
       if (!widget.load) { if (!quiet) tell('Layout restoration is unavailable in this SDK build.'); return; }
       restoring = true;
       try {
-        removeOverlays();
         await Promise.race([
           Promise.resolve(widget.load(blob)),
           new Promise<never>((_resolve, reject) => { layoutTimer = setTimeout(() => reject(new Error('Saved layout restoration timed out. You can retry it from the chart toolbar.')), 7_000); }),
@@ -384,9 +346,8 @@ export default function GoChartingChart(props: Props) {
           if (eventType !== 'CHART_SELECTED') return;
           queueMicrotask(() => {
             if (!widget || !initialized || disposed || restoring) return;
-            const api = getApi();
-            if (api && api !== boundApi) { bindEvents(); overlaySignature = ''; syncContext(); }
-            else verifySystemShapes();
+            if (widget.layout?.() !== boundLayout) { bindEvents(); syncContext(); }
+            else applyOverlays();
           });
         },
         onReady: startup.onReady,
@@ -410,7 +371,7 @@ export default function GoChartingChart(props: Props) {
     };
   }, [archiveEnd, hostId, userId, mode, retry]);
 
-  useEffect(() => { updateRef.current?.(); }, [market.symbol, interval, terms?.entryLow, terms?.entryHigh, terms?.targetOne, terms?.targetTwo, terms?.stop, ready]);
+  useEffect(() => { updateRef.current?.(); }, [market.symbol, interval, termsKey, terms?.entryLow, terms?.entryHigh, terms?.targetOne, terms?.targetTwo, terms?.stop, terms?.tickSize, ready]);
   // The evaluated SDK mounts its own header. Replace only its theme menu, with
   // a scoped React portal so toolkit menu redraws cannot orphan our controls.
   useEffect(() => {

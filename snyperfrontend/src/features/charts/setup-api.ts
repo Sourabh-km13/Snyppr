@@ -7,13 +7,27 @@ export const setupLabels: Record<SetupState, string> = {
 };
 export type SetupSummary = {
   id: string; symbol: string; direction: 'LONG' | 'SHORT'; state: SetupState; publishedAt: string; closedAt: string | null;
+  releasedAt?: string | null;
   events: { kind: string; time: string; reason?: string; price?: string }[];
 };
 export type Setup = SetupSummary & {
   entryLow: string; entryHigh: string; targetOne: string; targetTwo: string; stop: string; reference: string; deadline: string | null;
   explanation: { thesis: string; evidence: string; entry: string; invalidation: string } | null;
+  adminAnalysis: string | null;
+  analysisInterval?: string | null; invalidationNote?: string | null;
+  venue: string; marketType: string; tickSize: string; termsRevision: number; version: number;
+  trackingState: 'CURRENT' | 'STALE' | 'RECONCILING' | 'REVIEW' | 'CLOSED';
+  trackedThroughAt: string | null;
+  analysisStatus?: 'PENDING' | 'READY' | 'EXHAUSTED';
+  analysisAttempts?: number;
+  analysisRetryAt?: string | null;
+  analysisConfigurationIssue?: boolean;
 };
 export type SetupTerms = Pick<Setup, 'entryLow' | 'entryHigh' | 'targetOne' | 'targetTwo' | 'stop'>;
+export function setupPricePrecision(tickSize: string | undefined, marketPrecision: number) {
+  const places = tickSize?.split('.')[1]?.replace(/0+$/, '').length ?? 0;
+  return Math.max(marketPrecision, places);
+}
 export type SetupAccess = { included: boolean; balance: number; unlockedSetupId?: string };
 export type CheckResult = { setupId: string | null; balance: number; debit: number };
 

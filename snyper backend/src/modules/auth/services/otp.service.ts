@@ -23,7 +23,7 @@ export function createOtpService(db: Database, secret: Buffer, mailer: OtpMailer
       await recordRateEvent(tx, scope, 'SEND', now);
 
       const user = await findAccountByEmail(tx, email);
-      if (purpose === 'SIGNUP' ? user : user?.status !== 'ACTIVE') return;
+      if (purpose === 'SIGNUP' ? user : user?.status !== 'ACTIVE' || user.role === 'ADMIN') return;
 
       const previous = await endPreviousChallenge(tx, purpose, email, now);
       let code = generateCode();

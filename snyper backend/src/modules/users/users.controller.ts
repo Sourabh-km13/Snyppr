@@ -7,7 +7,8 @@ export function createUsersController(db: Database) {
   const me: AuthenticatedHandler = async (_req, res) => {
     const account = await findActiveAccount(db, res.locals.auth.userId);
     if (!account) throw invalidSession();
-    res.json(account);
+    const { adminAccess, developmentAdmin } = res.locals.auth;
+    res.json(adminAccess ? { ...account, adminAccess, developmentAdmin } : account);
   };
   return { me };
 }

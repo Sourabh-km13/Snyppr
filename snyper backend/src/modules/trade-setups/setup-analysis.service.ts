@@ -1,98 +1,128 @@
-import { and, asc, eq, isNull, lte } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import { and, asc, eq, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Database } from '../../db/client.ts';
+import { setupAnalysisAttempts, setupAnalysisJobs } from '../../db/schemas/setup-analysis.schema.ts';
 import { tradeSetups } from '../../db/schemas/trade-setups.schema.ts';
+import {
+  analysisPromptVersion, createExplanationGraph, groqExplanationModel, readExplanationContext, type ModelAttempt,
+} from './setup-analysis.graph.ts';
 
-const sections = ['thesis', 'evidence', 'entry', 'invalidation'] as const;
-type Analysis = Record<(typeof sections)[number], string>;
-type Setup = typeof tradeSetups.$inferSelect;
+export { analysisPromptVersion };
 
-async function observations(setup: Setup) {
-  const url = new URL('https://data-api.binance.vision/api/v3/klines');
-  url.search = new URLSearchParams({ symbol: setup.symbol, interval: '1h', endTime: String(+setup.publishedAt), limit: '37' }).toString();
-  const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
-  if (!response.ok) throw new Error('Market context unavailable');
-  const raw: unknown = await response.json();
-  if (!Array.isArray(raw)) throw new Error('Market context unavailable');
-  const closed = raw.filter(row => Array.isArray(row) && Number.isSafeInteger(row[6]) && row[6] < +setup.publishedAt);
-  if (closed.length < 2) throw new Error('Market context incomplete');
-  return closed.map(row => ({ time: new Date(row[0]).toISOString(), open: row[1], high: row[2], low: row[3], close: row[4], volume: row[5] }));
-}
+const delays = [10_000, 30_000, 120_000, 300_000];
+const maxRuns = delays.length + 1;
+const leaseMs = 45_000;
+type Explanation = NonNullable<typeof tradeSetups.$inferSelect.explanation>;
+type AnalysisResult = { explanation: Explanation | null; outcome: string; attempts: ModelAttempt[]; retryAfterMs: number };
 
-async function askModel(key: string, model: string, context: object): Promise<Analysis> {
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
-    signal: AbortSignal.timeout(14_000),
-    body: JSON.stringify({
-      model, store: false,
-      max_completion_tokens: 900,
-      messages: [
-        { role: 'system', content: 'Explain the historical rationale of one already-published educational setup in four short sections. Use only the supplied observations. Do not say that an opportunity was discovered or recommend execution, future returns, risk size or leverage. Refer to entry zone, targets and stop by name. Do not repeat or introduce numbers in text. If historical observations do not support the setup, say that plainly. Discuss conditional entry and invalidation without asserting any live milestone.' },
-        { role: 'user', content: JSON.stringify(context) },
-      ],
-      response_format: {
-        type: 'json_schema', json_schema: { name: 'published_setup_explanation', strict: true, schema: {
-          type: 'object', properties: Object.fromEntries(sections.map(section => [section, { type: 'string' }])),
-          required: sections, additionalProperties: false,
-        } },
-      },
-    }),
-  });
-  if (!response.ok) throw new Error('Analysis model unavailable');
-  const { choices } = await response.json();
-  const text: unknown = choices?.[0]?.message?.content;
-  if (typeof text !== 'string' || text.length > 5000) throw new Error('Analysis was not usable');
-  const result = JSON.parse(text) as Partial<Analysis> | null;
-  if (!result || sections.some(section => {
-    const value = result[section];
-    return typeof value !== 'string' || !value.trim() || value.length > 1000 || /\p{N}/u.test(value);
-  })) throw new Error('Analysis did not match the format or repeated numerical terms');
-  return Object.fromEntries(sections.map(section => [section, result[section]!.trim()])) as Analysis;
+const failure = (outcome: string): AnalysisResult => ({
+  explanation: null, outcome, retryAfterMs: 0, attempts: [{ model: null, outcome }],
+});
+
+export async function purgeSetupAnalysisDiagnostics(db: Database, now: Date) {
+  const cutoff = new Date(+now - 90 * 24 * 60 * 60_000);
+  // Keep the successful model and evidence provenance with the published record.
+  await db.delete(setupAnalysisAttempts).where(and(lt(setupAnalysisAttempts.createdAt, cutoff), ne(setupAnalysisAttempts.outcome, 'READY')));
 }
 
 export function startSetupAnalysis(db: Database, logger: Logger, env: NodeJS.ProcessEnv) {
-  const key = env.AI_SETUP_OPENAI_API_KEY?.trim();
-  const models = [...new Set([env.AI_SETUP_PRIMARY_MODEL?.trim(), env.AI_SETUP_FALLBACK_MODEL?.trim()].filter((model): model is string => !!model))];
-  if (!key || !models.length) return async () => {};
-  let stopped = false;
+  const key = env.GROQ_API_KEY?.trim();
+  const models = new Map<string, ReturnType<typeof groqExplanationModel>>();
+  if (key) {
+    const configured = new Set([
+      env.AI_SETUP_PRIMARY_MODEL?.trim() || 'openai/gpt-oss-120b',
+      env.AI_SETUP_FALLBACK_MODEL?.trim() || 'openai/gpt-oss-20b',
+    ]);
+    for (const model of configured) {
+      try { models.set(model, groqExplanationModel(key, model)); }
+      catch { logger.warn('A configured setup analysis model could not be initialized'); }
+    }
+  }
+  const [primary, fallback = primary] = models.keys();
+  if (!primary) logger.warn('Setup analysis needs a configured Groq model');
+
+  async function processOne() {
+    const leaseId = randomUUID();
+    const job = await db.transaction(async tx => {
+      const now = new Date();
+      const [candidate] = await tx.select().from(setupAnalysisJobs)
+        .where(and(eq(setupAnalysisJobs.state, 'PENDING'), lte(setupAnalysisJobs.nextAttemptAt, now)))
+        .orderBy(asc(setupAnalysisJobs.nextAttemptAt)).limit(1).for('update', { skipLocked: true });
+      if (!candidate) return null;
+      if (candidate.attemptCount >= maxRuns || candidate.promptVersion !== analysisPromptVersion) {
+        await tx.update(setupAnalysisJobs).set({ state: 'EXHAUSTED', completedAt: now, leaseId: null })
+          .where(eq(setupAnalysisJobs.setupId, candidate.setupId));
+        return null;
+      }
+      const [claimed] = await tx.update(setupAnalysisJobs).set({
+        leaseId, attemptCount: candidate.attemptCount + 1, nextAttemptAt: new Date(+now + leaseMs),
+      }).where(eq(setupAnalysisJobs.setupId, candidate.setupId)).returning();
+      return claimed;
+    });
+    if (!job) return;
+    const owned = and(eq(setupAnalysisJobs.setupId, job.setupId), eq(setupAnalysisJobs.leaseId, leaseId));
+    const [setup] = await db.select().from(tradeSetups).where(eq(tradeSetups.id, job.setupId));
+    if (!setup) return;
+    let result: AnalysisResult;
+    if (setup.closedAt) result = failure('SETUP_CLOSED');
+    else if (!primary || !fallback) result = failure('PROVIDER_CONFIGURATION');
+    else {
+      const signal = AbortSignal.timeout(22_000);
+      try {
+        const graph = createExplanationGraph({
+          primary, fallback,
+          loadContext: async publication => {
+            const context = await readExplanationContext(publication);
+            const [saved] = await db.update(setupAnalysisJobs).set({
+              context, contextHash: createHash('sha256').update(JSON.stringify(context)).digest('hex'),
+            }).where(owned).returning({ id: setupAnalysisJobs.setupId });
+            if (!saved) throw new Error('The analysis job moved to another worker');
+            return context;
+          },
+          invokeModel: (model, context) => models.get(model)!(context),
+        });
+        result = await graph.invoke({
+          setup, context: job.context as Awaited<ReturnType<typeof readExplanationContext>> | null,
+          attempts: [], outcome: 'PENDING', retryAfterMs: 0, explanation: null,
+        }, { signal });
+      } catch {
+        result = failure(signal.aborted ? 'WORKFLOW_TIMEOUT' : 'WORKFLOW_ERROR');
+      }
+    }
+    const exhausted = job.attemptCount >= maxRuns || ['PROVIDER_CONFIGURATION', 'SETUP_CLOSED'].includes(result.outcome);
+    const status = result.explanation ? 'READY' : exhausted ? 'EXHAUSTED' : 'PENDING';
+    await db.transaction(async tx => {
+      // Use the same setup-then-job lock order as admin review and retry.
+      await tx.select({ id: tradeSetups.id }).from(tradeSetups).where(eq(tradeSetups.id, setup.id)).for('update');
+      const [held] = await tx.select({ id: setupAnalysisJobs.setupId }).from(setupAnalysisJobs).where(owned).for('update');
+      if (!held) return;
+      if (result.attempts.length) {
+        await tx.insert(setupAnalysisAttempts).values(result.attempts.map(attempt => ({ ...attempt, setupId: job.setupId, runId: leaseId })));
+      }
+      if (result.explanation) {
+        await tx.update(tradeSetups).set({ explanation: result.explanation, version: sql`${tradeSetups.version} + 1` })
+          .where(and(eq(tradeSetups.id, setup.id), isNull(tradeSetups.explanation)));
+      }
+      const delay = Math.max(result.retryAfterMs, delays[Math.min(job.attemptCount - 1, delays.length - 1)] ?? leaseMs);
+      await tx.update(setupAnalysisJobs).set({
+        state: status, leaseId: null, completedAt: status === 'PENDING' ? null : new Date(),
+        nextAttemptAt: status === 'PENDING' ? new Date(Date.now() + delay + Math.floor(Math.random() * 3000)) : new Date(),
+      }).where(owned);
+    });
+    if (status === 'EXHAUSTED' && result.outcome !== 'SETUP_CLOSED') {
+      logger.warn({ setupId: setup.id, outcome: result.outcome }, 'Setup analysis needs operator attention');
+    }
+  }
+
   let running = false;
   let task = Promise.resolve();
-  const processOne = async () => {
-    const setup = await db.transaction(async tx => {
-      const [candidate] = await tx.select().from(tradeSetups)
-        .where(and(isNull(tradeSetups.explanation), lte(tradeSetups.nextAnalysisAt, new Date())))
-        .orderBy(asc(tradeSetups.nextAnalysisAt)).limit(1).for('update', { skipLocked: true });
-      if (!candidate) return null;
-      const attempts = candidate.analysisAttempts + 1;
-      await tx.update(tradeSetups).set({
-        analysisAttempts: attempts,
-        nextAnalysisAt: new Date(Date.now() + Math.min(3_600_000, 45_000 * 2 ** Math.min(attempts, 7))),
-      }).where(eq(tradeSetups.id, candidate.id));
-      return candidate;
-    });
-    if (!setup) return;
-    const { symbol, direction, publishedAt, entryLow, entryHigh, targetOne, targetTwo, stop } = setup;
-    const context = {
-      venue: 'Binance Spot', symbol, direction, publishedAt,
-      terms: { entryLow, entryHigh, targetOne, targetTwo, stop },
-      hourlyCandlesBeforePublication: await observations(setup),
-    };
-    for (const model of models) {
-      if (stopped) return;
-      const explanation = await askModel(key, model, context).catch(() => null);
-      if (!explanation) continue;
-      await db.update(tradeSetups).set({ explanation }).where(and(eq(tradeSetups.id, setup.id), isNull(tradeSetups.explanation)));
-      return;
-    }
-    logger.warn('Setup explanation remains pending after model attempts');
-  };
   const tick = () => {
-    if (stopped || running) return;
+    if (running) return;
     running = true;
-    task = processOne().catch(() => logger.warn('Setup explanation attempt was deferred')).finally(() => { running = false; });
+    task = processOne().catch(() => logger.warn('Setup analysis will retry after its lease')).finally(() => { running = false; });
   };
   const timer = setInterval(tick, 3000);
   tick();
-  return async () => { stopped = true; clearInterval(timer); await task; };
+  return async () => { clearInterval(timer); await task; };
 }

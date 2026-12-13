@@ -41,7 +41,7 @@ npm ci
 npm run dev
 ```
 
-Open [Snyper](http://127.0.0.1:5173) or [localhost](http://localhost:5173). Vite forwards API requests to port `4000`. Check [API and database health](http://127.0.0.1:4000/health) if sign-in fails.
+Open [Snyper](http://127.0.0.1:5173) or [localhost](http://localhost:5173). Vite forwards API requests to port `4000`. Keep one backend process on that port. If you see `EADDRINUSE`, check the existing process before starting another. Check [API and database health](http://127.0.0.1:4000/health) if sign-in fails.
 
 ## 3. Sign in with shared development data
 
@@ -55,6 +55,6 @@ Open [Snyper](http://127.0.0.1:5173) or [localhost](http://localhost:5173). Vite
 | `demo.suspended@snyper.test` | Suspended account | `SnyperDev-User-2026!` |
 | `demo.new@snyper.test` | New FREE account | `SnyperDev-User-2026!` |
 
-Use **Administration → Users** to view the fixtures, **Subscriptions** to inspect or revoke a paid grant, and **Activity** to see the audit trail. The suspended account is useful for checking the sign-in error. Paid demo terms are dated relative to the day each fixture is first inserted.
+Use **Administration → Charts** to publish and manage setups. Open **Development administration** from the account menu to view fixture users, subscriptions and audit activity. The suspended account is useful for checking the sign-in error. Paid demo terms are dated relative to the day each fixture is first inserted. To give existing local developer accounts temporary paid access, set `DEVELOPMENT_PAID_EMAILS` in the backend's local environment and rerun the development seed. [Trade Setup configuration](snyper%20backend/docs/TRADE_SETUPS.md)
 
 The fixture source is [`development.seed.ts`](snyper%20backend/src/db/seeds/development.seed.ts). Each developer's manually created accounts, sessions, and changes stay in their own database. The base `db:seed` command installs reference catalogs only.

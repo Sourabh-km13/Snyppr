@@ -42,7 +42,7 @@ async function listen(t: TestContext, featureKeys: readonly string[]) {
   let time = Date.now();
   const sessions = createSessionService({
     db, accessSecret: Buffer.alloc(32, 29), rateSecret: Buffer.alloc(32, 37),
-    issuer: 'https://app.example.test', clock: () => new Date(time),
+    issuer: 'https://app.example.test', clock: () => new Date(time), adminPolicy: { development: true },
   });
   const authenticate = requireSession(sessions);
   const router = createUsersRouter(db, sessions);
@@ -62,7 +62,11 @@ async function listen(t: TestContext, featureKeys: readonly string[]) {
   const get = (path: string, token?: string) => fetch(`http://127.0.0.1:${address.port}/api/v1/users${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
-  const signIn = async (account: TestAccount) => (await sessions.signIn(account.email, password, '192.0.2.1')).accessToken;
+  const signIn = async (account: TestAccount) => {
+    const result = await sessions.signIn(account.email, password, '192.0.2.1');
+    assert.ok('accessToken' in result);
+    return result.accessToken;
+  };
   return { get, signIn, expireAccess() { time += 15 * 60_000; } };
 }
 
@@ -80,6 +84,7 @@ test('migration and repeated seed register only the calendar and guards fail clo
   const denied = await get('/feature/unknown-feature', access);
   assert.equal(denied.status, 403);
   assert.equal((await denied.json()).error.code, 'FORBIDDEN');
+  await db.update(users).set({ roleCode: 'USER' }).where(eq(users.id, admin.id));
 });
 
 test('feature mappings require registered plans and features and one row per pair', async () => {
@@ -112,6 +117,7 @@ test('role checks use the current account role and me is scoped to the session o
   await db.update(users).set({ status: 'SUSPENDED' }).where(eq(users.id, premium.id));
   assert.equal((await get('/admin-check', paidAccess)).status, 401);
   assert.equal((await get('/me', paidAccess)).status, 401);
+  await db.update(users).set({ roleCode: 'USER' }).where(eq(users.id, premium.id));
   expireAccess();
   assert.equal((await get('/me', adminAccess)).status, 401);
 });

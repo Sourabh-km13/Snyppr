@@ -111,7 +111,7 @@ export const Sidebar: React.FC = () => {
 
         {/* Navigation List */}
         <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-1.5 scrollbar-thin">
-          {(currentUser?.role === 'ADMIN' ? [...navItems, { label: 'Administration', path: '/admin', icon: <Settings className="w-5 h-5" /> }] : navItems).map((item) => {
+          {(currentUser?.adminAccess ? [...navItems, { label: 'Administration', path: '/admin', icon: <Settings className="w-5 h-5" /> }] : navItems).map((item) => {
             const active = isActive(item.path);
             return (
               <Link

@@ -13,23 +13,25 @@ export default function LoginPage() {
   const location = useLocation();
   const notice: string | undefined = location.state?.notice;
   const calendarEvent = calendarEventLink(new URLSearchParams(location.search).get('event'));
+  const enrolling = new URLSearchParams(location.search).get('enroll') === '1';
   const { login, isLoading, authError, clearError } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState('');
+  const [enrollmentCode, setEnrollmentCode] = useState('');
 
   const handleLogin = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!email || !password) {
-      setLocalError('Please enter your email and password.');
+    if (!email.trim() || !password || (enrolling && !enrollmentCode.trim())) {
+      setLocalError(enrolling ? 'Enter your email, password and enrollment code.' : 'Please enter your email and password.');
       return;
     }
     clearError();
     setLocalError('');
     try {
-      const account = await login(email.trim(), password);
-      const destination = calendarEvent ?? (account.role === 'ADMIN' ? '/admin' : '/dashboard');
+      const account = await login(email.trim(), password, enrolling ? enrollmentCode.trim() : undefined);
+      const destination = calendarEvent ?? (account.adminAccess ? '/admin' : '/dashboard');
       navigate(destination, { replace: true });
     } catch { /* The store supplies the error message. */ }
   };
@@ -68,6 +70,7 @@ export default function LoginPage() {
 
           <Input
             label="Email Address"
+            name="email"
             type="email"
             placeholder="you@example.com"
             value={email}
@@ -77,6 +80,7 @@ export default function LoginPage() {
 
           <Input
             label="Password"
+            name="password"
             type={showPassword ? 'text' : 'password'}
             placeholder="••••••••"
             value={password}
@@ -88,6 +92,9 @@ export default function LoginPage() {
               </button>
             }
           />
+
+          {enrolling && <Input label="Enrollment code" name="enrollmentCode" type="password" autoComplete="off"
+            value={enrollmentCode} onChange={event => { setEnrollmentCode(event.target.value); setLocalError(''); }} />}
 
           <div className="flex items-center justify-end -mt-2">
             <Link to="/forgot-password" className="text-xs text-[var(--brand-primary)] hover:underline">

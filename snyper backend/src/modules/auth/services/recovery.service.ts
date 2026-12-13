@@ -9,7 +9,7 @@ export function createRecoveryService(otp: ReturnType<typeof createOtpService>) 
     await otp.useCode('PASSWORD_RESET', email, code, ip, async (tx, challenge, now) => {
       if (!challenge.userId) return null;
       const user = await lockRecoveryAccount(tx, challenge.userId, challenge.email);
-      if (!user) return null;
+      if (!user || user.role === 'ADMIN') return null;
 
       const passwordHash = await hashPassword(password);
       await updatePassword(tx, user.id, passwordHash, now);

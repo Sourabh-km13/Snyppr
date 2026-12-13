@@ -6,10 +6,11 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { useAuthStore } from '@/state/useAuthStore';
 import { useUIStore } from '@/state/useUIStore';
 import { formatPrice, intervals, type Interval, type Market, type Candle as DomainCandle } from './market';
-import type { SetupTerms } from './setup-api';
+import { setupPricePrecision } from './setup-api';
 import type { MarketChartProps } from './chart-props';
 import { InstrumentQuote, InstrumentSelector } from './InstrumentControls';
 import { afterChartStartupFailure } from './gocharting-startup';
+import { setupLevelPalette, setupLevels } from './setup-levels';
 
 type Candle = Omit<DomainCandle, 'time'> & { time: UTCTimestamp };
 
@@ -113,7 +114,7 @@ type TrendPoint = { time: UTCTimestamp; price: number };
 type Trend = [TrendPoint, TrendPoint];
 
 type ChartData = {
-  market: Market; bars?: Candle[]; tick?: Candle; terms?: SetupTerms;
+  market: Market; bars?: Candle[]; tick?: Candle; terms?: MarketChartProps['terms']; termsKey?: string;
   loading: boolean; error: boolean; onRetry: () => void; onLoadEarlier: () => void;
 };
 
@@ -189,7 +190,7 @@ type PlotProps = ChartData & {
   volumeVisible: boolean; studyVisible: boolean; emaPeriod: number; setEmaPeriod: (period: number) => void; freshness: string;
 };
 
-function ChartPlot({ market, bars, tick, terms, loading, error, onRetry, onLoadEarlier, volumeVisible, studyVisible, emaPeriod, setEmaPeriod, freshness }: PlotProps) {
+function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetry, onLoadEarlier, volumeVisible, studyVisible, emaPeriod, setEmaPeriod, freshness }: PlotProps) {
   const host = useRef<HTMLDivElement>(null);
   const surface = useRef<ReturnType<typeof createSurface> | null>(null);
   const helpId = useId();
@@ -216,6 +217,7 @@ function ChartPlot({ market, bars, tick, terms, loading, error, onRetry, onLoadE
   const mostRecent = useRef<Candle | undefined>(undefined);
   const bufferedBars = useRef<Candle[]>([]);
   const theme = useUIStore(state => state.theme);
+  const pricePrecision = setupPricePrecision(terms?.tickSize, market.precision);
   const [drawing, setDrawing] = useState<number | undefined>(() => {
     try {
       const value = Number(localStorage.getItem(drawingKey));
@@ -279,8 +281,8 @@ function ChartPlot({ market, bars, tick, terms, loading, error, onRetry, onLoadE
       layout: { background: { type: ColorType.Solid, color: color('canvas') }, textColor: color('muted') },
       grid: { vertLines: { color: grid }, horzLines: { color: grid } },
     });
-    api.candles.applyOptions({ upColor: rise, downColor: fall, wickUpColor: rise, wickDownColor: fall, priceFormat: { type: 'price', precision: market.precision, minMove: 10 ** -market.precision } });
-  }, [market.precision, theme]);
+    api.candles.applyOptions({ upColor: rise, downColor: fall, wickUpColor: rise, wickDownColor: fall, priceFormat: { type: 'price', precision: pricePrecision, minMove: 10 ** -pricePrecision } });
+  }, [pricePrecision, theme]);
 
   useEffect(() => {
     const api = surface.current;
@@ -364,44 +366,73 @@ function ChartPlot({ market, bars, tick, terms, loading, error, onRetry, onLoadE
     return () => { if (surface.current === api) api.candles.detachPrimitive(primitive); };
   }, [trend, trendKey, theme, bars]);
 
-  const entryLow = Number(terms?.entryLow);
-  const entryHigh = Number(terms?.entryHigh);
-  const targetOne = Number(terms?.targetOne);
-  const targetTwo = Number(terms?.targetTwo);
-  const stop = Number(terms?.stop);
+  const { entryLow, entryHigh, targetOne, targetTwo, stop, tickSize: setupTick } = terms ?? {};
   useEffect(() => {
     const api = surface.current;
     if (!api) return;
-    const palette = theme === 'neo-dark' ? ['#b698ef', '#5bd4ae', '#fa8999'] : ['#754cb7', '#11825f', '#ae3c51'];
-    const levels = [
-      ['Entry', entryLow, palette[0]], ...(entryHigh === entryLow ? [] : [['Entry high', entryHigh, palette[0]]]),
-      ['TP1', targetOne, palette[1]], ['TP2', targetTwo, palette[1]], ['SL', stop, palette[2]],
-    ] as [string, number, string][];
-    const lines = levels.filter(([, price]) => Number.isFinite(price) && price > 0)
-      .map(([title, price, color]) => api.candles.createPriceLine({ title, price, color, lineWidth: 1, lineStyle: LineStyle.Dashed }));
+    const palette = setupLevelPalette[theme];
+    const levels = setupLevels({ entryLow: entryLow ?? '', entryHigh: entryHigh ?? '', targetOne: targetOne ?? '', targetTwo: targetTwo ?? '', stop: stop ?? '' });
+    if (!levels.length) return;
+    const lines = levels.map(mark => api.candles.createPriceLine({
+      price: mark.price, color: palette[mark.kind], lineWidth: mark.width,
+      lineStyle: { solid: LineStyle.Solid, dashed: LineStyle.Dashed, dotted: LineStyle.Dotted }[mark.style],
+    }));
+    const lowPrice = Number(entryLow), highPrice = Number(entryHigh);
     const chartBand: IPrimitivePaneView = {
       zOrder: () => 'bottom',
       renderer: () => ({
         draw(target) {
-          const low = api.candles.priceToCoordinate(entryLow);
-          const high = api.candles.priceToCoordinate(entryHigh);
+          const low = api.candles.priceToCoordinate(lowPrice);
+          const high = api.candles.priceToCoordinate(highPrice);
           if (low === null || high === null) return;
           target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-            context.fillStyle = theme === 'neo-dark' ? '#b698ef26' : '#754cb71e';
+            context.fillStyle = palette.entryFill;
             context.fillRect(0, Math.min(low, high), mediaSize.width, Math.abs(low - high));
           });
         },
       }),
     };
-    const primitive = { paneViews: () => [chartBand] };
-    const bandVisible = entryLow > 0 && entryHigh > entryLow;
-    if (bandVisible) api.candles.attachPrimitive(primitive);
+    const precision = setupPricePrecision(setupTick, market.precision);
+    const labels = levels.filter(mark => mark.label).sort((a, b) => a.price - b.price).map(mark => ({
+      price: mark.price, color: palette[mark.kind], text: mark.kind === 'entry' ? mark.label : mark.label + ' · ' + formatPrice(mark.price, { precision }),
+    }));
+    const chartLabels: IPrimitivePaneView = {
+      zOrder: () => 'top',
+      renderer: () => ({
+        draw(target) {
+          target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+            context.font = '700 13px "IBM Plex Sans", system-ui, sans-serif';
+            context.textAlign = 'right';
+            context.textBaseline = 'bottom';
+            let previousTop = mediaSize.height;
+            for (const label of labels) {
+              const y = api.candles.priceToCoordinate(label.price);
+              if (y === null || y < 0 || y > mediaSize.height) continue;
+              const bottom = Math.min(y - 4, previousTop - 2);
+              if (bottom < 16) continue;
+              const width = context.measureText(label.text).width;
+              context.fillStyle = theme === 'neo-dark' ? '#111114' : '#FFFFFF';
+              context.fillRect(mediaSize.width - 18 - width, bottom - 16, 14 + width, 18);
+              context.fillStyle = label.color;
+              context.fillText(label.text, mediaSize.width - 11, bottom);
+              previousTop = bottom - 16;
+            }
+          });
+        },
+      }),
+    };
+    const bandVisible = lowPrice > 0 && highPrice > lowPrice;
+    const prices = levels.map(mark => mark.price);
+    const priceRange = { minValue: Math.min(...prices), maxValue: Math.max(...prices) };
+    const paneViews = bandVisible ? [chartBand, chartLabels] : [chartLabels];
+    const primitive = { paneViews: () => paneViews, autoscaleInfo: () => ({ priceRange }) };
+    api.candles.attachPrimitive(primitive);
     return () => {
       if (surface.current !== api) return;
       lines.forEach(line => api.candles.removePriceLine(line));
-      if (bandVisible) api.candles.detachPrimitive(primitive);
+      api.candles.detachPrimitive(primitive);
     };
-  }, [entryLow, entryHigh, stop, targetOne, targetTwo, theme]);
+  }, [entryLow, entryHigh, stop, targetOne, targetTwo, setupTick, market.precision, termsKey, theme]);
 
   useEffect(() => {
     const api = surface.current;

@@ -18,6 +18,7 @@ export interface ChartApi {
 }
 export interface GoChartingWidget {
   activeChart(): ChartApi; chart(index: number): ChartApi;
+  layout?(): string;
   chartsCount?(): number; setTheme(theme: 'light' | 'dark'): void; destroy(): void;
   resize?(width: number, height: number): void;
   applyOverrides?(overrides: Record<string, unknown>): void;

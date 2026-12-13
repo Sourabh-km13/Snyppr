@@ -8,7 +8,7 @@ export type AuthenticatedHandler = RequestHandler<Request['params'], unknown, un
 export function requireSession(sessions: SessionService): AuthenticatedHandler {
   return async (req, res, next) => {
     const token = req.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]+)$/i)?.[1];
-    res.locals.auth = await sessions.authenticate(token);
+    res.locals.auth = await sessions.authenticate(token, !['GET', 'HEAD', 'OPTIONS'].includes(req.method));
     next();
   };
 }
@@ -20,3 +20,9 @@ export function requireRole(role: 'USER' | 'ADMIN'): AuthenticatedHandler {
     next();
   };
 }
+
+export const requireAdmin: AuthenticatedHandler = (_req, res, next) => {
+  if (!res.locals.auth) throw invalidSession();
+  if (res.locals.auth.role !== 'ADMIN' || !res.locals.auth.adminAccess) throw forbidden();
+  next();
+};

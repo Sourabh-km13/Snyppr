@@ -29,7 +29,7 @@ test('calendar reads use current session and plan, report outages and share one 
   let clock = Date.now();
   const sessions = createSessionService({
     db, accessSecret: Buffer.alloc(32, 2), rateSecret: Buffer.alloc(32, 3),
-    issuer: 'https://app.example.test', clock: () => new Date(clock),
+    issuer: 'https://app.example.test', clock: () => new Date(clock), adminPolicy: { development: true },
   });
   const calendarRouter = createCalendarRouter(db, sessions, ['bea', 'eurostat']);
   const app = createApp({ logger, calendarRouter, checkDatabase: () => pool.query('SELECT 1') });
@@ -55,7 +55,9 @@ test('calendar reads use current session and plan, report outages and share one 
     if (paid) await db.insert(subscriptions).values({
       userId: account.id, planCode: paid, startsAt: new Date(clock - 120000), endsAt, scheduledEndsAt: endsAt,
     });
-    return (await sessions.signIn(email, password, '192.0.2.9')).accessToken;
+    const result = await sessions.signIn(email, password, '192.0.2.9');
+    assert.ok('accessToken' in result);
+    return result.accessToken;
   }
   const free = await createAccount('free');
   assert.equal((await get(list)).status, 401);

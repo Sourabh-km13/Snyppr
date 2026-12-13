@@ -101,7 +101,11 @@ const AppLayout = () => {
   const client = useQueryClient();
   React.useEffect(() => useAuthStore.subscribe((state, previous) => {
     const id = previous.currentUser?.id;
-    if (id && id !== state.currentUser?.id) client.removeQueries({ queryKey: ['calendar', id] });
+    if (!id || (id === state.currentUser?.id && previous.currentUser?.adminAccess === state.currentUser?.adminAccess
+      && previous.currentUser?.subscriptionTier === state.currentUser?.subscriptionTier)) return;
+    for (const resource of ['calendar', 'trade-setup', 'trade-setup-access', 'setup-admin', 'setup-archive', 'admin']) {
+      client.removeQueries({ queryKey: [resource, id] });
+    }
   }), [client]);
   React.useEffect(() => {
     if (!currentUser || restoring) return;
@@ -138,8 +142,19 @@ const AppLayout = () => {
 
 const TelegramSetupPage = React.lazy(() => import('../../features/settings/TelegramSetupPage'));
 const SetupAdminPage = React.lazy(() => import('../../features/admin/SetupAdminPage'));
-const SetupAdminRoute = () => useAuthStore(state => state.currentUser?.role) === 'ADMIN' ? <SetupAdminPage /> : <Navigate to="/dashboard" replace />;
-const AdminRoute = () => useAuthStore(state => state.currentUser?.role) === 'ADMIN' ? <AdminPage /> : <Navigate to="/dashboard" replace />;
+const AdminRoute = () => useAuthStore(state => state.currentUser?.adminAccess) ? <Outlet /> : <Navigate to="/dashboard" replace />;
+const DevelopmentAdminRoute = () => useAuthStore(state => state.currentUser?.developmentAdmin) ? <AdminPage /> : <Navigate to="/admin" replace />;
+function AdminLanding() {
+  return <section className="max-w-lg space-y-4">
+    <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+    <p className="text-sm text-muted-foreground">Open Charts to research a pair, publish a setup or review its progress.</p>
+    <Link className="inline-flex min-h-11 items-center font-medium text-[var(--desk-purple)] hover:underline" to="/admin/charts">Open Admin Charts</Link>
+  </section>;
+}
+function LegacySetupRoute() {
+  const { search } = useLocation();
+  return <Navigate to={'/admin/charts' + search} replace />;
+}
 
 const router = createBrowserRouter([
   {
@@ -226,8 +241,16 @@ const router = createBrowserRouter([
         element: <AppLayout />,
         children: [
           { path: '/dashboard', element: <UserDashboardPage /> },
-          { path: '/admin', element: <AdminRoute /> },
-          { path: '/admin/setups', element: <SetupAdminRoute /> },
+          { path: '/admin', element: <AdminRoute />, children: [
+            { index: true, element: <AdminLanding /> },
+            { path: 'charts', element: <SetupAdminPage /> },
+            { path: 'setups', element: <LegacySetupRoute /> },
+            { path: 'news', element: <NewsPage /> },
+            { path: 'calendar', element: <CalendarPage /> },
+            { path: 'ai-copilot', element: <AICopilotPage /> },
+            { path: 'performance', element: <PerformancePage /> },
+            { path: 'development', element: <DevelopmentAdminRoute /> },
+          ] },
           { path: '/traders', element: <TradersDirectoryPage /> },
           { path: '/traders/:id', element: <TraderProfilePage /> },
           { path: '/watchlist', element: <WatchlistPage /> },

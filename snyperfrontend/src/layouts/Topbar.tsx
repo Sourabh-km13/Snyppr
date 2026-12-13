@@ -37,7 +37,8 @@ export function Topbar() {
   const openSearch = useUIStore(state => state.setGlobalSearchOpen);
   const navigate = useNavigate();
   const pathname = useLocation().pathname;
-  const admin = user?.role === 'ADMIN';
+  const admin = !!user?.adminAccess;
+  const adminWorkspace = admin && (pathname === '/admin' || pathname.startsWith('/admin/'));
   const tier = admin ? 'Admin' : (user?.subscriptionTier ?? 'FREE').toLowerCase().replace(/^./, letter => letter.toUpperCase());
   const name = user?.name?.trim() || 'Your account';
   const initial = name.slice(0, 1).toUpperCase();
@@ -64,23 +65,23 @@ export function Topbar() {
   return (
     <header className="workspace-topbar">
       <div className="workspace-topbar-inner mx-auto max-w-[1920px]">
-        <Link to="/dashboard" aria-label="Snyprr home" className="workspace-brand">
+        <Link to={adminWorkspace ? '/admin' : '/dashboard'} aria-label="Snyprr home" className="workspace-brand">
           <Logo className="workspace-brand-mark" />
         </Link>
         <nav aria-label="Workspace" className="workspace-topbar-nav">
           {primaryLinks.map(({ label, compact, to, icon: Icon }) => (
-            <NavLink key={to} to={to} className={tabClass} aria-label={label}>
+            <NavLink key={to} to={adminWorkspace ? (to === '/dashboard' ? '/admin/charts' : '/admin' + to) : to} className={tabClass} aria-label={label}>
               <Icon aria-hidden="true" size={18} strokeWidth={1.7} />
               <span className="workspace-nav-label">{label}</span><span className="workspace-nav-compact-label" aria-hidden="true">{compact}</span>
             </NavLink>
           ))}
-          {admin && !compact && <NavLink to="/admin/setups" className={state => `${tabClass(state)} workspace-admin-nav`}><ShieldCheck size={18} aria-hidden="true" strokeWidth={1.7} />Setups</NavLink>}
+          {adminWorkspace && !compact && <NavLink to="/admin" end className={state => `${tabClass(state)} workspace-admin-nav`}><ShieldCheck size={18} aria-hidden="true" strokeWidth={1.7} />Dashboard</NavLink>}
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" className="workspace-nav-more" data-route-active={moreActive} data-admin-active={admin && pathname === '/admin/setups'}><Ellipsis className="workspace-more-icon" size={20} strokeWidth={1.7} aria-hidden="true" /><span>More</span><ChevronDown className="workspace-more-chevron" aria-hidden="true" size={14} /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button variant="ghost" className="workspace-nav-more" data-route-active={moreActive || (adminWorkspace && pathname === '/admin')}><Ellipsis className="workspace-more-icon" size={20} strokeWidth={1.7} aria-hidden="true" /><span>More</span><ChevronDown className="workspace-more-chevron" aria-hidden="true" size={14} /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={9} collisionPadding={12} className="workspace-menu workspace-more-menu">
               <DropdownMenuLabel className="workspace-menu-label">Explore markets</DropdownMenuLabel>
               {marketLinks.map(({ label, to, icon: Icon }) => <DropdownMenuItem asChild key={to}><NavLink to={to}><Icon size={17} strokeWidth={1.7} aria-hidden="true" />{label}</NavLink></DropdownMenuItem>)}
-              {admin && compact && <DropdownMenuItem asChild><NavLink to="/admin/setups"><ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />Setups</NavLink></DropdownMenuItem>}
+              {adminWorkspace && compact && <DropdownMenuItem asChild><NavLink to="/admin" end><ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />Dashboard</NavLink></DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
         </nav>
@@ -102,6 +103,7 @@ export function Topbar() {
               <DropdownMenuSeparator />
               {accountLinks.map(({ label, to, icon: Icon }) => <DropdownMenuItem asChild key={to}><NavLink to={to} end><Icon size={17} strokeWidth={1.7} aria-hidden="true" />{label}</NavLink></DropdownMenuItem>)}
               {admin && <DropdownMenuItem asChild><NavLink to="/admin" end><ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />Administration</NavLink></DropdownMenuItem>}
+              {user?.developmentAdmin && <DropdownMenuItem asChild><NavLink to="/admin/development"><ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />Development administration</NavLink></DropdownMenuItem>}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => { void logout().then(() => navigate('/login')); }}><LogOut size={17} strokeWidth={1.7} aria-hidden="true" />Sign out</DropdownMenuItem>
             </DropdownMenuContent>

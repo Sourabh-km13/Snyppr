@@ -9,6 +9,7 @@ import { createOtpMailer } from './modules/auth/utils/otp-email.util.ts';
 import { createAuthRouter } from './modules/auth/auth.routes.ts';
 import { createAuthService } from './modules/auth/services/auth.service.ts';
 import { createSessionService } from './modules/auth/services/session.service.ts';
+import { readAdminPolicy } from './modules/auth/services/admin-mfa.service.ts';
 import { readConfig } from './config.ts';
 import { createDatabase } from './db/client.ts';
 import { scheduleDatabaseMaintenance } from './db/maintenance.ts';
@@ -41,13 +42,14 @@ function start() {
     : createResendTransport(delivery.apiKey);
   const mailer = createOtpMailer(transport, authConfig.emailFrom);
   const auth = createAuthService({ db, secret: authConfig.otpSecret, mailer, logger });
+  const developmentAdmin = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl);
+  const adminPolicy = readAdminPolicy(process.env, authConfig.origin, developmentAdmin);
   const sessions = createSessionService({
-    db, accessSecret: authConfig.accessSecret, rateSecret: authConfig.otpSecret, issuer: authConfig.origin,
+    db, accessSecret: authConfig.accessSecret, rateSecret: authConfig.otpSecret, issuer: authConfig.origin, adminPolicy,
   });
   const authRouter = createAuthRouter(auth, sessions, authConfig);
   const usersRouter = createUsersRouter(db, sessions);
-  const adminRouter = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl)
-    ? createAdminRouter(db, sessions) : undefined;
+  const adminRouter = developmentAdmin ? createAdminRouter(db, sessions) : undefined;
   const telegram = readSetupTelegram(process.env);
   const calendarRouter = calendar.enabled ? createCalendarRouter(db, sessions, calendar.sources) : undefined;
   const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter,
@@ -57,17 +59,20 @@ function start() {
   let stopAnalysis: (() => Promise<void>) | undefined;
   let stopTracking: (() => Promise<void>) | undefined;
   let stopCleanup: (() => Promise<void>) | undefined;
-  const server = app.listen(config.port, config.host, () => {
+  const server = app.listen(config.port, config.host);
+  server.once('listening', () => {
     stopCleanup = scheduleDatabaseMaintenance(db, logger);
     if (calendar.sync) stopCalendar = startCalendar(db, logger, calendar.sources, calendarReader(calendar.agent));
-    stopTracking = startSetupTracking(db, logger);
-    stopAnalysis = startSetupAnalysis(db, logger, process.env);
-    stopTelegram = startSetupTelegram(db, logger, telegram);
+    if (process.env.SETUP_WORKERS_ENABLED !== 'false') {
+      stopTracking = startSetupTracking(db, logger);
+      stopAnalysis = startSetupAnalysis(db, logger, process.env);
+      stopTelegram = startSetupTelegram(db, logger, telegram);
+    }
     logger.info({ port: config.port, host: config.host }, 'Backend listening');
   });
 
   server.once('error', (error: NodeJS.ErrnoException) => {
-    logger.error({ code: error.code }, 'Backend failed to listen');
+    logger.error({ code: error.code, port: config.port, host: config.host }, 'Backend failed to listen');
     process.exitCode = 1;
     void pool.end();
   });

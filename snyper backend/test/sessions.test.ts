@@ -35,7 +35,7 @@ async function setup(t: TestContext) {
   const auth = createAuthService({
     db, logger, secret: rateSecret, clock, mailer: { async send({ code }) { sent.push(code); } },
   });
-  const sessionService = createSessionService({ db, accessSecret, rateSecret, issuer: origin, clock });
+  const sessionService = createSessionService({ db, accessSecret, rateSecret, issuer: origin, clock, adminPolicy: { development: true } });
   const app = createApp({
     logger, checkDatabase: () => pool.query('SELECT 1'),
     authRouter: createAuthRouter(auth, sessionService, { allowedOrigins: [origin], secureCookies: true }),
@@ -119,7 +119,7 @@ test('signin enforces CSRF, returns generic credential errors and protects the l
   await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.id, user.id));
   assert.equal((await (await http('/users/me', { headers: bearer(access) })).json()).role, 'ADMIN');
   const end = new Date(Date.now() + 60_000);
-  await db.insert(subscriptions).values({ userId: user.id, planCode: 'PREMIUM', startsAt: new Date(), endsAt: end, scheduledEndsAt: end });
+  await db.insert(subscriptions).values({ userId: user.id, planCode: 'PREMIUM', startsAt: new Date(+end - 120_000), endsAt: end, scheduledEndsAt: end });
   assert.equal((await (await http('/users/me', { headers: bearer(access) })).json()).plan, 'PREMIUM');
 });
 
