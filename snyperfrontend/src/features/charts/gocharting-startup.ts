@@ -1,6 +1,6 @@
 /** The vendor's onReady can precede registration of the chart's internal store.
  * Give the same widget a chance to settle before requesting a fresh instance. */
-export function createChartStartup({ initialize, onFailure, readyTimeout = 18_000, settleTimeout = 6_000, pollInterval = 150 }: {
+export function createChartStartup({ initialize, onFailure, readyTimeout = 18_000, settleTimeout = 6_000, pollInterval = 50 }: {
   initialize: () => void;
   onFailure: (message: string) => void;
   readyTimeout?: number;

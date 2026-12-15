@@ -50,13 +50,15 @@ export function startSetupAnalysis(db: Database, logger: Logger, env: NodeJS.Pro
         .where(and(eq(setupAnalysisJobs.state, 'PENDING'), lte(setupAnalysisJobs.nextAttemptAt, now)))
         .orderBy(asc(setupAnalysisJobs.nextAttemptAt)).limit(1).for('update', { skipLocked: true });
       if (!candidate) return null;
-      if (candidate.attemptCount >= maxRuns || candidate.promptVersion !== analysisPromptVersion) {
+      const supportedPrompt = candidate.promptVersion === analysisPromptVersion || candidate.promptVersion === 'short-admin-analysis-v1';
+      if (candidate.attemptCount >= maxRuns || !supportedPrompt) {
         await tx.update(setupAnalysisJobs).set({ state: 'EXHAUSTED', completedAt: now, leaseId: null })
           .where(eq(setupAnalysisJobs.setupId, candidate.setupId));
         return null;
       }
       const [claimed] = await tx.update(setupAnalysisJobs).set({
         leaseId, attemptCount: candidate.attemptCount + 1, nextAttemptAt: new Date(+now + leaseMs),
+        promptVersion: analysisPromptVersion,
       }).where(eq(setupAnalysisJobs.setupId, candidate.setupId)).returning();
       return claimed;
     });

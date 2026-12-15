@@ -59,7 +59,7 @@ export function Topbar() {
         </Link>
         <nav aria-label="Workspace" className="workspace-topbar-nav">
           {primaryLinks.map(({ label, compact, to, icon: Icon }) => (
-            <NavLink key={to} to={adminWorkspace ? (to === '/dashboard' ? '/admin/charts' : '/admin' + to) : to} className={tabClass} aria-label={label}>
+            <NavLink key={to} to={admin && to === '/dashboard' ? '/admin/charts' : adminWorkspace ? '/admin' + to : to} className={tabClass} aria-label={label}>
               <Icon aria-hidden="true" size={18} strokeWidth={1.7} />
               <span className="workspace-nav-label">{label}</span><span className="workspace-nav-compact-label" aria-hidden="true">{compact}</span>
             </NavLink>

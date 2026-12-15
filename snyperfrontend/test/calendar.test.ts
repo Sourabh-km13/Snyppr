@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  canCountDown, countdown, referenceLabel, statusText, coverageOf, defaultFilters, eventSchema, formatTime, localDay, matches, monthRange, plusDays, shiftMonth, weekStart,
+  calendarOutlook, canCountDown, countdown, referenceLabel, statusText, coverageOf, defaultFilters, eventSchema, formatTime, localDay, matches, monthRange, plusDays, shiftMonth, weekStart,
   type CalendarEvent, type CalendarMeta, type CalendarPreferences,
 } from '../src/features/calendar/calendar-model.ts';
 import { fxOpen, sessionDay, weekendReopen } from '../src/features/calendar/sessions.ts';
@@ -77,6 +77,24 @@ test('countdowns never round up to the next day or extend past the scheduled ins
   assert.equal(countdown(at, end - 1), 'In under a minute');
   assert.equal(countdown(at, end), 'Scheduled time passed');
   assert.equal(canCountDown(event, meta, end), false);
+});
+
+test('the seven-day outlook picks the earliest confirmed release at the highest available priority', () => {
+  const range = { from: '2026-12-09', to: '2026-12-16' };
+  const now = Date.parse(meta.serverNow);
+  const other = { ...event, importance: 'medium' as const, scheduledAt: '2026-12-10T10:00:00Z' };
+  const later = { ...event, scheduledAt: '2026-12-10T20:00:00Z' };
+  const provisional = { ...event, status: 'provisional' as const, scheduledAt: '2026-12-10T09:00:00Z' };
+  const outside = { ...event, displayDate: range.to };
+  const data = { meta, events: [other, outside, later, provisional, event] };
+  assert.equal(calendarOutlook(data, range, now, false).next, event);
+  assert.equal(calendarOutlook({ ...data, events: [provisional, other] }, range, now, false).next, other);
+  const failed = calendarOutlook(data, range, now, true);
+  assert.deepEqual(failed.events, [other, later, provisional, event]);
+  assert.equal(failed.delayed, true);
+  assert.equal(failed.next, undefined);
+  assert.equal(calendarOutlook(data, range, now + 12 * 3_600_000, false).next, undefined);
+  assert.equal(calendarOutlook(undefined, range, now, true).coverage, 'unavailable');
 });
 
 test('FX sessions respect DST in both hemispheres, mismatch weeks and weekend boundaries', () => {

@@ -1,0 +1,532 @@
+/* Palette comes from the DESIGN.md desk tokens that workspace.css applies to .landing-chat. */
+.landing-chat {
+  --chat-surface: var(--desk-panel);
+  --chat-raised: var(--chart-elevated);
+  --chat-subtle: var(--desk-subtle);
+  --chat-line: var(--desk-border);
+  --chat-line-strong: var(--chart-border-strong);
+  --chat-text: var(--desk-text);
+  --chat-secondary: var(--chart-secondary);
+  --chat-muted: var(--desk-muted);
+  --chat-action: var(--desk-action);
+  --chat-on-action: var(--desk-action-text);
+  --chat-tint: var(--desk-purple-bg);
+  --chat-shadow: 0 8px 24px rgb(0 0 0 / 10%), 0 24px 56px rgb(0 0 0 / 8%);
+  --chat-edge: 1.5rem;
+  --chat-gutter: 1.25rem;
+  --chat-mark: 1.375rem;
+  --chat-ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+  position: fixed;
+  z-index: 50;
+  inset-inline-end: max(var(--chat-edge), env(safe-area-inset-right));
+  bottom: calc(max(var(--chat-edge), env(safe-area-inset-bottom)) + var(--chat-viewport-offset, 0px));
+  font-family: "IBM Plex Sans", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme="neo-dark"] .landing-chat {
+  --chat-shadow: 0 8px 24px rgb(0 0 0 / 32%), 0 24px 64px rgb(0 0 0 / 40%);
+}
+
+.landing-chat button:enabled { cursor: pointer; }
+
+.landing-chat :is(button, a, h2):focus-visible {
+  outline: 2px solid var(--chat-action);
+  outline-offset: 2px;
+}
+
+/* Brand mark */
+.landing-chat__mark {
+  display: block;
+  flex: none;
+  width: var(--chat-mark);
+  height: var(--chat-mark);
+  background: url('/tab bar logo.png') center / contain no-repeat;
+}
+
+/* Launcher: an inverse neutral pill so it reads on both the dark and light hero. */
+.landing-chat__launcher:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 3rem;
+  padding: 0.375rem 1.125rem 0.375rem 0.375rem;
+  border-radius: 999px;
+  background: var(--chat-text);
+  color: var(--chat-surface);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: var(--chat-shadow);
+}
+
+.landing-chat__launcher-mark {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--chat-surface);
+}
+
+.landing-chat__launcher-mark .landing-chat__mark { --chat-mark: 1.25rem; }
+
+/* Panel */
+.landing-chat__panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  width: 25rem;
+  height: min(40rem, calc(var(--chat-viewport-height, 100dvh) - max(var(--chat-edge), env(safe-area-inset-bottom)) - max(var(--chat-edge), env(safe-area-inset-top))));
+  overflow: hidden;
+  border: 1px solid var(--chat-line);
+  border-radius: 1.25rem;
+  background: var(--chat-surface);
+  color: var(--chat-text);
+  box-shadow: var(--chat-shadow);
+  transform-origin: bottom right;
+}
+
+@keyframes landing-chat-open {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.landing-chat__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.625rem 0.5rem 0.625rem var(--chat-gutter);
+  border-bottom: 1px solid var(--chat-line);
+}
+
+.landing-chat__identity {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.landing-chat__identity h2 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  letter-spacing: -0.01em;
+}
+
+.landing-chat__identity p {
+  color: var(--chat-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.landing-chat__tools { display: flex; gap: 0.125rem; }
+
+.landing-chat__tool {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
+  color: var(--chat-secondary);
+}
+
+.landing-chat__tool:disabled { color: var(--chat-muted); opacity: 0.5; }
+
+/* Transcript */
+.landing-chat__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.landing-chat__transcript {
+  height: 100%;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--chat-line) transparent;
+  padding: 1.25rem var(--chat-gutter);
+}
+
+.landing-chat__transcript:focus-visible {
+  outline: 2px solid var(--chat-action);
+  outline-offset: -2px;
+}
+
+/* Empty state: editorial greeting up top, suggestions anchored next to the composer. */
+.landing-chat__start {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2rem;
+  min-height: 100%;
+}
+
+.landing-chat__welcome { padding-top: 0.5rem; }
+.landing-chat__welcome .landing-chat__mark { --chat-mark: 2.5rem; margin-bottom: 1.25rem; }
+
+.landing-chat__welcome h3 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 2rem;
+  letter-spacing: -0.02em;
+}
+
+.landing-chat__welcome p {
+  max-width: 32ch;
+  margin-top: 0.375rem;
+  color: var(--chat-secondary);
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+
+.landing-chat__starters-label {
+  margin-bottom: 0.375rem;
+  color: var(--chat-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.125rem;
+}
+
+.landing-chat__starters { display: grid; }
+
+.landing-chat__starters button {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0.625rem 0.625rem 0.625rem 1rem;
+  border-radius: 0.625rem;
+  text-align: start;
+}
+
+.landing-chat__starters button + button::after {
+  position: absolute;
+  inset: 0 0.625rem auto 1rem;
+  border-top: 1px solid var(--chat-line);
+  content: '';
+}
+
+/* Level tick: the same marker language as setup levels on the chart. */
+.landing-chat__starters button::before {
+  position: absolute;
+  inset-block: 1rem;
+  inset-inline-start: 0.25rem;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--chat-line-strong);
+  content: '';
+}
+
+.landing-chat__starters button:focus-visible { outline-offset: -2px; }
+
+.landing-chat__starter-text { display: grid; gap: 0.125rem; min-width: 0; }
+.landing-chat__starter-text strong { font-size: 0.9375rem; font-weight: 500; line-height: 1.25rem; }
+.landing-chat__starter-text span { color: var(--chat-muted); font-size: 0.8125rem; line-height: 1.125rem; }
+.landing-chat__starter-arrow { color: var(--chat-muted); }
+
+/* Conversation */
+.landing-chat__turns {
+  display: grid;
+  gap: 1.75rem;
+  list-style: none;
+}
+
+.landing-chat__turn {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.landing-chat__prompt {
+  justify-self: end;
+  max-width: 85%;
+  padding: 0.5rem 0.875rem;
+  border-radius: 1rem 1rem 0.25rem 1rem;
+  background: var(--chat-subtle);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+
+/* Reply thread: one mark with a hairline rail instead of a repeated speaker row. */
+.landing-chat__answer {
+  display: grid;
+  grid-template-columns: var(--chat-mark) minmax(0, 1fr);
+  column-gap: 0.75rem;
+  min-width: 0;
+}
+
+.landing-chat__rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.0625rem;
+}
+
+.landing-chat__rail::after {
+  flex: 1;
+  width: 1px;
+  background: var(--chat-line);
+  content: '';
+}
+
+.landing-chat__answer-body { min-width: 0; }
+
+.landing-chat__reply-text {
+  color: var(--chat-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+}
+
+.landing-chat__reply-text p:first-child {
+  color: var(--chat-text);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.landing-chat__reply-text p + p { margin-top: 0.75rem; }
+
+.landing-chat__typing {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.5rem;
+  color: var(--chat-muted);
+  font-size: 0.875rem;
+}
+
+.landing-chat__dots { display: inline-flex; gap: 0.25rem; }
+
+.landing-chat__dots i {
+  width: 0.3125rem;
+  height: 0.3125rem;
+  border-radius: 50%;
+  background: var(--chat-action);
+}
+
+.landing-chat__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.875rem;
+}
+
+.landing-chat__actions a,
+.landing-chat__copy,
+.landing-chat__choices button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+.landing-chat__actions a {
+  border: 1px solid var(--chat-line);
+  color: var(--chat-text);
+}
+
+.landing-chat__actions a svg { color: var(--chat-action); }
+
+.landing-chat__copy {
+  justify-content: center;
+  min-width: 2.25rem;
+  padding-inline: 0.5rem;
+  color: var(--chat-muted);
+}
+
+.landing-chat__copy[data-state="Copied"] { color: var(--chat-text); }
+.landing-chat__copy[data-state="Copied"] svg { color: var(--desk-up); }
+
+.landing-chat__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 1rem;
+  padding-inline-start: calc(var(--chat-mark) + 0.75rem);
+}
+
+.landing-chat__choices button {
+  border: 1px solid var(--chat-line);
+  background: var(--chat-raised);
+  color: var(--chat-text);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.landing-chat__jump {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.875rem 0.375rem 0.625rem;
+  translate: -50% 0;
+  border: 1px solid var(--chat-line);
+  border-radius: 999px;
+  background: var(--chat-raised);
+  color: var(--chat-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 14%);
+}
+
+/* Composer */
+.landing-chat__composer {
+  flex: none;
+  padding: 0.75rem 0.75rem 0.625rem;
+}
+
+.landing-chat__field {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.375rem;
+  border: 1px solid var(--chat-line);
+  border-radius: 0.875rem;
+  background: var(--chat-raised);
+}
+
+.landing-chat__field:has(input:focus-visible) {
+  border-color: var(--chat-action);
+  box-shadow: 0 0 0 1px var(--chat-action);
+}
+
+.landing-chat__field input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding-inline: 0.5rem;
+  outline: none;
+  color: var(--chat-text);
+  font-size: 1rem;
+  caret-color: var(--chat-action);
+}
+
+.landing-chat__field input::placeholder { color: var(--chat-muted); }
+
+.landing-chat__send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
+  background: var(--chat-action);
+  color: var(--chat-on-action);
+}
+
+.landing-chat__send:disabled {
+  background: var(--chat-subtle);
+  color: var(--chat-muted);
+}
+
+.landing-chat__privacy {
+  margin-top: 0.5rem;
+  padding-inline: 0.25rem;
+  color: var(--chat-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .landing-chat__launcher:hover { background: color-mix(in srgb, var(--chat-text) 88%, var(--chat-surface)); }
+  .landing-chat__send:enabled:hover { background: color-mix(in srgb, var(--chat-action) 88%, var(--chat-text)); }
+  .landing-chat :is(.landing-chat__tool, .landing-chat__copy):enabled:hover { background: var(--chat-subtle); color: var(--chat-text); }
+  .landing-chat__starters button:hover { background: var(--chat-raised); }
+  .landing-chat__starters button:hover::before { background: var(--chat-action); }
+  .landing-chat__starters button:hover .landing-chat__starter-arrow { color: var(--chat-action); }
+  .landing-chat :is(.landing-chat__actions a, .landing-chat__choices button, .landing-chat__jump):hover {
+    border-color: var(--chat-line-strong);
+    background: var(--chat-subtle);
+  }
+}
+
+.landing-chat__starters button:focus-visible::before { background: var(--chat-action); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-chat__panel[data-animate="true"]:not([hidden]) {
+    animation: landing-chat-open 220ms var(--chat-ease) backwards;
+  }
+
+  .landing-chat :is(button, a) {
+    transition: background-color 160ms var(--chat-ease), border-color 160ms var(--chat-ease), color 160ms var(--chat-ease), transform 120ms var(--chat-ease);
+  }
+
+  .landing-chat :is(.landing-chat__starter-arrow, .landing-chat__actions a svg) { transition: transform 160ms var(--chat-ease), color 160ms var(--chat-ease); }
+  .landing-chat__starters button::before { transition: background-color 160ms var(--chat-ease); }
+
+  .landing-chat :is(.landing-chat__launcher, .landing-chat__send):enabled:active { transform: scale(0.97); }
+
+  .landing-chat__dots i { animation: landing-chat-type 900ms ease-in-out infinite; }
+  .landing-chat__dots i:nth-child(2) { animation-delay: 150ms; }
+  .landing-chat__dots i:nth-child(3) { animation-delay: 300ms; }
+
+  /* Streaming caret; only exists while a reply is being written. */
+  .landing-chat__reply-text[data-writing="true"] p:last-child::after {
+    display: inline-block;
+    width: 2px;
+    height: 1.05em;
+    margin-inline-start: 2px;
+    margin-inline-end: -4px;
+    vertical-align: -0.15em;
+    border-radius: 1px;
+    background: var(--chat-action);
+    content: '';
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .landing-chat__launcher:hover { transform: translateY(-1px); }
+    .landing-chat__starters button:hover .landing-chat__starter-arrow,
+    .landing-chat__actions a:hover svg { transform: translateX(2px); }
+  }
+}
+
+@keyframes landing-chat-type {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+/* Touch targets */
+@media (pointer: coarse) {
+  .landing-chat :is(.landing-chat__tool, .landing-chat__send) { width: 2.75rem; height: 2.75rem; }
+  .landing-chat :is(.landing-chat__actions a, .landing-chat__copy, .landing-chat__choices button, .landing-chat__jump) { min-height: 2.75rem; }
+  .landing-chat__copy { min-width: 2.75rem; }
+  .landing-chat__field input { min-height: 2.75rem; }
+}
+
+@media (max-width: 639px) {
+  .landing-chat {
+    --chat-edge: 0.75rem;
+    --chat-gutter: 1rem;
+    left: max(var(--chat-edge), env(safe-area-inset-left));
+    display: flex;
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+  .landing-chat > :not([hidden]) { pointer-events: auto; }
+  .landing-chat__panel:not([hidden]) { width: 100%; }
+}
+
+@media (max-height: 420px) {
+  .landing-chat__header { padding-block: 0.25rem; }
+  .landing-chat__composer { padding-block: 0.375rem; }
+  .landing-chat__transcript { padding-block: 0.75rem; }
+  .landing-chat__welcome .landing-chat__mark { display: none; }
+}

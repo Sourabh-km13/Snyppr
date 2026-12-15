@@ -21,6 +21,51 @@ import {
 import { classify } from '../src/components/chatbot/landingChatbot.classifier.ts';
 import { normalizeText } from '../src/components/chatbot/landingChatbot.features.ts';
 import { CHATBOT_MODEL } from '../src/components/chatbot/landingChatbot.model.ts';
+import { createChatbotPlayback } from '../src/components/chatbot/landingChatbot.playback.ts';
+import { replyFor } from '../src/components/chatbot/landingChatbot.reply.ts';
+import { CHATBOT_SESSION_KEY, discardOtherChatIdentity, loadChatSession, saveChatSession } from '../src/components/chatbot/landingChatbot.session.ts';
+
+test('compares plan access and qualifies preview prices', () => {
+  for (const prompt of ['What plans do you have?', 'How do Standard and Premium compare?', 'How much is Premium?', 'Tell me about Premium', 'Which plan is right for me?']) {
+    const reply = replyFor(matchLandingChatbot(prompt));
+    const answer = reply.text.join(' ');
+    assert.match(answer, /20 setup credits/);
+    assert.match(answer, /3 credits, even if no setup is available/);
+    assert.match(answer, /Both currently include .* no credits spent on checks/);
+    assert.match(answer, /When a paid term ends, the account returns to Free/);
+    assert.deepEqual(reply.links, ['subscriptions']);
+  }
+
+  const pricing = replyFor(matchLandingChatbot('How much is Premium?')).text.join(' ');
+  assert.match(pricing, /example prices/);
+  assert.match(pricing, /Trial terms and extra Premium benefits are unconfirmed/);
+  assert.doesNotMatch(pricing, /[₹$]|15.day/i);
+
+  const free = replyFor(matchLandingChatbot('What do I get on Free?'));
+  assert.match(free.text.join(' '), /browse closed setup summaries and revisit the details you unlocked/);
+  assert.deepEqual(free.links, ['signup']);
+});
+
+test('varies the typing pause between 600 and 1,200 ms', () => {
+  const delays = [0, 0.25, 0.5, 0.999].map(sample => createChatbotPlayback('Hello', sample).delay);
+  assert.deepEqual(delays, [600, 900, 1100, 1200]);
+});
+
+test('reveals whole Unicode characters and preserves the completed reply', () => {
+  const text = '👩🏽‍💻e\u0301\n\nA reply with two paragraphs.';
+  const { reveal } = createChatbotPlayback(text, 0);
+  assert.equal(reveal(0), '👩🏽‍💻');
+
+  const validPrefixes = new Set(Array.from(new Intl.Segmenter().segment(text), item => text.slice(0, item.index + item.segment.length)));
+  let previous = '';
+  for (let elapsed = 0; elapsed <= 3400; elapsed += 17) {
+    const visible = reveal(elapsed);
+    assert.ok(validPrefixes.has(visible) && visible.startsWith(previous));
+    previous = visible;
+  }
+  assert.equal(previous, text);
+  assert.notEqual(reveal(85), text);
+});
 
 test('resolves declared aliases and substantive suggestion questions', async t => {
   for (const [intent, { question, aliases, topic }] of Object.entries(CHATBOT_KNOWLEDGE)) {
@@ -147,7 +192,7 @@ test('curated content has approved actions, current source paths, and consistent
 
   const replies = [CHATBOT_WELCOME, CHATBOT_FALLBACK, ...Object.values(CHATBOT_KNOWLEDGE), ...Object.values(CHATBOT_UNSUPPORTED)];
   const publicCopy = [
-    ...replies.map(({ text }) => text),
+    ...replies.flatMap(({ text, details }) => [text, ...details ?? []]),
     ...Object.values(CHATBOT_KNOWLEDGE).map(({ question, choice }) => question + ' ' + (choice ?? '')),
     ...Object.values(CHATBOT_LINKS).map(({ label }) => label),
     ...Object.values(CHATBOT_CLARIFICATIONS),
@@ -171,6 +216,40 @@ test('curated content has approved actions, current source paths, and consistent
 });
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+test('restores a submitted turn and its context within the same tab and identity', async t => {
+  const storage = new Map<string, string>();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'sessionStorage', original);
+    else Reflect.deleteProperty(globalThis, 'sessionStorage');
+  });
+
+  const prompt = 'I forgot my password. My email is visitor@example.test';
+  const match = matchLandingChatbot(prompt);
+  assert.ok(match.omitVisitorMessage);
+  const session = { identity: 'guest', open: true, turns: [{ id: 1, prompt: null, match }] };
+  saveChatSession(session);
+  assert.doesNotMatch(storage.get(CHATBOT_SESSION_KEY)!, /visitor@example\.test/);
+
+  const reloaded = await import('../src/components/chatbot/landingChatbot.session.ts?new-page');
+  assert.deepEqual(reloaded.loadChatSession('guest'), session);
+  assert.deepEqual(reloaded.loadChatSession('account:other'), { identity: 'account:other', open: false, turns: [] });
+  discardOtherChatIdentity('account:other');
+  assert.equal(storage.has(CHATBOT_SESSION_KEY), false);
+  assert.deepEqual(reloaded.loadChatSession('guest').turns, []);
+
+  storage.set(CHATBOT_SESSION_KEY, JSON.stringify({ ...session, turns: [{ id: 1, match: { intents: ['unknown-intent'] } }] }));
+  assert.deepEqual(reloaded.loadChatSession('guest').turns, []);
+});
 const REGRESSION_FIXTURES = ['landingChatbot.corpus.json', 'landingChatbot.holdout.json', 'landingChatbot.remediation-holdout.json'];
 
 test('ships a model trained from the current reviewed examples and regression fixtures', () => {

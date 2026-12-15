@@ -58,3 +58,9 @@ Open [Snyper](http://127.0.0.1:5173) or [localhost](http://localhost:5173). Vite
 Open **Administration** from the account menu for fixture users, subscriptions, audit activity, and consultation counts. Use **Admin Charts** to publish and manage setups. From `snyper backend`, run `npm run db:seed:consultations` after the development seed to add sample consultations. The suspended account is useful for checking the sign-in error. Paid demo terms are dated relative to the day each fixture is first inserted. To give existing local developer accounts temporary paid access, set `DEVELOPMENT_PAID_EMAILS` in the backend's local environment and rerun the development seed. [Trade Setup configuration](snyper%20backend/docs/TRADE_SETUPS.md)
 
 The fixture source is [`development.seed.ts`](snyper%20backend/src/db/seeds/development.seed.ts). Each developer's manually created accounts, sessions, and changes stay in their own database. The base `db:seed` command installs reference catalogs only.
+
+## 4. Open the market calendar
+
+Set `CALENDAR_ENABLED=true` in `snyper backend/.env`, restart the API, and sign in to open `/calendar`. The four calendar settings are listed in `snyper backend/.env.example`, but an older `.env` may need them added manually.
+
+`CALENDAR_SOURCES=bea,ons,eurostat,fed,eia` selects which official schedules to display and import. If the local database already holds imported releases, you can view them with `CALENDAR_SYNC_ENABLED=false`. To populate a fresh database or refresh from publishers, follow the [calendar activation guide](snyper%20backend/docs/CALENDAR.md#activation-and-rollback). Sync needs `CALENDAR_SYNC_ENABLED=true` and your organisation's public HTTPS contact page as `CALENDAR_CONTACT_URL`.

@@ -41,7 +41,14 @@ export const tradeSetups = pgTable('trade_setups', {
   adminAnalysis: text('admin_analysis'),
   analysisInterval: text('analysis_interval'),
   invalidationNote: text('invalidation_note'),
-  explanation: jsonb().$type<{ thesis: string; evidence: string; entry: string; invalidation: string }>(),
+  explanation: jsonb().$type<{
+    thesis: string; evidence: string; entry: string; invalidation: string; analysis?: string;
+    hourly?: {
+      closedAt: string;
+      trend?: { ema20: number; ema50: number; interpretation: string };
+      volume?: { relative: number; interpretation: string };
+    };
+  }>(),
   analysisAttempts: bigint('analysis_attempts', { mode: 'number' }).notNull().default(0),
   nextAnalysisAt: timestamp('next_analysis_at', { withTimezone: true }).defaultNow().notNull(),
 }, table => [

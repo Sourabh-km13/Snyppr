@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { memo, useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Eraser, Maximize, Minimize } from 'lucide-react';
 import { Button } from '@/components/workspace-ui/button';
@@ -15,6 +15,7 @@ import { createChartStartup } from './gocharting-startup';
 import { chartThemeOptions, chartToolbarFits } from './chart-workspace-policy';
 import { findMarket, formatPrice, resolveInterval, sdkInterval, sdkSymbol, type Market } from './market-domain';
 import { setupLevelPalette, setupLevels } from './setup-levels';
+import { ChartSkeleton } from './ChartLoading';
 
 type Props = MarketChartProps & { onFailure: (message: string) => void; fullscreenRoot: RefObject<HTMLDivElement | null>; recovering: boolean };
 function primaryChart(widget: GoChartingWidget) { return widget.chart(0) ?? widget.activeChart(); }
@@ -26,7 +27,7 @@ function syncWebsiteTheme(widget: GoChartingWidget, theme: 'neo-dark' | 'neo-lig
 }
 
 /** SDK lifecycle and data use the public API; a scoped adapter replaces only the theme and focus controls. */
-export default function GoChartingChart(props: Props) {
+const GoChartingChart = memo(function GoChartingChart(props: Props) {
   const { market, interval, archiveEnd, terms, termsKey, fullscreenRoot } = props;
   const theme = useUIStore(state => state.theme);
   const userId = useAuthStore(state => state.currentUser?.id);
@@ -37,7 +38,10 @@ export default function GoChartingChart(props: Props) {
   const latestTheme = useRef(theme); latestTheme.current = theme;
   const widgetRef = useRef<GoChartingWidget | null>(null);
   const updateRef = useRef<(() => void) | null>(null);
+  const applyOverlaysRef = useRef<(() => void) | null>(null);
   const eraseRef = useRef<(() => void) | null>(null);
+  const appliedThemeRef = useRef(theme);
+  const lastSyncPropsRef = useRef('');
   const fullscreenButton = useRef<HTMLButtonElement>(null);
   const [toolbarMount, setToolbarMount] = useState<HTMLElement | null>(null);
   const [ready, setReady] = useState(false);
@@ -104,7 +108,7 @@ export default function GoChartingChart(props: Props) {
       const palette = setupLevelPalette[latestTheme.current];
       const precision = setupPricePrecision(current.terms?.tickSize, current.market.precision);
       const desired = new Map<string, ShapeInput>();
-      for (const mark of setupLevels(current.terms)) {
+      for (const mark of setupLevels(current.terms, current.terms?.focus, current.terms?.trend)) {
         const ink = palette[mark.kind];
         const price = formatPrice(mark.price, { precision });
         desired.set(mark.key, {
@@ -151,7 +155,7 @@ export default function GoChartingChart(props: Props) {
         if (!datafeed.hasLoadedHistory(current.market, current.interval)) return;
         try { dataReady(); }
         catch (cause) { tell(cause instanceof Error ? cause.message : 'GoCharting data readiness could not be checked.'); }
-      }, 150);
+      }, 0);
     }
 
     const saveLayout = (quiet = false) => {
@@ -326,7 +330,10 @@ export default function GoChartingChart(props: Props) {
           }
           initialized = true;
           widgetRef.current = widget;
-          updateRef.current = syncContext; eraseRef.current = eraseDrawings;
+          updateRef.current = syncContext; applyOverlaysRef.current = applyOverlays; eraseRef.current = eraseDrawings;
+          appliedThemeRef.current = latestTheme.current;
+          const initial = latest.current;
+          lastSyncPropsRef.current = `${initial.market.symbol}:${initial.interval}:${initial.termsKey ?? ''}:${initial.terms?.entryLow ?? ''}:${initial.terms?.entryHigh ?? ''}:${initial.terms?.targetOne ?? ''}:${initial.terms?.targetTwo ?? ''}:${initial.terms?.stop ?? ''}:${initial.terms?.tickSize ?? ''}:${initial.terms?.focus ?? ''}:${initial.terms?.trend ?? ''}`;
           setReady(true);
           if (!latest.current.terms && readPreference(currentKey + ':layout') !== null) void restoreLayout(true);
           else scheduleHistoryCheck();
@@ -367,11 +374,17 @@ export default function GoChartingChart(props: Props) {
       unbindEvents(); datafeed.dispose();
       // Partially initialized SDK instances may throw when cleaning up: still release every local resource.
       try { widget?.destroy(); } catch (cause) { console.warn('GoCharting widget cleanup failed', cause); }
-      finally { widgetRef.current = null; updateRef.current = null; eraseRef.current = null; }
+      finally { widgetRef.current = null; updateRef.current = null; applyOverlaysRef.current = null; eraseRef.current = null; }
     };
   }, [archiveEnd, hostId, userId, mode, retry]);
 
-  useEffect(() => { updateRef.current?.(); }, [market.symbol, interval, termsKey, terms?.entryLow, terms?.entryHigh, terms?.targetOne, terms?.targetTwo, terms?.stop, terms?.tickSize, ready]);
+  useEffect(() => {
+    if (!ready) return;
+    const signature = `${market.symbol}:${interval}:${termsKey ?? ''}:${terms?.entryLow ?? ''}:${terms?.entryHigh ?? ''}:${terms?.targetOne ?? ''}:${terms?.targetTwo ?? ''}:${terms?.stop ?? ''}:${terms?.tickSize ?? ''}:${terms?.focus ?? ''}:${terms?.trend ?? ''}`;
+    if (signature === lastSyncPropsRef.current) return;
+    lastSyncPropsRef.current = signature;
+    updateRef.current?.();
+  }, [market.symbol, interval, termsKey, terms?.entryLow, terms?.entryHigh, terms?.targetOne, terms?.targetTwo, terms?.stop, terms?.tickSize, terms?.focus, terms?.trend, ready]);
   // The evaluated SDK mounts its own header. Replace only its theme menu, with
   // a scoped React portal so toolkit menu redraws cannot orphan our controls.
   useEffect(() => {
@@ -410,23 +423,35 @@ export default function GoChartingChart(props: Props) {
       }
     };
     let frame = 0;
+    const pendingNodes = new Set<Element>();
     const scheduleAttach = () => {
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; attach(); });
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        attach();
+        if (pendingNodes.size) {
+          for (const node of pendingNodes) {
+            if (node.isConnected) restrictBackground(node);
+          }
+          pendingNodes.clear();
+        }
+      });
     };
     const observer = new MutationObserver(records => {
+      let needsFrame = allowInline && !mount.isConnected;
       for (const record of records) for (const node of record.addedNodes) {
-        if (node instanceof Element) restrictBackground(node);
+        if (node instanceof Element && node.childElementCount > 0 && node.id !== 'main-tooltip' && node.tagName !== 'CANVAS' && node.tagName !== 'SVG') {
+          pendingNodes.add(node);
+          needsFrame = true;
+        }
       }
-      // Only read geometry in the coalesced attachment/resize path, never
-      // during ordinary SDK mutations from candle updates.
-      if (allowInline && !mount.isConnected) scheduleAttach();
+      if (needsFrame) scheduleAttach();
     });
     const resizeObserver = new ResizeObserver(scheduleAttach);
     attach(); restrictBackground(element);
     observer.observe(element, { childList: true, subtree: true });
     resizeObserver.observe(element);
     coarse.addEventListener('change', scheduleAttach);
-    return () => { observer.disconnect(); resizeObserver.disconnect(); coarse.removeEventListener('change', scheduleAttach); cancelAnimationFrame(frame); mount.remove(); setToolbarMount(null); };
+    return () => { observer.disconnect(); resizeObserver.disconnect(); coarse.removeEventListener('change', scheduleAttach); cancelAnimationFrame(frame); pendingNodes.clear(); mount.remove(); setToolbarMount(null); };
   }, [ready]);
 
   // Measure the actual SDK host, not the screen or an estimated toolbar height.
@@ -458,10 +483,11 @@ export default function GoChartingChart(props: Props) {
   }, [ready]);
   useEffect(() => {
     const widget = widgetRef.current;
-    if (!widget || !ready) return;
+    if (!widget || !ready || appliedThemeRef.current === theme) return;
+    appliedThemeRef.current = theme;
     try {
       syncWebsiteTheme(widget, theme);
-      updateRef.current?.();
+      applyOverlaysRef.current?.();
     } catch { setStatus('The chart theme could not be updated.'); }
   }, [theme, ready]);
 
@@ -484,9 +510,17 @@ export default function GoChartingChart(props: Props) {
     {ready && (toolbarMount ? createPortal(controls, toolbarMount) : <div className="gocharting-control-fallback">{controls}</div>)}
     <div className="gocharting-surface" data-chart-area>
       <div id={hostId} ref={host} className="gocharting-sdk-host" />
-      {(!ready || loadedContext !== `${market.symbol}:${interval}`) && <div className="chart-loading-state" role="status"><span className="chart-loading-spinner" aria-hidden="true" /><p>{ready ? `Loading ${market.coin}/USDT` : props.recovering ? 'Reconnecting GoCharting' : 'Loading GoCharting'}</p><small>{ready ? `Preparing ${interval} candle history` : 'Connecting the technical analysis workspace'}</small></div>}
+      {(!ready || loadedContext !== `${market.symbol}:${interval}`) && (
+        <ChartSkeleton
+          tools={!ready}
+          plotOnly={ready}
+          label={ready ? `Loading ${market.coin}/USDT candles…` : props.recovering ? 'Reconnecting chart…' : 'Loading chart…'}
+        />
+      )}
     </div>
     {historyError && <div className="chart-notice" role="status"><span>{historyError}</span><Button variant="outline" size="sm" onClick={() => { props.onRetry(); setRetry(value => value + 1); }}>Retry chart</Button></div>}
     {status && <p className="chart-notice" role="status">{status}</p>}
   </section>;
-}
+});
+
+export default GoChartingChart;

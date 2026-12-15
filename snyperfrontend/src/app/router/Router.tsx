@@ -5,6 +5,7 @@ import { AuthLayout } from '../../layouts/AuthLayout';
 import { restoreSession, useAuthStore } from '../../state/useAuthStore';
 import { useQueryClient } from '@tanstack/react-query';
 import { calendarEventLink } from '../../features/calendar/calendar-link';
+import { ChartsPageSkeleton } from '../../features/charts/ChartLoading';
 import { Button } from '@/components/workspace-ui/button';
 
 // Lazy-loaded pages
@@ -108,6 +109,8 @@ function SetupLoginRedirect({ returnTo }: { returnTo: string }) {
 
 const AppLayout = () => {
   const location = useLocation();
+  const adminCharts = location.pathname === '/admin/charts';
+  const charts = adminCharts || location.pathname === '/dashboard';
   const navigate = useNavigate();
   const { currentUser, restoring, restoreError } = useAuthStore();
   const client = useQueryClient();
@@ -132,7 +135,7 @@ const AppLayout = () => {
       }
     } catch { /* A stale link does not block the workspace. */ }
   }, [currentUser, navigate, restoring]);
-  if (restoring) return <PageLoader />;
+  if (restoring) return charts ? <AppShell><ChartsPageSkeleton admin={adminCharts} /></AppShell> : <PageLoader />;
   if (!currentUser && restoreError) return <main className="p-8 space-y-4"><p role="alert">{restoreError}</p><button className="underline" onClick={() => void restoreSession()}>Try again</button></main>;
   if (!currentUser) {
     const params = new URLSearchParams(location.search);
@@ -146,7 +149,7 @@ const AppLayout = () => {
   }
   return (
   <AppShell>
-    <Suspense fallback={<WorkspacePageLoader />}>
+    <Suspense fallback={charts ? <ChartsPageSkeleton admin={adminCharts} /> : <WorkspacePageLoader />}>
       <Outlet />
     </Suspense>
   </AppShell>
@@ -156,6 +159,23 @@ const AppLayout = () => {
 const TelegramSetupPage = React.lazy(() => import('../../features/settings/TelegramSetupPage'));
 const SetupAdminPage = React.lazy(() => import('../../features/admin/SetupAdminPage'));
 const AdminRoute = () => useAuthStore(state => state.currentUser?.adminAccess) ? <Outlet /> : <Navigate to="/dashboard" replace />;
+function ChartsRoute() {
+  const admin = useAuthStore(state => state.currentUser?.adminAccess);
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  if (admin && !params.has('setup') && !params.has('alert')) {
+    return <Navigate to={{ pathname: '/admin/charts', search }} replace />;
+  }
+  return <UserDashboardPage />;
+}
+const DevelopmentAdminRoute = () => useAuthStore(state => state.currentUser?.developmentAdmin) ? <AdminPage /> : <Navigate to="/admin" replace />;
+function AdminLanding() {
+  return <section className="max-w-lg space-y-4">
+    <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+    <p className="text-sm text-muted-foreground">Open Charts to research a pair, publish a setup or review its progress.</p>
+    <Link className="inline-flex min-h-11 items-center font-medium text-[var(--desk-purple)] hover:underline" to="/admin/charts">Open Admin Charts</Link>
+  </section>;
+}
 function LegacySetupRoute() {
   const { search } = useLocation();
   return <Navigate to={'/admin/charts' + search} replace />;
@@ -245,7 +265,7 @@ const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          { path: '/dashboard', element: <UserDashboardPage /> },
+          { path: '/dashboard', element: <ChartsRoute /> },
           { path: '/admin', element: <AdminRoute />, children: [
             { index: true, element: <AdminPage />, errorElement: <WorkspaceRouteError title="Administration could not load" /> },
             { path: 'charts', element: <SetupAdminPage /> },

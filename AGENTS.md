@@ -22,6 +22,7 @@ Read the relevant project and package documentation before implementing changes.
 - Before modifying shared interfaces, utilities, database schemas, or authentication infrastructure, identify affected consumers and potential conflicts with concurrent work.
 - Keep changes independently reviewable. Do not combine unrelated features, fixes, or refactoring into a single change.
 - Keep personal notes in the ignored root `scratchpad/` directory. Put decisions that teammates need in tracked package or project documentation.
+- Create a `.md` file in `scratchpad/` only when the user explicitly asks for it.
 - Do not commit, push, merge, or open pull requests unless explicitly requested.
 
 ## Security and correctness

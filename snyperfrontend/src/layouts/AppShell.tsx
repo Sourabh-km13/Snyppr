@@ -8,9 +8,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useLocation().pathname;
   const isConsultations = pathname === '/consultations';
   const title = ({ '/dashboard': 'Charts', '/performance': 'Performance', '/ai-copilot': 'AI Copilot', '/news': 'News', '/calendar': 'Calendar', '/admin': 'Admin Dashboard', '/admin/charts': 'Admin Charts', '/admin/news': 'News', '/admin/calendar': 'Calendar', '/admin/ai-copilot': 'AI Copilot', '/admin/performance': 'Performance', '/settings/telegram': 'Telegram alerts' } as Record<string, string>)[pathname] ?? 'Workspace';
+  const isCharts = pathname === '/dashboard' || pathname === '/admin/charts';
+  const isResults = pathname === '/performance' || pathname === '/admin/performance';
+  const isCalendar = pathname === '/calendar';
   useEffect(() => { document.title = `${isConsultations ? 'Consultations' : title} · Snypper AI`; }, [isConsultations, title]);
   return (
-    <div className={`trading-workspace min-h-dvh bg-background text-foreground${pathname === '/dashboard' || pathname === '/admin/charts' ? ' charts-shell' : ''}`}>
+    <div className={`trading-workspace min-h-dvh bg-background text-foreground${isCharts ? ' charts-shell' : ''}${isResults ? ' results-shell' : ''}${isCalendar ? ' calendar-shell' : ''}`}>
       <a href="#workspace-content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-3">
         Skip to content
       </a>

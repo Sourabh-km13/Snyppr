@@ -1,9 +1,7 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { ArrowRight, ChevronDown, MessageCircle, RotateCcw, Send } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronDown, Copy, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../state/useAuthStore';
-import { Button } from '../ui/Button';
-import { Input } from '../ui/Input';
 import { replyFor } from './landingChatbot.reply';
 import {
   CHATBOT_BRAND,
@@ -12,58 +10,175 @@ import {
   CHATBOT_WELCOME,
   type ChatbotIntentId,
 } from './landingChatbot.knowledge';
-import { CHATBOT_INPUT_LIMIT, matchLandingChatbot, selectChatbotSuggestion, type ChatbotMatch } from './landingChatbot.matcher';
+import { CHATBOT_INPUT_LIMIT, matchLandingChatbot, selectChatbotSuggestion } from './landingChatbot.matcher';
+import { createChatbotPlayback } from './landingChatbot.playback';
+import { discardOtherChatIdentity, loadChatSession, MAX_CHAT_TURNS, saveChatSession, type ChatSession } from './landingChatbot.session';
+import './landing-chatbot.css';
 
-const MAX_TURNS = 20;
-const CHAT_NAME = `${CHATBOT_BRAND} chat`;
-const BUTTON_MOTION = 'motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100';
-const FOCUS_RING = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]';
+const CHAT_NAME = `Ask ${CHATBOT_BRAND}`;
+const STARTERS: Partial<Record<ChatbotIntentId, { label: string; detail: string }>> = {
+  about: { label: 'What is Snyperr?', detail: 'What it does and who it’s for' },
+  features: { label: 'Explore the chart tools', detail: 'Dashboard, Copilot, and Watchlist' },
+  plans: { label: 'Compare plans', detail: 'Free, Standard, and Premium' },
+};
 
-interface ChatTurn {
-  id: number;
-  prompt: string | null;
-  match: ChatbotMatch;
+type PendingReply = ReturnType<typeof createChatbotPlayback> & { startsAt: number };
+
+function chatIdentity(state: ReturnType<typeof useAuthStore.getState>) {
+  if (state.restoring || state.isLoading) return null;
+  return state.currentUser ? `account:${state.currentUser.id}` : 'guest';
 }
+
+// Wipe a previous identity's chat even if auth changes while the landing page is unmounted.
+const stopWatchingIdentity = useAuthStore.subscribe((state, previous) => {
+  const identity = chatIdentity(state);
+  if (identity && identity !== chatIdentity(previous)) discardOtherChatIdentity(identity);
+});
+import.meta.hot?.dispose(stopWatchingIdentity);
+const initialIdentity = chatIdentity(useAuthStore.getState());
+if (initialIdentity) discardOtherChatIdentity(initialIdentity);
 
 function focusChat(heading: HTMLHeadingElement | null, input: HTMLInputElement | null) {
   const smallOrTouch = window.matchMedia('(max-width: 639px), (pointer: coarse)').matches;
   (smallOrTouch ? heading : input)?.focus({ preventScroll: true });
 }
 
-export function LandingChatbot() {
-  const identity = useAuthStore(state => {
-    const visitor = state.currentUser ? `account:${state.currentUser.id}` : 'guest';
-    return state.isLoading ? `signing-in:${visitor}` : visitor;
-  });
+function CopyReplyButton({ paragraphs }: { paragraphs: readonly string[] }) {
+  const [feedback, setFeedback] = useState<'Copied' | 'Copy unavailable' | null>(null);
 
-  // Remount before a different identity can render the earlier session's chat.
-  return <ChatbotSession key={identity} />;
+  useEffect(() => {
+    if (!feedback) return;
+    const timeout = window.setTimeout(() => setFeedback(null), 2200);
+    return () => window.clearTimeout(timeout);
+  }, [feedback]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(paragraphs.join('\n\n'));
+      setFeedback('Copied');
+    } catch {
+      setFeedback('Copy unavailable');
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className="landing-chat__copy" aria-label="Copy reply" title="Copy reply" data-state={feedback ?? undefined} onClick={() => void copy()}>
+        {feedback === 'Copied' ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+        {feedback && <span aria-hidden="true">{feedback}</span>}
+      </button>
+      <span className="sr-only" role="status">{feedback}</span>
+    </>
+  );
 }
 
-function ChatbotSession() {
+export function LandingChatbot() {
+  const identity = useAuthStore(chatIdentity);
+  return identity ? <ChatbotSession key={identity} identity={identity} /> : null;
+}
+
+function ChatbotSession({ identity }: { identity: string }) {
   const panelId = useId();
   const titleId = useId();
+  const questionId = useId();
   const privacyId = useId();
+  const startersId = useId();
   const widgetRef = useRef<HTMLDivElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
+  const latestTurnRef = useRef<HTMLLIElement>(null);
+  const focusOnOpen = useRef(false);
+  const restoreLauncherFocus = useRef(false);
+  const followReply = useRef(true);
+  const revealFromStart = useRef(false);
+  const [canJump, setCanJump] = useState(false);
+  const [session, setSession] = useState(() => loadChatSession(identity));
+  const { open, turns } = session;
+  const [animateOpen, setAnimateOpen] = useState(false);
   const [draft, setDraft] = useState('');
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
-  const [wasReset, setWasReset] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
+  const [pendingReply, setPendingReply] = useState<PendingReply | null>(null);
+  const [visibleReply, setVisibleReply] = useState('');
+  const replies = useMemo(() => turns.map(turn => replyFor(turn.match)), [turns]);
   const lastTurn = turns.at(-1);
-  const latestReply = lastTurn ? replyFor(lastTurn.match) : undefined;
+  const isReplying = pendingReply !== null;
+  const suggestions = lastTurn ? lastTurn.match.clarification?.options : CHATBOT_WELCOME.suggestions;
+  const choices = isReplying ? [] : suggestions ?? [];
 
-  useEffect(() => {
-    if (open) focusChat(headingRef.current, inputRef.current);
+  function updateSession(next: ChatSession) {
+    saveChatSession(next);
+    setSession(next);
+  }
+
+  useLayoutEffect(() => {
+    if (open && focusOnOpen.current) {
+      focusOnOpen.current = false;
+      focusChat(headingRef.current, inputRef.current);
+    } else if (!open && restoreLauncherFocus.current) {
+      restoreLauncherFocus.current = false;
+      launcherRef.current?.focus({ preventScroll: true });
+    }
   }, [open]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const transcript = transcriptRef.current;
-    if (open && transcript) transcript.scrollTop = transcript.scrollHeight;
-  }, [open, turns]);
+    if (!open || !transcript) return;
+    const latestTurn = latestTurnRef.current;
+    if (revealFromStart.current && latestTurn) {
+      revealFromStart.current = false;
+      const padding = Number.parseFloat(window.getComputedStyle(transcript).paddingBlockStart);
+      transcript.scrollTop = latestTurn.offsetTop - padding;
+    } else if (followReply.current) {
+      transcript.scrollTop = lastTurn ? transcript.scrollHeight : 0;
+    }
+  }, [open, lastTurn?.id, visibleReply, isReplying]);
+
+  useEffect(() => {
+    if (!pendingReply || !open) return;
+
+    const { text, startsAt, reveal } = pendingReply;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let frame = 0;
+    let previous = '';
+
+    function complete() {
+      setPendingReply(null);
+      setVisibleReply('');
+      setAnnouncement(text);
+    }
+
+    function renderFrame(now: number) {
+      const prefix = reveal(Math.max(0, now - startsAt));
+      if (prefix === text) {
+        complete();
+        return;
+      }
+      if (prefix !== previous) {
+        previous = prefix;
+        setVisibleReply(prefix);
+      }
+      frame = window.requestAnimationFrame(renderFrame);
+    }
+
+    if (motion.matches) {
+      complete();
+      return;
+    }
+    const wait = Math.max(0, startsAt - performance.now());
+    const timer = window.setTimeout(() => renderFrame(performance.now()), wait);
+    function onMotionChange(event: MediaQueryListEvent) {
+      if (event.matches) complete();
+    }
+    motion.addEventListener('change', onMotionChange);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.cancelAnimationFrame(frame);
+      motion.removeEventListener('change', onMotionChange);
+    };
+  }, [open, pendingReply]);
 
   useEffect(() => {
     const widget = widgetRef.current;
@@ -89,8 +204,8 @@ function ChatbotSession() {
   }, [open]);
 
   function minimize() {
-    setOpen(false);
-    launcherRef.current?.focus({ preventScroll: true });
+    restoreLauncherFocus.current = true;
+    updateSession({ ...session, open: false });
   }
 
   function onWidgetKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -105,18 +220,25 @@ function ChatbotSession() {
     const match = suggestion
       ? selectChatbotSuggestion(suggestion)
       : matchLandingChatbot(prompt, lastTurn?.match.context);
-    const visiblePrompt = match.omitVisitorMessage ? null : prompt;
-    setWasReset(false);
-    setTurns(previous => [
-      ...previous.slice(1 - MAX_TURNS),
-      { id: (previous.at(-1)?.id ?? 0) + 1, prompt: visiblePrompt, match },
-    ]);
+    const text = replyFor(match).text.join('\n\n');
+    const instant = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    followReply.current = true;
+    revealFromStart.current = instant;
+    setCanJump(false);
+    setVisibleReply('');
+    const playback = instant ? null : createChatbotPlayback(text);
+    setPendingReply(playback && { ...playback, startsAt: performance.now() + playback.delay });
+    setAnnouncement(instant ? text : `${CHATBOT_BRAND} is typing.`);
+    updateSession({ ...session, turns: [
+      ...turns.slice(1 - MAX_CHAT_TURNS),
+      { id: (lastTurn?.id ?? 0) + 1, prompt: match.omitVisitorMessage ? null : prompt, match },
+    ] });
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const prompt = draft.trim();
-    if (!prompt) return;
+    if (!prompt || isReplying) return;
     append(prompt);
     setDraft('');
     inputRef.current?.focus({ preventScroll: true });
@@ -129,50 +251,76 @@ function ChatbotSession() {
 
   function reset() {
     setDraft('');
-    setTurns([]);
-    setWasReset(true);
+    setPendingReply(null);
+    setVisibleReply('');
+    setAnnouncement('Conversation cleared.');
+    followReply.current = true;
+    revealFromStart.current = false;
+    setCanJump(false);
+    updateSession({ ...session, turns: [] });
     focusChat(headingRef.current, inputRef.current);
   }
 
+  function trackScroll() {
+    const transcript = transcriptRef.current;
+    if (!open || !transcript || !lastTurn) return;
+    const nearEnd = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight <= 24;
+    followReply.current = nearEnd;
+    setCanJump(!nearEnd);
+  }
+
+  function jumpToLatest() {
+    const transcript = transcriptRef.current;
+    if (!transcript) return;
+    followReply.current = true;
+    setCanJump(false);
+    transcript.scrollTop = transcript.scrollHeight;
+    transcript.focus({ preventScroll: true });
+  }
+
   return (
-    <div
-      ref={widgetRef}
-      onKeyDown={onWidgetKeyDown}
-      className="pointer-events-none fixed inset-x-3 z-50 flex flex-col-reverse items-end gap-2 sm:left-auto sm:right-6"
-      style={{ bottom: 'calc(max(0.75rem, env(safe-area-inset-bottom)) + var(--chat-viewport-offset, 0px))' }}
-    >
+    <div ref={widgetRef} onKeyDown={onWidgetKeyDown} className="landing-chat">
       <button
         ref={launcherRef}
         type="button"
-        aria-label={`${open ? 'Minimize' : 'Open'} ${CHAT_NAME}`}
+        aria-label={`Ask ${CHATBOT_BRAND}, open chat`}
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={open ? minimize : () => setOpen(true)}
-        className={`pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--brand-primary)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] shadow-lg shadow-[var(--brand-glow)] hover:bg-[var(--bg-surface-elevated)] ${FOCUS_RING}`}
+        hidden={open}
+        onClick={event => {
+          focusOnOpen.current = true;
+          setAnimateOpen(event.detail > 0);
+          updateSession({ ...session, open: true });
+        }}
+        className="landing-chat__launcher"
       >
-        {open ? <ChevronDown aria-hidden="true" size={18} /> : <MessageCircle aria-hidden="true" size={18} />}
-        {CHAT_NAME}
+        <span className="landing-chat__launcher-mark" aria-hidden="true"><span className="landing-chat__mark" /></span>
+        Ask {CHATBOT_BRAND}
       </button>
 
       <section
         id={panelId}
         aria-labelledby={titleId}
         hidden={!open}
-        className={`pointer-events-auto w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xl sm:w-96 ${open ? 'flex' : 'hidden'}`}
-        style={{ height: 'min(35rem, calc(var(--chat-viewport-height, 100dvh) - 4.75rem))' }}
+        data-animate={animateOpen}
+        className="landing-chat__panel"
       >
-        <header className="flex shrink-0 items-center justify-between gap-1 border-b border-[var(--border-subtle)] px-3 py-1">
-          <h2 ref={headingRef} id={titleId} tabIndex={-1} className={`min-w-0 text-base font-semibold ${FOCUS_RING}`}>
-            {CHAT_NAME}
-          </h2>
-          <div className="flex shrink-0 items-center gap-1">
+        <header className="landing-chat__header">
+          <div className="landing-chat__identity">
+            <span className="landing-chat__mark" aria-hidden="true" />
+            <div>
+              <h2 ref={headingRef} id={titleId} tabIndex={-1}>{CHAT_NAME}</h2>
+              <p>Automated answers about the product</p>
+            </div>
+          </div>
+          <div className="landing-chat__tools">
             <button
               type="button"
               aria-label="Reset chat"
               title="Reset chat"
               disabled={!draft && turns.length === 0}
               onClick={reset}
-              className={`grid size-11 place-items-center rounded-lg hover:bg-[var(--bg-secondary)] disabled:opacity-40 ${FOCUS_RING}`}
+              className="landing-chat__tool"
             >
               <RotateCcw aria-hidden="true" size={18} />
             </button>
@@ -181,106 +329,135 @@ function ChatbotSession() {
               aria-label="Minimize chat"
               title="Minimize chat"
               onClick={minimize}
-              className={`grid size-11 place-items-center rounded-lg hover:bg-[var(--bg-secondary)] ${FOCUS_RING}`}
+              className="landing-chat__tool"
             >
               <ChevronDown aria-hidden="true" size={20} />
             </button>
           </div>
         </header>
 
-        <div
-          ref={transcriptRef}
-          tabIndex={0}
-          role="region"
-          aria-label="Chat conversation"
-          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 ${FOCUS_RING} focus-visible:-outline-offset-2`}
-        >
-          {turns.length === 0 && (
-            <p className="max-w-[90%] rounded-2xl bg-[var(--bg-secondary)] px-3 py-2.5 text-sm">
-              {CHATBOT_WELCOME.text}
-            </p>
-          )}
-          {turns.length > 0 && (
-            <ol className="space-y-3">
-              {turns.map(turn => {
-                const reply = replyFor(turn.match);
-                return (
-                  <li key={turn.id} className="flex flex-col gap-2 text-sm">
-                    {turn.prompt !== null && (
-                      <p className="max-w-[90%] self-end rounded-2xl border border-[var(--border-glass)] bg-[var(--brand-glow)] px-3 py-2.5 [overflow-wrap:anywhere]">
-                        <span className="sr-only">You: </span>
-                        {turn.prompt}
-                      </p>
-                    )}
-                    <div className="max-w-[90%] self-start rounded-2xl bg-[var(--bg-secondary)] px-3 py-2.5 [overflow-wrap:anywhere]">
-                      <span className="sr-only">{CHATBOT_BRAND}: </span>
-                      {reply.text.map(line => <p key={line} className="mb-1 last:mb-0">{line}</p>)}
-                      {reply.links.map(id => (
-                        <Link
-                          key={id}
-                          to={CHATBOT_LINKS[id].to}
-                          className={`mt-1 inline-flex min-h-8 items-center gap-1.5 rounded font-semibold underline underline-offset-2 ${FOCUS_RING}`}
-                        >
-                          {CHATBOT_LINKS[id].label}
-                          <ArrowRight aria-hidden="true" size={14} />
-                        </Link>
-                      ))}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-          <div role="group" aria-label="Suggested questions" className="mt-3 flex flex-wrap gap-1.5">
-              {(latestReply?.suggestions ?? CHATBOT_WELCOME.suggestions ?? []).map(intent => (
-              <Button
-                key={intent}
-                type="button"
-                variant="secondary"
-                size="sm"
-                className={`min-h-10 max-w-full text-left ${BUTTON_MOTION}`}
-                onClick={() => selectSuggestion(intent)}
-              >
-                {(lastTurn?.match.clarification && CHATBOT_KNOWLEDGE[intent].choice) || CHATBOT_KNOWLEDGE[intent].question}
-              </Button>
-            ))}
+        <div className="landing-chat__body">
+          <div
+            ref={transcriptRef}
+            tabIndex={0}
+            role="region"
+            aria-label="Chat conversation"
+            onScroll={trackScroll}
+            className="landing-chat__transcript"
+          >
+            {turns.length === 0 ? (
+              <div className="landing-chat__start">
+                <div className="landing-chat__welcome">
+                  <span className="landing-chat__mark" aria-hidden="true" />
+                  <h3>Get to know {CHATBOT_BRAND}</h3>
+                  <p>{CHATBOT_WELCOME.text}</p>
+                </div>
+                <div role="group" aria-labelledby={startersId} className="landing-chat__starters">
+                  <p id={startersId} className="landing-chat__starters-label">Suggested questions</p>
+                  {choices.map(intent => {
+                    const starter = STARTERS[intent];
+                    return (
+                      <button key={intent} type="button" onClick={() => selectSuggestion(intent)}>
+                        <span className="landing-chat__starter-text">
+                          <strong>{starter?.label ?? CHATBOT_KNOWLEDGE[intent].question}</strong>
+                          {starter && <span>{starter.detail}</span>}
+                        </span>
+                        <ArrowRight size={16} aria-hidden="true" className="landing-chat__starter-arrow" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <ol role="list" className="landing-chat__turns">
+                {turns.map((turn, index) => {
+                  const reply = replies[index];
+                  const writing = turn === lastTurn && isReplying;
+                  const paragraphs = writing ? visibleReply.split('\n\n') : reply.text;
+                  return (
+                    <li key={turn.id} ref={turn === lastTurn ? latestTurnRef : undefined} className="landing-chat__turn">
+                      {turn.prompt !== null && (
+                        <p className="landing-chat__prompt">
+                          <span className="sr-only">You: </span>
+                          {turn.prompt}
+                        </p>
+                      )}
+                      <div className="landing-chat__answer" aria-hidden={writing || undefined}>
+                        <span className="landing-chat__rail" aria-hidden="true"><span className="landing-chat__mark" /></span>
+                        <div className="landing-chat__answer-body">
+                          <span className="sr-only">{CHATBOT_BRAND}: </span>
+                          {writing && !visibleReply ? (
+                            <p className="landing-chat__typing">
+                              <span className="landing-chat__dots" aria-hidden="true"><i /><i /><i /></span>
+                              <span>Typing</span>
+                            </p>
+                          ) : (
+                            <div className="landing-chat__reply-text" data-writing={writing}>
+                              {paragraphs.map((line, index) => <p key={index}>{line}</p>)}
+                            </div>
+                          )}
+                          {!writing && (
+                            <div className="landing-chat__actions">
+                              {reply.links.map(id => (
+                                <Link key={id} to={CHATBOT_LINKS[id].to}>
+                                  {CHATBOT_LINKS[id].label}
+                                  <ArrowRight aria-hidden="true" size={16} />
+                                </Link>
+                              ))}
+                              <CopyReplyButton paragraphs={reply.text} />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            {lastTurn && choices.length > 0 && (
+              <div role="group" aria-label="Clarification choices" className="landing-chat__choices">
+                {choices.map(intent => {
+                  const topic = CHATBOT_KNOWLEDGE[intent];
+                  return (
+                    <button key={intent} type="button" onClick={() => selectSuggestion(intent)}>
+                      {topic.choice ?? topic.question}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
+          {canJump && (
+            <button type="button" className="landing-chat__jump" onClick={jumpToLatest}>
+              <ArrowDown size={16} aria-hidden="true" /> Latest reply
+            </button>
+          )}
         </div>
 
-        <div role="status" className="sr-only">
-          {wasReset ? 'Conversation cleared.' : lastTurn && latestReply && <span key={lastTurn.id}>{latestReply.text.join(' ')}</span>}
-        </div>
+        <div role="status" className="sr-only">{announcement}</div>
 
-        <form onSubmit={submit} className="shrink-0 space-y-1.5 border-t border-[var(--border-subtle)] px-3 py-2">
-          <div className="flex items-end gap-2">
-            <div className="min-w-0 flex-1">
-              <Input
-                ref={inputRef}
-                label="Your question"
-                aria-describedby={privacyId}
-                autoComplete="off"
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                maxLength={CHATBOT_INPUT_LIMIT}
-                value={draft}
-                onChange={event => setDraft(event.target.value.slice(0, CHATBOT_INPUT_LIMIT))}
-                className={`min-h-11 ${BUTTON_MOTION}`}
-              />
-            </div>
-            <Button
-              type="submit"
-              variant="secondary"
-              size="sm"
-              className={`min-h-11 ${BUTTON_MOTION}`}
-              disabled={!draft.trim()}
-              rightIcon={<Send aria-hidden="true" size={15} />}
-            >
-              Send
-            </Button>
+        <form onSubmit={submit} className="landing-chat__composer">
+          <label htmlFor={questionId} className="sr-only">Your question</label>
+          <div className="landing-chat__field">
+            <input
+              ref={inputRef}
+              id={questionId}
+              placeholder="Ask about Snyperr…"
+              aria-describedby={privacyId}
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              maxLength={CHATBOT_INPUT_LIMIT}
+              value={draft}
+              onChange={event => setDraft(event.target.value.slice(0, CHATBOT_INPUT_LIMIT))}
+            />
+            <button type="submit" aria-label="Send" title="Send" disabled={!draft.trim() || isReplying} className="landing-chat__send">
+              <ArrowUp aria-hidden="true" size={18} strokeWidth={2.25} />
+            </button>
           </div>
-          <p id={privacyId} className="text-xs text-[var(--text-secondary)]">
-            Messages stay in this chat. Leave out passwords, codes and personal details.
+          <p id={privacyId} className="landing-chat__privacy">
+            Saved in this tab. Leave out passwords, codes and personal details.
           </p>
         </form>
       </section>

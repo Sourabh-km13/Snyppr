@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, Search, Star, X } from 'lucide-react';
 import { Button } from '@/components/workspace-ui/button';
 import { useAuthStore } from '@/state/useAuthStore';
@@ -20,7 +20,7 @@ function readPreferences(key: string): Preferences {
 }
 
 /** A separate, visible pair-selection strip above the chart; no select/dropdown. */
-export function InstrumentSelector({ market, onSelect }: { market: Market; onSelect: (symbol: Symbol) => void }) {
+export const InstrumentSelector = memo(function InstrumentSelector({ market, onSelect }: { market: Market; onSelect: (symbol: Symbol) => void }) {
   const userId = useAuthStore(state => state.currentUser?.id);
   const key = 'snyppr:instruments:v1:' + (userId ?? 'guest');
   const [stored, setStored] = useState(() => ({ key, prefs: readPreferences(key) }));
@@ -110,18 +110,47 @@ export function InstrumentSelector({ market, onSelect }: { market: Market; onSel
       <footer>Favorites and recent markets appear first.</footer>
     </dialog>
   </>;
-}
+});
 
 export function CoinMark({ market }: { market: Market }) {
   // Vendored CC0 market icons; see public/coins/README.md for their source and licence.
   return <img className="instrument-coin-mark" alt="" aria-hidden="true" width={40} height={40} src={`${import.meta.env.BASE_URL}coins/${market.coin.toLowerCase()}.svg`} />;
 }
 
+const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+const RollingPrice = memo(function RollingPrice({ value }: { value: string }) {
+  const chars = [...value];
+  return (
+    <span className="rolling-price">
+      <span className="sr-only">{value}</span>
+      <span className="rolling-price-visual" aria-hidden="true">
+        {chars.map((char, index) => {
+          const rightIndex = chars.length - 1 - index;
+          const code = char.charCodeAt(0) - 48;
+          if (code >= 0 && code <= 9) {
+            return (
+              <span key={`d-${rightIndex}`} className="rolling-digit-window">
+                <span className="rolling-digit-spacer">0</span>
+                <span className="rolling-digit-track" style={{ transform: `translate3d(0, -${code * 10}%, 0)` }}>
+                  {DIGITS.map(digit => <span key={digit} className="rolling-digit">{digit}</span>)}
+                </span>
+              </span>
+            );
+          }
+          return <span key={`s-${rightIndex}-${char}`} className="rolling-separator">{char}</span>;
+        })}
+      </span>
+    </span>
+  );
+});
+
 export function InstrumentQuote({ market, current, change, freshness, at, archiveEnd }: { market: Market; current?: number; change?: number; freshness: string; at?: number; archiveEnd?: number }) {
   const isLive = freshness === 'Live';
+  const formattedPrice = current === undefined ? undefined : formatPrice(current, market);
   return <div className="chart-instrument" aria-label={`${market.name} market quote`}>
     <div className="chart-instrument-identity"><CoinMark market={market} /><div><h2>{market.coin}<span>/USDT</span></h2><p>{market.name} <span aria-hidden="true">·</span> Binance Spot</p></div></div>
-    <div className="chart-instrument-price"><p aria-label="Market price">{current === undefined ? '—' : formatPrice(current, market)}</p><span data-rise={change === undefined ? undefined : change >= 0}>{change !== undefined ? new Intl.NumberFormat(undefined, { style: 'percent', signDisplay: 'exceptZero', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(change / 100) + ' · 24h' : archiveEnd !== undefined ? 'Historical candle close' : isLive ? 'Last price' : 'Last available price'}</span></div>
+    <div className="chart-instrument-price"><p aria-label="Market price">{formattedPrice === undefined && freshness === 'Connecting' ? <i className="quote-skeleton" aria-hidden="true" /> : formattedPrice === undefined ? '—' : <RollingPrice key={market.symbol} value={formattedPrice} />}</p><span data-rise={change === undefined ? undefined : change >= 0}>{change !== undefined ? new Intl.NumberFormat(undefined, { style: 'percent', signDisplay: 'exceptZero', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(change / 100) + ' · 24h' : archiveEnd !== undefined ? 'Historical candle close' : isLive ? 'Last price' : 'Last available price'}</span></div>
     <div className="chart-instrument-status"><span className="feed-state" data-live={isLive} role="status">{freshness}</span>{at !== undefined && archiveEnd === undefined && <small><time dateTime={new Date(at).toISOString()} title="Last market update (local time)">{new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(at)}</time></small>}</div>
   </div>;
 }

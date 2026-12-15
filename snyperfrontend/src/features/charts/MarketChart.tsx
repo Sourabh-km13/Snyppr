@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart, type IPrimitivePaneView, type UTCTimestamp } from 'lightweight-charts';
 import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, Eraser, Maximize, Minimize, Minus, Plus, Settings2 } from 'lucide-react';
 import { Button } from '@/components/workspace-ui/button';
@@ -10,14 +10,16 @@ import { setupPricePrecision } from './setup-api';
 import type { MarketChartProps } from './chart-props';
 import { InstrumentQuote, InstrumentSelector } from './InstrumentControls';
 import { afterChartStartupFailure } from './gocharting-startup';
+import { loadGoChartingDemo } from './gocharting-loader';
 import { setupLevelPalette, setupLevels } from './setup-levels';
+import { ChartSkeleton } from './ChartLoading';
 
 type Candle = Omit<DomainCandle, 'time'> & { time: UTCTimestamp };
 
 // The publicly documented demo SDK is a local evaluation provider, never a production bundle.
 const LocalGoCharting = import.meta.env.DEV ? lazy(() => import('./GoChartingChart')) : null;
 
-export function MarketChart(props: MarketChartProps) {
+export const MarketChart = memo(function MarketChart(props: MarketChartProps) {
   const workspace = useRef<HTMLDivElement>(null);
   const [focusMode, setFocusMode] = useState(false);
   const previousFocusMode = useRef(false);
@@ -65,22 +67,43 @@ export function MarketChart(props: MarketChartProps) {
     const animations = elements.flatMap(element => element ? [element.animate([{ opacity: .84, transform: 'translateY(-3px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 160, easing: 'cubic-bezier(.23,1,.32,1)' })] : []);
     return () => animations.forEach(animation => animation.cancel());
   }, [focusMode]);
-  const focusProps = props.quoteInRail ? { focusMode, onToggleFocusMode: toggleFocusMode } : {};
+  const focusProps = useMemo(() => props.quoteInRail ? { focusMode, onToggleFocusMode: toggleFocusMode } : {}, [props.quoteInRail, focusMode, toggleFocusMode]);
   const [startup, setStartup] = useState({ attempt: 0, error: '' });
   const onFailure = useCallback((message: string) => setStartup(previous => afterChartStartupFailure(previous, message)), []);
   const demoAllowed = import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) && import.meta.env.VITE_GOCHARTING_DEMO !== 'false';
-  const bars = useMemo(() => props.bars?.map(bar => ({ ...bar, time: bar.time as UTCTimestamp })), [props.bars]);
-  const tick = useMemo(() => props.tick ? { ...props.tick, time: props.tick.time as UTCTimestamp } : undefined, [props.tick]);
+  const usingGoCharting = Boolean(demoAllowed && LocalGoCharting && !startup.error);
+  useEffect(() => {
+    if (usingGoCharting) void loadGoChartingDemo().catch(() => undefined);
+  }, [usingGoCharting]);
+  const bars = useMemo(() => usingGoCharting ? undefined : props.bars?.map(bar => ({ ...bar, time: bar.time as UTCTimestamp })), [usingGoCharting, props.bars]);
+  const tick = useMemo(() => usingGoCharting || !props.tick ? undefined : { ...props.tick, time: props.tick.time as UTCTimestamp }, [usingGoCharting, props.tick]);
+  const chartProps = useMemo(() => (props.quoteInRail && usingGoCharting
+    ? {
+        market: props.market,
+        interval: props.interval,
+        archiveEnd: props.archiveEnd,
+        terms: props.terms,
+        termsKey: props.termsKey,
+        freshness: '',
+        loading: false,
+        error: false,
+        onMarketChange: props.onMarketChange,
+        onIntervalChange: props.onIntervalChange,
+        onRetry: props.onRetry,
+        onLoadEarlier: props.onLoadEarlier,
+        quoteInRail: props.quoteInRail,
+      }
+    : props), [props, usingGoCharting]);
   return <div ref={workspace} className={`chart-workspace${props.quoteInRail ? ' chart-workspace-focused' : ''}`} data-focus-mode={props.quoteInRail && focusMode ? 'true' : undefined}>
     {props.onMarketChange && <InstrumentSelector market={props.market} onSelect={props.onMarketChange} />}
-    {demoAllowed && LocalGoCharting && !startup.error ? <Suspense fallback={<section className="market-frame chart-loading-state chart-loading-frame" role="status"><span className="chart-loading-spinner" aria-hidden="true" /><p>Loading chart workspace</p></section>}>
-      <LocalGoCharting key={startup.attempt} {...props} {...focusProps} fullscreenRoot={workspace} onFailure={onFailure} recovering={startup.attempt > 0} />
+    {usingGoCharting && LocalGoCharting ? <Suspense fallback={<ChartSkeleton frame label="Loading chart workspace…" />}>
+      <LocalGoCharting key={startup.attempt} {...chartProps} {...focusProps} fullscreenRoot={workspace} onFailure={onFailure} recovering={startup.attempt > 0} />
     </Suspense> : <>
       {demoAllowed && startup.error && <div className="chart-notice chart-fallback-notice" role="status"><div><strong>GoCharting could not start after automatic retries</strong><p>{startup.error} The existing chart remains available.</p></div><Button variant="outline" onClick={() => setStartup({ attempt: 0, error: '' })}>Retry GoCharting</Button></div>}
       <LegacyMarketChart {...props} {...focusProps} bars={bars} tick={tick} />
     </>}
   </div>;
-}
+});
 
 function createSurface(host: HTMLDivElement) {
   const chart = createChart(host, {
@@ -366,12 +389,12 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
     return () => { if (surface.current === api) api.candles.detachPrimitive(primitive); };
   }, [trend, trendKey, theme, bars]);
 
-  const { entryLow, entryHigh, targetOne, targetTwo, stop, tickSize: setupTick } = terms ?? {};
+  const { entryLow, entryHigh, stop, targetOne, targetTwo, tickSize: setupTick, focus: levelFocus, trend: setupTrend } = terms ?? {};
   useEffect(() => {
     const api = surface.current;
     if (!api) return;
     const palette = setupLevelPalette[theme];
-    const levels = setupLevels({ entryLow: entryLow ?? '', entryHigh: entryHigh ?? '', targetOne: targetOne ?? '', targetTwo: targetTwo ?? '', stop: stop ?? '' });
+    const levels = setupLevels({ entryLow: entryLow ?? '', entryHigh: entryHigh ?? '', targetOne: targetOne ?? '', targetTwo: targetTwo ?? '', stop: stop ?? '' }, levelFocus, setupTrend);
     if (!levels.length) return;
     const lines = levels.map(mark => api.candles.createPriceLine({
       price: mark.price, color: palette[mark.kind], lineWidth: mark.width,
@@ -386,8 +409,15 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
           const high = api.candles.priceToCoordinate(highPrice);
           if (low === null || high === null) return;
           target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-            context.fillStyle = palette.entryFill;
+            context.fillStyle = levelFocus === 'entry' ? palette.entry + '44' : palette.entryFill;
             context.fillRect(0, Math.min(low, high), mediaSize.width, Math.abs(low - high));
+            if (levelFocus === 'stop') {
+              const boundary = api.candles.priceToCoordinate(Number(stop));
+              if (boundary === null) return;
+              const edge = Number(stop) < lowPrice ? low : high;
+              context.fillStyle = palette.stop + '22';
+              context.fillRect(0, Math.min(edge, boundary), mediaSize.width, Math.abs(edge - boundary));
+            }
           });
         },
       }),
@@ -421,7 +451,7 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
         },
       }),
     };
-    const bandVisible = lowPrice > 0 && highPrice > lowPrice;
+    const bandVisible = lowPrice > 0 && (highPrice > lowPrice || levelFocus === 'stop');
     const prices = levels.map(mark => mark.price);
     const priceRange = { minValue: Math.min(...prices), maxValue: Math.max(...prices) };
     const paneViews = bandVisible ? [chartBand, chartLabels] : [chartLabels];
@@ -432,7 +462,7 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
       lines.forEach(line => api.candles.removePriceLine(line));
       api.candles.detachPrimitive(primitive);
     };
-  }, [entryLow, entryHigh, stop, targetOne, targetTwo, setupTick, market.precision, termsKey, theme]);
+  }, [entryLow, entryHigh, stop, targetOne, targetTwo, setupTick, market.precision, termsKey, theme, levelFocus, setupTrend]);
 
   useEffect(() => {
     const api = surface.current;
@@ -493,7 +523,7 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
         <div ref={host} className="absolute inset-0" aria-hidden="true" />
         </div>
         <span ref={chartLegend} aria-hidden="true" className="pointer-events-none absolute start-3 top-2 max-w-[85%] bg-popover/85 px-1 text-[10px] whitespace-pre-wrap tabular-nums text-muted-foreground" />
-        {loading && !bars && <div role="status" className="absolute inset-0 grid place-items-center bg-popover/85 text-sm text-muted-foreground">Loading candle history…</div>}
+        {loading && !bars && <ChartSkeleton label="Loading candle history…" />}
         {error && !bars && <div role="status" className="absolute inset-0 grid place-items-center bg-popover/90 px-5 text-center">
           <div className="space-y-3 text-sm text-muted-foreground"><p>Binance candle history is unavailable.</p><Button variant="outline" onClick={onRetry}>Retry chart</Button></div>
         </div>}

@@ -12,8 +12,15 @@ export type SetupSummary = {
 };
 export type Setup = SetupSummary & {
   entryLow: string; entryHigh: string; targetOne: string; targetTwo: string; stop: string; reference: string; deadline: string | null;
-  explanation: { thesis: string; evidence: string; entry: string; invalidation: string } | null;
-  adminAnalysis: string | null;
+  explanation: {
+    thesis: string; evidence: string; entry: string; invalidation: string; analysis?: string;
+    hourly?: {
+      closedAt: string;
+      trend?: { ema20: number; ema50: number; interpretation: string };
+      volume?: { relative: number; interpretation: string };
+    };
+  } | null;
+  adminAnalysis?: string | null;
   analysisInterval?: string | null; invalidationNote?: string | null;
   venue: string; marketType: string; tickSize: string; termsRevision: number; version: number;
   trackingState: 'CURRENT' | 'STALE' | 'RECONCILING' | 'REVIEW' | 'CLOSED';
@@ -38,3 +45,8 @@ export function setupRequest<T>(path: string, body?: object, signal?: AbortSigna
 export function readableDate(iso: string) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
 }
+
+const percentFormat = new Intl.NumberFormat(undefined, { style: 'percent', maximumSignificantDigits: 3 });
+const multipleFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 });
+export const percent = (fraction: number) => percentFormat.format(fraction);
+export const multiple = (value: number) => multipleFormat.format(value) + 'R';

@@ -80,19 +80,31 @@ test('free checks debit once, paid checks are included and archives respect unlo
   assert.deepEqual(JSON.parse(JSON.stringify(released)), JSON.parse(JSON.stringify(replayed)));
   assert.deepEqual(await alerts(), [{ userId: paid }]);
   await assert.rejects(service.manage(admin, a.id, 'release', undefined, randomUUID(), released.version), { code: 'SETUP_CHANGED' });
+  const lastConfirmed = new Date(Date.now() - 60_000);
+  await db.update(tradeSetups).set({ trackedThroughAt: lastConfirmed }).where(eq(tradeSetups.id, a.id));
   const paidRequest = randomUUID();
   const included = await service.check(paid, 'BTCUSDT', paidRequest);
-  assert.equal(included.debit, 0);
+  assert.deepEqual(included, { setupId: a.id, balance: 20, debit: 0 });
   const receipt = await service.check(free, 'BTCUSDT', pendingCheck);
   assert.deepEqual(receipt, { setupId: a.id, balance: 14, debit: 3 });
+  assert.deepEqual(await service.check(free, 'BTCUSDT', pendingCheck), receipt);
   assert.equal((await service.readAccess(free, 'BTCUSDT')).unlockedSetupId, a.id);
   const [paidSetup, freeSetup] = await Promise.all([service.open(paid, a.id), service.open(free, a.id)]);
   assert.deepEqual(paidSetup, freeSetup);
+  assert.equal(freeSetup.state, 'WAITING');
+  assert.equal(freeSetup.trackingState, 'STALE');
+  assert.deepEqual(freeSetup.trackedThroughAt, lastConfirmed);
+  await assert.rejects(service.open(other, a.id), { code: 'SETUP_LOCKED' });
   assert.deepEqual(freeSetup.explanation, explanation);
   assert.equal(freeSetup.analysisInterval, '4h');
-  assert.equal(freeSetup.invalidationNote, draft.invalidationNote);
+  assert.equal('invalidationNote' in freeSetup, false);
+  assert.equal('adminAnalysis' in freeSetup, false);
+  const adminSetup = await service.open(admin, a.id, true);
+  assert.equal(adminSetup.invalidationNote, draft.invalidationNote);
+  assert.equal(adminSetup.adminAnalysis, draft.adminAnalysis);
   assert.equal((await jobs()).length, 1);
   assert.equal((await jobs())[0]?.attemptCount, 0);
+  await db.update(tradeSetups).set({ trackedThroughAt: new Date() }).where(eq(tradeSetups.id, a.id));
   const cancelRequest = randomUUID();
   const canceled = await service.manage(admin, a.id, 'cancel', undefined, cancelRequest, released.version);
   assert.equal(canceled.state, 'CANCELLED');
@@ -100,6 +112,8 @@ test('free checks debit once, paid checks are included and archives respect unlo
   await assert.rejects(service.manage(admin, a.id, 'cancel', undefined, randomUUID(), released.version), { code: 'SETUP_CHANGED' });
   assert.equal((await service.open(free, a.id)).reference, '100.00000000');
   assert.equal((await service.readAccess(free)).balance, 14);
+  assert.equal((await service.readAccess(free, 'BTCUSDT')).unlockedSetupId, undefined);
+  assert.equal((await service.check(paid, 'BTCUSDT', randomUUID())).setupId, null);
   const archive = await service.archive(other, 0);
   const report = await service.analytics('30d');
   assert.deepEqual(report.find(row => row.symbol === 'BTCUSDT'), {
@@ -120,6 +134,56 @@ test('free checks debit once, paid checks are included and archives respect unlo
   const concurrent = await Promise.allSettled([service.check(other, 'ETHUSDT', randomUUID()), service.check(other, 'ETHUSDT', randomUUID())]);
   assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 1);
   assert.equal((await service.readAccess(other)).balance, 2);
+});
+
+test('published setups remain findable through reconciliation, TP1 and review until a confirmed outcome', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  const paid = await makeUser('tracker-paid');
+  const endsAt = new Date(Date.now() + 3600_000);
+  await db.insert(subscriptions).values({ userId: paid, planCode: 'PREMIUM', startsAt: new Date(Date.now() - 60_000), endsAt, scheduledEndsAt: endsAt });
+  const now = new Date();
+  const [setup] = await db.insert(tradeSetups).values({
+    id: randomUUID(), publisherId: admin.id, symbol: 'BNBUSDT', direction: 'LONG',
+    entryLow: '100', entryHigh: '102', targetOne: '105', targetTwo: '110', stop: '95',
+    releasedAt: now,
+    explanation: { thesis: 'Saved setup.', evidence: 'Saved evidence.', entry: 'Published entry.', invalidation: 'Published stop.' },
+  }).returning();
+  assert.ok(setup);
+  const discover = () => service.check(paid, 'BNBUSDT', randomUUID());
+  assert.equal((await discover()).setupId, setup.id);
+  assert.equal((await service.open(paid, setup.id)).trackingState, 'RECONCILING');
+
+  const trades = ['101', '105', '110'].map((p, index) => ({ a: index + 1, T: +setup.publishedAt + index + 1, p }));
+  const partial = updateFromTrades(setup, trades.slice(0, 2), false);
+  await db.update(tradeSetups).set({ ...partial, trackingIssue: 'GAP' }).where(eq(tradeSetups.id, setup.id));
+  assert.equal((await discover()).setupId, setup.id);
+  const reviewed = await service.open(paid, setup.id);
+  assert.equal(reviewed.state, 'ACTIVE');
+  assert.equal(reviewed.trackingState, 'REVIEW');
+  assert.deepEqual(reviewed.events.map(event => event.kind), ['ENTRY', 'TP1']);
+
+  for (const [price, state] of [['110', 'TP2'], ['95', 'TP1_STOP']] as const) {
+    const terminal = updateFromTrades({ ...setup, ...partial }, [{ ...trades[2]!, p: price }], true);
+    await db.update(tradeSetups).set(terminal).where(eq(tradeSetups.id, setup.id));
+    assert.equal((await discover()).setupId, null);
+    assert.equal((await service.open(paid, setup.id)).state, state);
+  }
+});
+
+test('an admin can discard an unpublished draft while tracking is delayed and prepare another', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  const draft = await service.publish(admin.id, terms('DOGEUSDT'));
+  await db.update(setupAnalysisJobs).set({ leaseId: randomUUID() }).where(eq(setupAnalysisJobs.setupId, draft.id));
+  const discarded = await service.manage(admin.id, draft.id, 'cancel', undefined, randomUUID(), draft.version);
+  assert.equal(discarded.state, 'CANCELLED');
+  assert.equal(discarded.releasedAt, null);
+  assert.equal(discarded.events[0]?.reason, 'Unpublished draft discarded.');
+  const [job] = await db.select().from(setupAnalysisJobs).where(eq(setupAnalysisJobs.setupId, draft.id));
+  assert.equal(job?.state, 'EXHAUSTED');
+  assert.equal(job?.leaseId, null);
+  assert.notEqual((await service.publish(admin.id, terms('DOGEUSDT'))).id, draft.id);
 });
 
 test('exact trade touches record entry, TP1, and stop without guessing across a jumped zone', async () => {
@@ -212,7 +276,9 @@ test('misconfigured analysis fails visibly and admin retry requeues the same job
   assert.ok(admin);
   const setup = await service.publish(admin.id, terms('BNBUSDT'));
   const jobFilter = eq(setupAnalysisJobs.setupId, setup.id);
-  await db.update(setupAnalysisJobs).set({ nextAttemptAt: new Date(Date.now() - 86_400_000) }).where(jobFilter);
+  await db.update(setupAnalysisJobs).set({
+    nextAttemptAt: new Date(Date.now() - 86_400_000), promptVersion: 'short-admin-analysis-v1',
+  }).where(jobFilter);
   const stop = startSetupAnalysis(db, pino({ level: 'silent' }), {});
   await stop();
   const failed = await service.adminList('BNBUSDT');
