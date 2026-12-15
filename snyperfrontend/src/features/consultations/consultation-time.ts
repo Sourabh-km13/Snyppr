@@ -1,4 +1,5 @@
 import { localDay, plusDays } from '../calendar/calendar-model.ts';
+import type { Meeting } from './consultation-api.ts';
 
 // Asia/Kolkata uses UTC+05:30 for all future meeting dates.
 export function meetingInstant(day: string, time = '00:00') {
@@ -15,6 +16,15 @@ export function meetingEnd(start: string, duration: number) {
 
 export function overlaps(start: number, end: number, meeting: { startAt: string; endAt: string }) {
   return Date.parse(meeting.startAt) < end && Date.parse(meeting.endAt) > start;
+}
+
+export function calendarDayMeetings(day: string, meetings: readonly Meeting[]) {
+  const { from, to } = dayWindow(day);
+  const start = Date.parse(from);
+  const end = Date.parse(to);
+  const list = meetings.filter(meeting => overlaps(start, end, meeting));
+  const scheduledCount = list.filter(meeting => meeting.status === 'SCHEDULED').length;
+  return { list, scheduledCount };
 }
 
 export function meetingDate(value: string | number | Date, timeZone: string, style: 'full' | 'medium' = 'medium') {

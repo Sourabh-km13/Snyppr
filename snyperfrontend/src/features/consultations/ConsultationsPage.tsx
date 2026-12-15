@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/state/useAuthStore';
 import { ApiError } from '@/api/http';
 import { Button } from '@/components/workspace-ui/button';
+import { SuccessIndicator } from '@/components/motion/SuccessIndicator';
 import { consultationKey, getConsultations, requestConsultation, type Consultation, type ConsultationHistory } from './consultation-api';
 import { ConsultationError, ConsultationPagination, ConsultationSkeleton, ConsultationStatusBadge } from './ConsultationUI';
 import { meetingDate, meetingTimes } from './consultation-time';
@@ -70,7 +71,7 @@ export default function ConsultationsPage() {
     <header className="consult-page-heading"><h1 id="consult-page-heading" tabIndex={-1}>One-on-one consultations</h1>
       <p>Bring your questions to a private conversation with the Snyppr team.</p>
     </header>
-    <div className="sr-only" role="status">{notice}</div>
+    <div className="consult-request-feedback"><SuccessIndicator visible={Boolean(notice)} label={notice} /></div>
     {query.isPending && page === 1 && <ConsultationSkeleton />}
     {page === 1 && readError}
     {request.isError && !requestInForm && <ConsultationError error={request.error} />}
@@ -86,7 +87,7 @@ export default function ConsultationsPage() {
             <label htmlFor="consult-topic">What would you like to discuss? <span>Optional</span></label>
             <textarea id="consult-topic" maxLength={1000} rows={3} value={note} onChange={event => setNote(event.target.value)} placeholder="Share a topic to help the team prepare." />
             {request.isError && <ConsultationError error={request.error} />}
-            <div><Button className="consult-button" type="submit" disabled={request.isPending}>{request.isPending ? 'Submitting…' : 'Request consultation'}</Button></div>
+            <div><Button className="consult-button" type="submit" loading={request.isPending} loadingText="Submitting…">Request consultation</Button></div>
           </form> : <div className="flex flex-wrap gap-2">
             <Button asChild className="consult-button"><Link to="/subscriptions">Upgrade to Premium <ArrowUpRight aria-hidden="true" /></Link></Button>
             <Button asChild variant="outline" className="consult-button"><Link to="/contact">Contact support</Link></Button>

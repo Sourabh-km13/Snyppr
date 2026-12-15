@@ -117,9 +117,9 @@ Run `npm run db:seed:dev` after migrations with `NODE_ENV=development` and the l
 | Method and path | Response |
 | --- | --- |
 | `GET /admin/dashboard` | `200` with `users` counts for `total`, `active`, and `suspended`, and `subscriptions` counts by effective FREE, STANDARD, and PREMIUM plan |
-| `GET /admin/users` | `200` with account ID, email, full name, role, status, effective plan, and creation time |
-| `GET /admin/subscriptions` | `200` with grant ID, user ID, plan, start, effective end, scheduled end, termination reason, and creation time |
-| `GET /admin/activity` | `200` with event ID, kind, user or database actor, subject user ID, subscription ID when applicable, timestamp, and event details |
+| `GET /admin/users` | `200` with account ID, `email`, `fullName`, `phone`, role, status, effective plan, and creation time |
+| `GET /admin/subscriptions` | `200` with grant ID, user ID, `user` contact details (`fullName`, `email`, `phone`), plan, start, effective end, scheduled end, termination reason, and creation time |
+| `GET /admin/activity` | `200` with event ID, kind, user or database actor, subject user ID, subscription ID when applicable, timestamp, and event details. `subject` contains `fullName`, `email`, and `phone`. `actor` contains `fullName` and `email`. Either object is `null` when there is no corresponding user. |
 | `POST /admin/subscriptions/:id/revoke` | Accepts `{ reason }` with 1–240 characters on one line. Returns `204` after closing the current paid grant and recording the actor and reason in the same transaction. |
 
 Admin paths are relative to `/api/v1`. Lists accept one-based `page` and `limit` with defaults of `1` and `25` and a maximum limit of `100`. The envelope is `{ items, page, limit, hasMore }`, ordered by newest timestamp and then ID. Responses use `Cache-Control: no-store`. Invalid input returns `400`. Protected routes return `401` for invalid sessions and `403` for a signed-in account without the ADMIN role. Revocation returns `404` for an unknown grant and `409` for a grant outside its current paid term. Concurrent revocations commit one event. `/users/me` and entitlement checks see the new effective plan immediately.

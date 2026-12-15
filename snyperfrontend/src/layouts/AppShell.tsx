@@ -1,7 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Topbar } from './Topbar';
-import { ToastContainer } from '../components/feedback/Toast';
 import { GlobalSearchModal } from '../components/search/GlobalSearchModal';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -22,7 +21,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
       <GlobalSearchModal />
-      <ToastContainer />
     </div>
   );
 }

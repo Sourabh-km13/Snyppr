@@ -14,6 +14,10 @@ Signup and password recovery send codes through the configured Resend or Gmail s
 
 The app starts in dark mode and restores the user's saved theme on subsequent visits.
 
+Use the [motion design system](docs/motion-design-system.md) for shared interactions in the user and admin workspaces. Run `npm run test:motion` to check the motion tokens and notification lifecycle.
+
+In local development, **Administration → Users** shows each account's name, email, phone number, role, status, current plan, and join date. The Subscriptions and Activity tabs use the same contact details to identify the account. The revocation confirmation shows whose subscription is being ended.
+
 ## GoCharting local prototype
 
 In the normal Vite development server on `localhost` or `127.0.0.1`, the Charts workspace attempts to initialise the public GoCharting SDK demo documented in its Quick Start. No private npm token, payment, or additional configuration is needed to start that evaluation. Use seeded local development accounts. An early SDK readiness callback or transient store error is retried on the same widget first; up to three initialization attempts are made before the existing chart is shown with the final error and an explicit retry. The chart toolbar's eraser clears personal drawings for the current chart and persists the removal on this device; published setup levels are retained. The expand action enters an in-page chart focus mode on `/dashboard`, leaving pair selection and analytical tools visible. The website theme controls the chart background and the SDK's separate theme and Compare controls are removed. Setting `VITE_GOCHARTING_DEMO=false` in a local frontend environment file uses the incumbent renderer instead.

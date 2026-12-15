@@ -12,6 +12,7 @@
     "test:workspace": "node --experimental-strip-types --test src/components/search/searchPages.test.ts",
     "test:calendar": "node --experimental-strip-types --test test/calendar.test.ts",
     "test:consultations": "node --experimental-strip-types --test test/consultations.test.ts",
+    "test:motion": "node --experimental-strip-types --test test/motion.test.ts",
     "test:chatbot": "node --experimental-strip-types --test test/landingChatbot.matcher.test.ts test/landingChatbot.corpus.test.ts",
     "test:chatbot:holdout": "node --experimental-strip-types test/landingChatbot.corpus.test.ts --holdout",
     "train:chatbot": "node --experimental-strip-types scripts/train-landing-chatbot.ts --corpus test/landingChatbot.corpus.json --corpus test/landingChatbot.holdout.json --corpus test/landingChatbot.remediation-holdout.json"

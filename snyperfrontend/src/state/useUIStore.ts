@@ -4,10 +4,13 @@ export type ThemeMode = 'neo-dark' | 'neo-light';
 
 export interface ToastItem {
   id: string;
-  type: 'success' | 'danger' | 'warning' | 'info';
+  type: 'success' | 'danger' | 'warning' | 'info' | 'loading';
   message: string;
   title?: string;
+  open: boolean;
 }
+type ToastContent = Omit<ToastItem, 'id' | 'open'>;
+let nextToastId = 0;
 
 // ── Notification preferences ──────────────────────────────────────────────────
 
@@ -57,8 +60,10 @@ interface UIState {
   setGlobalSearchOpen: (open: boolean) => void;
   openModal: (modalId: string) => void;
   closeModal: () => void;
-  addToast: (toast: Omit<ToastItem, 'id'>) => void;
+  addToast: (toast: ToastContent) => string;
+  updateToast: (id: string, toast: ToastContent) => void;
   removeToast: (id: string) => void;
+  clearToast: (id: string) => void;
   /** Persist notification preferences to localStorage */
   saveNotifPrefs: (prefs: Partial<NotificationPrefs>) => void;
 }
@@ -114,14 +119,19 @@ export const useUIStore = create<UIState>((set, get) => ({
   closeModal: () => set({ activeModal: null }),
 
   addToast: (toast) => {
-    const id = `toast_${Date.now()}`;
-    set((state) => ({ toasts: [...state.toasts, { ...toast, id }] }));
-    setTimeout(() => {
-      get().removeToast(id);
-    }, 4000);
+    const id = `toast_${++nextToastId}`;
+    set((state) => ({ toasts: [...state.toasts, { ...toast, id, open: true }] }));
+    return id;
   },
 
+  updateToast: (id, toast) => set(state => ({
+    toasts: state.toasts.map(item => item.id === id && item.open ? { ...toast, id, open: true } : item),
+  })),
+
   removeToast: (id: string) =>
+    set(state => ({ toasts: state.toasts.map(item => item.id === id ? { ...item, open: false } : item) })),
+
+  clearToast: (id: string) =>
     set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
 
   saveNotifPrefs: (prefs: Partial<NotificationPrefs>) => {

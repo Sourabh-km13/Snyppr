@@ -1,7 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { Dialog } from 'radix-ui';
-import { X } from 'lucide-react';
+import { useState } from 'react';
 import { Button } from '@/components/workspace-ui/button';
+import { AnimatedContent } from '@/components/motion/AnimatedContent';
 import type { Consultation, ConsultationStatus } from './consultation-api';
 import './consultations.css';
 
@@ -10,7 +9,9 @@ const labels: Record<ConsultationStatus, string> = {
 };
 
 export function ConsultationStatusBadge({ status, label }: { status: ConsultationStatus; label?: string }) {
-  return <span className="consult-status" data-status={status}>{label ?? labels[status]}</span>;
+  const text = label ?? labels[status];
+  return <AnimatedContent as="span" className="consult-status" data-status={status}
+    transitionKey={text} mode="fade">{text}</AnimatedContent>;
 }
 
 export function AdminConsultationStatus({ record }: { record: Consultation }) {
@@ -49,26 +50,4 @@ export function ConsultationPagination({ page, hasMore, loading = false, onPage,
     <span role="status">{loading ? `Loading page ${page}…` : `Page ${page}`}</span>
     <Button variant="outline" className="consult-button" aria-disabled={!hasNext} onClick={() => { if (hasNext) move(page + 1); }}>Next</Button>
   </nav>;
-}
-
-export function ConsultationDialog({ title, description, children, busy = false, close }: {
-  title: string; description: string; children: ReactNode; busy?: boolean; close: () => void;
-}) {
-  const trigger = useRef(document.activeElement instanceof HTMLElement ? document.activeElement : null);
-  return <Dialog.Root open onOpenChange={open => { if (!open && !busy) close(); }}>
-    <Dialog.Portal container={document.querySelector<HTMLElement>('.trading-workspace')}>
-      <Dialog.Overlay className="consult-overlay" />
-      <Dialog.Content className="consult-dialog" onEscapeKeyDown={event => { if (busy) event.preventDefault(); }}
-        onCloseAutoFocus={event => {
-          event.preventDefault();
-          if (trigger.current?.isConnected) trigger.current.focus();
-          else document.getElementById('consult-page-heading')?.focus();
-        }}>
-        <header className="consult-dialog-heading"><div><Dialog.Title>{title}</Dialog.Title><Dialog.Description>{description}</Dialog.Description></div>
-          <Dialog.Close asChild><Button className="consult-icon" variant="ghost" aria-label="Close dialog" disabled={busy}><X aria-hidden="true" /></Button></Dialog.Close>
-        </header>
-        {children}
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dayWindow, meetingEnd, meetingInstant, meetingTimes, overlaps } from '../src/features/consultations/consultation-time.ts';
+import { calendarDayMeetings, dayWindow, meetingEnd, meetingInstant, meetingTimes, overlaps } from '../src/features/consultations/consultation-time.ts';
+import type { Meeting } from '../src/features/consultations/consultation-api.ts';
 
 test('scheduling uses Kolkata dates and previews a meeting crossing midnight', () => {
   const start = meetingInstant('2026-12-18', '23:45');
@@ -16,4 +17,15 @@ test('calendar availability blocks intersections and permits adjacent slots', ()
   assert.equal(overlaps(time('10:45'), time('11:15'), meeting), true);
   assert.equal(overlaps(time('11:00'), time('11:30'), meeting), false);
   assert.equal(overlaps(time('10:00'), time('10:30'), meeting), false);
+});
+
+test('calendar marks scheduled days across midnight and leaves completed-only days unmarked', () => {
+  const scheduled: Meeting = { id: 'scheduled', name: 'Scheduled', status: 'SCHEDULED',
+    startAt: meetingInstant('2026-12-18', '23:45'), endAt: meetingInstant('2026-12-19', '00:15'), durationMinutes: 30 };
+  const completed: Meeting = { id: 'completed', name: 'Completed', status: 'COMPLETED',
+    startAt: meetingInstant('2026-12-17', '23:30'), endAt: meetingInstant('2026-12-18'), durationMinutes: 30 };
+
+  assert.deepEqual(calendarDayMeetings('2026-12-17', [completed, scheduled]), { list: [completed], scheduledCount: 0 });
+  assert.deepEqual(calendarDayMeetings('2026-12-18', [completed, scheduled]), { list: [scheduled], scheduledCount: 1 });
+  assert.deepEqual(calendarDayMeetings('2026-12-19', [completed, scheduled]), { list: [scheduled], scheduledCount: 1 });
 });

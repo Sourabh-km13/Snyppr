@@ -38,6 +38,8 @@
   --desk-purple-bg: color-mix(in srgb, var(--brand-primary) 12%, var(--desk-panel));
   --desk-up: #167965;
   --desk-down: #b84e41;
+  --desk-warning: #865c00;
+  --desk-info: #285da5;
 }
 :root[data-theme="neo-dark"] {
   --desk-bg: #141515;
@@ -51,6 +53,8 @@
   --desk-purple: var(--brand-primary);
   --desk-up: #60c3ac;
   --desk-down: #e38d7e;
+  --desk-warning: #fbbf24;
+  --desk-info: #78a9f5;
 }
 .trading-workspace, [data-slot="dropdown-menu-content"] {
   font-family: "IBM Plex Sans", system-ui, sans-serif;
