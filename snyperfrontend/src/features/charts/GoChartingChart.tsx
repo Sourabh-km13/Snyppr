@@ -15,6 +15,7 @@ import { createChartStartup } from './gocharting-startup';
 import { chartThemeOptions, chartToolbarFits } from './chart-workspace-policy';
 import { findMarket, formatPrice, resolveInterval, sdkInterval, sdkSymbol, type Market } from './market-domain';
 import { setupLevelPalette, setupLevels } from './setup-levels';
+import { ChartSkeleton } from './ChartLoading';
 
 type Props = MarketChartProps & { onFailure: (message: string) => void; fullscreenRoot: RefObject<HTMLDivElement | null>; recovering: boolean };
 function primaryChart(widget: GoChartingWidget) { return widget.chart(0) ?? widget.activeChart(); }
@@ -484,7 +485,7 @@ export default function GoChartingChart(props: Props) {
     {ready && (toolbarMount ? createPortal(controls, toolbarMount) : <div className="gocharting-control-fallback">{controls}</div>)}
     <div className="gocharting-surface" data-chart-area>
       <div id={hostId} ref={host} className="gocharting-sdk-host" />
-      {(!ready || loadedContext !== `${market.symbol}:${interval}`) && <div className="chart-loading-state" role="status"><span className="chart-loading-spinner" aria-hidden="true" /><p>{ready ? `Loading ${market.coin}/USDT` : props.recovering ? 'Reconnecting GoCharting' : 'Loading GoCharting'}</p><small>{ready ? `Preparing ${interval} candle history` : 'Connecting the technical analysis workspace'}</small></div>}
+      {(!ready || loadedContext !== `${market.symbol}:${interval}`) && <ChartSkeleton tools label={ready ? `Loading ${market.coin}/USDT candles…` : props.recovering ? 'Reconnecting chart…' : 'Loading chart…'} />}
     </div>
     {historyError && <div className="chart-notice" role="status"><span>{historyError}</span><Button variant="outline" size="sm" onClick={() => { props.onRetry(); setRetry(value => value + 1); }}>Retry chart</Button></div>}
     {status && <p className="chart-notice" role="status">{status}</p>}

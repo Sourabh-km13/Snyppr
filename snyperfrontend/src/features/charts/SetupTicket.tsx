@@ -1,17 +1,19 @@
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, ChevronDown } from 'lucide-react';
+import { lazy, Suspense, useEffect, useId, useState } from 'react';
+import { ArrowDownRight, ArrowUpRight, ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { formatPrice, type Interval, type Market } from './market';
 import { multiple, percent, readableDate, setupLabels, setupPricePrecision, type Setup } from './setup-api';
-import { entryGauge, rewardMultiple, type LevelFocus } from './setup-levels';
+import { entryGauge, rewardMultiple } from './setup-levels';
+import { SetupSkeleton } from './ChartLoading';
 
 const SetupAnalysis = lazy(() => import('./SetupAnalysis'));
+const TradeJourney = lazy(() => import('./TradeJourney'));
 
 type Props = {
   setup: Setup; market: Market; quote?: number; interval: Interval;
   context: { averageRange: number; structure: string } | null;
-  detailed: boolean; toggleDetails: () => void; levelsVisible: boolean; toggleLevels: () => void;
-  selectedLevel?: LevelFocus; onSelectLevel: (level: LevelFocus) => void;
+  detailed: boolean; toggleDetails: () => void;
+  journey?: boolean; toggleJourney?: () => void;
   selectInterval: (interval: Interval) => void;
 };
 const notices = {
@@ -20,16 +22,11 @@ const notices = {
 };
 
 export function SetupTicket({ setup, market, quote, interval, context, detailed, toggleDetails,
-  levelsVisible, toggleLevels, selectedLevel, onSelectLevel, selectInterval }: Props) {
+  selectInterval, journey, toggleJourney }: Props) {
   const analysisId = useId();
+  const journeyId = useId();
   const [analysisOpened, setAnalysisOpened] = useState(detailed);
   useEffect(() => { if (detailed) setAnalysisOpened(true); }, [detailed]);
-  const expand = useRef<HTMLButtonElement>(null);
-  const requested = useRef(false);
-  useLayoutEffect(() => {
-    if (requested.current && detailed) expand.current?.scrollIntoView({ block: 'start' });
-    requested.current = false;
-  }, [detailed]);
   const explanation = setup.explanation;
   if (!explanation) return null;
   const precision = setupPricePrecision(setup.tickSize, market.precision);
@@ -41,14 +38,7 @@ export function SetupTicket({ setup, market, quote, interval, context, detailed,
   const range = Number(setup.entryLow) !== Number(setup.entryHigh);
   const entryPrice = (value: string) => Number(value).toLocaleString(undefined, { maximumFractionDigits: precision });
   const entry = entryPrice(setup.entryLow) + (range ? ' – ' + entryPrice(setup.entryHigh) : '');
-
-  function levelProps(level: LevelFocus) {
-    return {
-      type: 'button' as const,
-      'aria-pressed': selectedLevel === level,
-      onClick: () => onSelectLevel(level),
-    };
-  }
+  const journeyAvailable = Boolean(setup.releasedAt && !setup.closedAt && toggleJourney);
 
   return <article className="setup-ticket" data-side={setup.direction}>
     <div className="ticket-heading">
@@ -58,10 +48,10 @@ export function SetupTicket({ setup, market, quote, interval, context, detailed,
       </span>
     </div>
     <section className="ticket-entry">
-      <button {...levelProps('entry')} className="ticket-entry-level">
+      <div className="ticket-entry-level">
         <span><span>Entry zone <small>USDT</small></span><span className="ticket-direction"><Arrow size={16} aria-hidden="true" />{setup.direction === 'LONG' ? 'Long' : 'Short'}</span></span>
         <strong className="ticket-figure">{entry}</strong>
-      </button>
+      </div>
       {gauge ? <>
         <span className="ticket-distance">Distance from entry
           <b>{gauge.distance === 0 ? 'In zone' : percent(Math.abs(gauge.distance)) + (gauge.distance > 0 ? ' above' : ' below')}</b>
@@ -73,43 +63,53 @@ export function SetupTicket({ setup, market, quote, interval, context, detailed,
       </> : setup.state === 'WAITING' && <span>Waiting for live price…</span>}
     </section>
     {notice && <p role="status" className="ticket-warning">{notice}{setup.trackedThroughAt && ' · As of ' + readableDate(setup.trackedThroughAt)}</p>}
-    <div className="ticket-levels">
-      <div className="ticket-level-head" aria-hidden="true"><span>Level</span><span>Price</span><span>Move</span><span>R:R</span></div>
-      {([['targetOne', 'TP1'], ['targetTwo', 'TP2'], ['stop', 'Stop']] as const).map(([key, label]) => {
-        const value = setup[key];
-        const ratio = key === 'stop' ? null : rewardMultiple(setup.reference, setup.stop, value);
-        const movement = Math.abs(Number(value) - reference) / reference;
-        return <button {...levelProps(key)} key={key} data-level={key === 'stop' ? 'stop' : 'target'}>
-          <span><i aria-hidden="true" className="setup-level-swatch" />{label}</span>
-          <strong>{price(value)}</strong>
-          <span>{key === 'stop' ? '−' : '+'}{percent(movement)}</span>
-          <span>{ratio === null ? '–' : multiple(ratio)}</span>
-        </button>;
-      })}
-    </div>
+    <table className="ticket-levels">
+      <caption className="sr-only">Trade targets and stop-loss in USDT</caption>
+      <colgroup><col /><col /><col /><col /></colgroup>
+      <thead><tr>
+        <th scope="col">Level</th><th scope="col">Price</th><th scope="col">Move</th><th scope="col"><abbr title="Risk to reward">R:R</abbr></th>
+      </tr></thead>
+      <tbody>
+        {([['targetOne', 'TP1'], ['targetTwo', 'TP2'], ['stop', 'Stop']] as const).map(([key, label]) => {
+          const value = setup[key];
+          const ratio = key === 'stop' ? null : rewardMultiple(setup.reference, setup.stop, value);
+          const movement = Math.abs(Number(value) - reference) / reference;
+          return <tr key={key} data-level={key === 'stop' ? 'stop' : 'target'}>
+            <th scope="row"><span><i aria-hidden="true" className="setup-level-swatch" />{label}</span></th>
+            <td className="ticket-level-price">{price(value)}</td>
+            <td>{key === 'stop' ? '−' : '+'}{percent(movement)}</td>
+            <td>{ratio === null ? '–' : multiple(ratio)}</td>
+          </tr>;
+        })}
+      </tbody>
+    </table>
     <div className="ticket-meta">
       <span className="ticket-reference">Reference entry <span>{price(reference)}</span></span>
-      <button type="button" className="ticket-text-action" aria-pressed={levelsVisible} onClick={toggleLevels}>
-        <ChartNoAxesCombined size={14} aria-hidden="true" /> Chart levels
-      </button>
+      {setup.state === 'WAITING' && setup.deadline && <span className="ticket-trigger">Entry deadline <time dateTime={setup.deadline}>{readableDate(setup.deadline)}</time></span>}
     </div>
-    {setup.state === 'WAITING' && setup.deadline && <p className="ticket-trigger">Entry deadline {readableDate(setup.deadline)}</p>}
     <section className="ticket-thesis">
       <h3>Why this setup</h3>
-      <p className={detailed ? undefined : 'line-clamp-3'}>{explanation.thesis}</p>
+      <p>{explanation.thesis}</p>
     </section>
-    <button ref={expand} className="ticket-expand" type="button" aria-expanded={detailed} aria-controls={analysisId} onClick={() => {
-      requested.current = true;
-      toggleDetails();
-    }}>
+    <button className="ticket-expand" type="button" aria-expanded={detailed} aria-controls={analysisId} onClick={toggleDetails}>
       {detailed ? 'Hide detailed analysis' : 'View detailed analysis'}<ChevronDown size={16} aria-hidden="true" />
     </button>
     <div id={analysisId} className="ticket-analysis" hidden={!detailed}>
-      {(detailed || analysisOpened) && <Suspense fallback={<p className="ticket-caption" role="status">Loading analysis…</p>}>
-        <SetupAnalysis setup={setup} coin={market.coin} precision={precision} interval={interval} context={context}
-          selectedLevel={selectedLevel} onSelectLevel={onSelectLevel} selectInterval={selectInterval} />
+      {(detailed || analysisOpened) && <Suspense fallback={<SetupSkeleton label="Loading analysis…" />}>
+        <SetupAnalysis setup={setup} precision={precision} interval={interval} context={context}
+          selectInterval={selectInterval} />
       </Suspense>}
     </div>
+    {journeyAvailable && <>
+      <button type="button" className="ticket-expand ticket-journey-toggle" aria-expanded={!!journey} aria-controls={journeyId} onClick={toggleJourney}>
+        Trade journey <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      <div id={journeyId} hidden={!journey}>
+        {journey && <Suspense fallback={<SetupSkeleton label="Loading trade journey…" />}>
+          <TradeJourney setup={setup} precision={precision} />
+        </Suspense>}
+      </div>
+    </>}
     {setup.closedAt && <Link className="inline-flex min-h-11 items-center" to="/performance">View performance <ArrowUpRight size={16} /></Link>}
   </article>;
 }

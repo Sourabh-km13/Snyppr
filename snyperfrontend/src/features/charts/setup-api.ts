@@ -13,14 +13,14 @@ export type SetupSummary = {
 export type Setup = SetupSummary & {
   entryLow: string; entryHigh: string; targetOne: string; targetTwo: string; stop: string; reference: string; deadline: string | null;
   explanation: {
-    thesis: string; evidence: string; entry: string; invalidation: string;
+    thesis: string; evidence: string; entry: string; invalidation: string; analysis?: string;
     hourly?: {
       closedAt: string;
       trend?: { ema20: number; ema50: number; interpretation: string };
       volume?: { relative: number; interpretation: string };
     };
   } | null;
-  adminAnalysis: string | null;
+  adminAnalysis?: string | null;
   analysisInterval?: string | null; invalidationNote?: string | null;
   venue: string; marketType: string; tickSize: string; termsRevision: number; version: number;
   trackingState: 'CURRENT' | 'STALE' | 'RECONCILING' | 'REVIEW' | 'CLOSED';

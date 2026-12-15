@@ -8,6 +8,12 @@ The supported catalog is the existing eight Binance Spot USDT pairs. The custome
 
 ## Customer setup ticket
 
+Find setup starts the API request immediately and allows four seconds for the searching animation on successful checks. A delayed response gets a plain status message and a request timeout allows recovery with the same check ID. The separately loaded Trade journey is available through `journey=1` only for a published open setup on the selected pair. Opening either disclosure pushes down the following content and closes the other. Below the desktop rail breakpoint, the setup follows the document scroll. On a full-height desktop layout, the panel body scrolls within the rail.
+
+Admin Charts renders the customer ticket directly for review before approval. The Charts navigation opens Admin Charts for verified admins, and explicit setup and archive links keep their review destination. Admins can discard a private draft and prepare a replacement for that pair. Published setup controls open in a separate dialog via Manage setup. The deadline picker uses the browser's local time and submits an ISO timestamp. [Thinking Orbs](https://github.com/Jakubantalik/thinking-orbs) indicates customer checks and admin analysis.
+
+The Charts route skeleton reserves the instrument strip, chart frame and quote/setup rail at their workspace breakpoints. The chart loading state uses the same plot area as the live chart and shows neutral tool and axis placeholders without prices or candle shapes. Loading, history and reconnect messages reflect the existing chart state. The skeleton stays still in both themes.
+
 Published setups remain available in Find setup while their confirmed state is waiting or active. Tracking delays show the last confirmed status and timestamp. After a final outcome the current chart removes the ticket and setup levels. The panel links to the explicit archived view.
 
 While waiting for entry, the proximity gauge shows the live quote relative to the published zone. The band has a fixed visual width and distances outside the zone compress relative to the stop distance. The percentage uses the actual nearest edge. The marker disappears when the ticker is unavailable. A quote alone never changes the confirmed setup state.
@@ -58,7 +64,7 @@ The coin buttons stay in one horizontally scrollable row with recognizable marks
 
 Admin Charts groups direction, entry zone, targets, stop-loss and short analysis. Preview and Generate analysis stay visible beside the desktop chart. Optional details include the analysis timeframe, an admin invalidation note and an entry deadline. After generation, the admin reviews the same details shown to customers and uses **Approve and publish** to release them. The setup stays private during automatic retries. **Retry analysis** requeues the same setup if the job stops without a valid draft.
 
-The customer panel shows status, direction and prices first. Setup details expand to show the shared AI refinement, original admin notes, context, planned reward to risk and tracking history.
+The customer panel shows status, direction and prices first. The entry, targets and stop-loss are read-only and do not change the chart on interaction. Detailed analysis expands to show the approved explanation, verified market evidence, entry and stop conditions, and planned reward to risk. Original analyst notes and invalidation notes are private to verified admins.
 
 Preview and Generate analysis validate the complete price setup. A long requires the stop below the entry low, TP1 above the entry high, and TP2 above TP1. A short requires the stop above the entry high, TP1 below the entry low, and TP2 below TP1. Field messages identify the invalid price and the API also checks Binance tick size when preparing a setup.
 

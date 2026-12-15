@@ -42,7 +42,7 @@ export const tradeSetups = pgTable('trade_setups', {
   analysisInterval: text('analysis_interval'),
   invalidationNote: text('invalidation_note'),
   explanation: jsonb().$type<{
-    thesis: string; evidence: string; entry: string; invalidation: string;
+    thesis: string; evidence: string; entry: string; invalidation: string; analysis?: string;
     hourly?: {
       closedAt: string;
       trend?: { ema20: number; ema50: number; interpretation: string };

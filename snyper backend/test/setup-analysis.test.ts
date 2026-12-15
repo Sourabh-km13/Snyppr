@@ -16,7 +16,11 @@ const rows = Array.from({ length: 121 }, (_, index) => {
   return [at, '100', '105', '99', '103', '12', at + hour - 1];
 });
 const context = prepareSetupContext(setup, rows);
-const valid = { summary: 'The administrator is watching for a pullback into the entry zone.', evidenceIds: ['trend'] };
+const valid = {
+  summary: 'Support in the entry zone would make a pullback worth watching.',
+  analysis: 'The hourly trend measures are close, which gives limited support for a directional move.',
+  evidenceIds: ['trend'],
+};
 
 test('explanations use closed contiguous evidence and reject unknown claims and invented numbers', () => {
   assert.equal(context.note, setup.adminAnalysis);
@@ -24,13 +28,18 @@ test('explanations use closed contiguous evidence and reject unknown claims and 
   assert.throws(() => prepareSetupContext(setup, rows.slice(0, -2)));
   assert.equal(validateSetupExplanation(context, { ...valid, evidenceIds: ['unobserved'] }), null);
   assert.equal(validateSetupExplanation(context, { ...valid, summary: 'Price reached 300 yesterday.' }), null);
+  assert.equal(validateSetupExplanation(context, { ...valid, analysis: 'Price reached 300 yesterday.' }), null);
+  assert.equal(validateSetupExplanation(context, { ...valid, summary: context.note }), null);
+  assert.equal(validateSetupExplanation(context, { ...valid, evidenceIds: [] }), null);
+  assert.equal(validateSetupExplanation(context, { ...valid, evidenceIds: [], analysis: '' })?.analysis, undefined);
+  assert.equal(validateSetupExplanation(context, valid)?.analysis, valid.analysis);
   assert.equal(validateSetupExplanation(context, valid)?.evidence, context.observations[0]?.text);
   const hourly = validateSetupExplanation(context, valid)?.hourly;
   assert.equal(hourly?.closedAt, new Date(start).toISOString());
   assert.equal(hourly?.trend?.ema20, 103);
   assert.equal(hourly?.trend?.ema50, 103);
   assert.equal(hourly?.volume, undefined);
-  const volumeOnly = validateSetupExplanation(context, { ...valid, evidenceIds: ['volume'] })?.hourly;
+  const volumeOnly = validateSetupExplanation(context, { ...valid, analysis: 'Volume offers limited confirmation.', evidenceIds: ['volume'] })?.hourly;
   assert.equal(volumeOnly?.volume?.relative, 1);
   assert.equal(volumeOnly?.trend, undefined);
   const { measurements, ...legacy } = context;

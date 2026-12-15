@@ -58,15 +58,15 @@ function trackingState(setup: Setup) {
   return 'CURRENT';
 }
 
-export const detail = (setup: Setup) => ({
+export const detail = (setup: Setup, includePrivate = true) => ({
   ...summary(setup), deadline: setup.deadline, entryLow: setup.entryLow, entryHigh: setup.entryHigh,
   reference: setup.direction === 'LONG' ? setup.entryLow : setup.entryHigh,
   targetOne: setup.targetOne, targetTwo: setup.targetTwo, stop: setup.stop,
   venue: setup.venue, marketType: setup.marketType, tickSize: setup.tickSize, termsRevision: 1, version: setup.version,
   trackingState: trackingState(setup), trackedThroughAt: setup.trackedThroughAt,
   events: setup.events.map(({ actor: _actor, ...event }, index) => ({ ...event, sequence: index + 1 })),
-  adminAnalysis: setup.adminAnalysis, explanation: setup.explanation,
-  analysisInterval: setup.analysisInterval, invalidationNote: setup.invalidationNote,
+  explanation: setup.explanation, analysisInterval: setup.analysisInterval,
+  ...(includePrivate ? { adminAnalysis: setup.adminAnalysis, invalidationNote: setup.invalidationNote } : {}),
 });
 
 type ManagementResult = ReturnType<typeof detail> & {
@@ -128,7 +128,7 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
     if (!record) throw fail(404, 'SETUP_NOT_FOUND', 'This setup could not be found.');
     const { setup, analysis } = record;
     if (!adminAccess) requireSharedAnalysis(setup);
-    return { ...detail(setup), analysisStatus: setup.explanation ? 'READY' : analysis ?? 'PENDING' };
+    return { ...detail(setup, adminAccess), analysisStatus: setup.explanation ? 'READY' : analysis ?? 'PENDING' };
   }
 
   async function analytics(period: '30d' | '90d' | 'all', adminAccess = false) {
@@ -225,8 +225,10 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
       if (row.version !== expectedVersion) throw fail(409, 'SETUP_CHANGED', 'The setup changed. Review its latest status before trying again.');
       const now = new Date();
       const version = row.version + 1;
+      const discardDraft = action === 'cancel' && !row.releasedAt && !row.closedAt
+        && openStates.some(state => state === row.state);
       const kind = action === 'cancel' && row.state === 'WAITING' ? 'CANCELLED'
-        : action === 'close' && row.state === 'ACTIVE' ? 'MANUALLY_CLOSED' : null;
+        : row.state === 'ACTIVE' && (action === 'close' || discardDraft) ? 'MANUALLY_CLOSED' : null;
       let values: Partial<Setup>;
       if (action === 'release' || action === 'retry_analysis') {
         if (row.releasedAt || !openStates.some(state => state === row.state) || row.closedAt
@@ -249,11 +251,16 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
       } else if (kind) {
         const tracking = trackingState(row);
         // An administrator can resolve an unrecoverable active case as a manual closure with a reason.
-        if (tracking !== 'CURRENT' && !(kind === 'MANUALLY_CLOSED' && tracking === 'REVIEW')) {
+        if (!discardDraft && tracking !== 'CURRENT' && !(kind === 'MANUALLY_CLOSED' && tracking === 'REVIEW')) {
           throw fail(503, 'SETUP_TRACKING_UNAVAILABLE', 'Tracking is catching up. Review the current setup before closing it.');
         }
-        const event: SetupEvent = { kind, time: now.toISOString(), actor: userId, reason: kind === 'MANUALLY_CLOSED' ? reason : undefined };
+        const event: SetupEvent = { kind, time: now.toISOString(), actor: userId,
+          reason: discardDraft ? 'Unpublished draft discarded.' : kind === 'MANUALLY_CLOSED' ? reason : undefined };
         values = { state: kind, events: [...row.events, event], closedAt: now, version };
+        if (discardDraft) {
+          await tx.update(setupAnalysisJobs).set({ state: 'EXHAUSTED', leaseId: null, completedAt: now })
+            .where(and(eq(setupAnalysisJobs.setupId, id), eq(setupAnalysisJobs.state, 'PENDING')));
+        }
       } else if (deadline && row.state === 'WAITING') {
         if (deadline <= now) throw fail(400, 'deadline', 'Choose an entry deadline in the future.');
         values = { deadline, version };

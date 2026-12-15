@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ChevronDown, Eye, EyeOff, LoaderCircle } from 'lucide-react';
+import { ArrowDown, ChevronDown, Eye, EyeOff, LoaderCircle, X } from 'lucide-react';
 import { useBeforeUnload, useBlocker, useSearchParams } from 'react-router-dom';
 import { ApiError } from '@/api/http';
 import { Button } from '@/components/workspace-ui/button';
@@ -8,8 +8,13 @@ import { loadAccount, useAuthStore } from '@/state/useAuthStore';
 import { MarketChart } from '../charts/MarketChart';
 import { InstrumentQuote } from '../charts/InstrumentControls';
 import { SetupDetails } from '../charts/SetupDetails';
+import { SetupTicket } from '../charts/SetupTicket';
+import { SetupSkeleton } from '../charts/ChartLoading';
+import { ThinkingStatus } from '../charts/ThinkingStatus';
 import { intervals, markets, useMarketFeed, type Market } from '../charts/market';
-import { readableDate, setupRequest, type Setup, type SetupTerms } from '../charts/setup-api';
+import { recentMarketContext } from '../charts/setup-levels';
+import { readableDate, setupLabels, setupRequest, type Setup, type SetupTerms } from '../charts/setup-api';
+import { SetupDeadline } from './SetupDeadline';
 import { setupPriceFields as fields, validateSetupPrices, type SetupPriceField } from './setup-price-validation';
 
 const directions = [['LONG', 'Long'], ['SHORT', 'Short']] as const;
@@ -23,7 +28,7 @@ type ManagementAttempt = Attempt & { version: number };
 type ManagementAction = 'deadline' | 'cancel' | 'close' | 'release' | 'retry_analysis';
 
 function focusField(form: HTMLFormElement, field: string) {
-  const input = form.elements.namedItem(field);
+  const input = field === 'deadline' ? form.querySelector('[data-deadline-trigger]') : form.elements.namedItem(field);
   if (!(input instanceof HTMLElement)) return;
   const details = input.closest('details');
   if (details) details.open = true;
@@ -32,8 +37,16 @@ function focusField(form: HTMLFormElement, field: string) {
 
 function showIssue(error: unknown, form: HTMLFormElement, setIssue: (issue: Issue) => void) {
   const field = error instanceof ApiError ? error.code : '';
-  setIssue({ field, message: error instanceof Error ? error.message : 'Could not save this setup.' });
+  setIssue({ field, message: setupErrorMessage(error, 'Could not save this setup.') });
   focusField(form, field);
+}
+
+function setupErrorMessage(error: unknown, fallback: string) {
+  if ((error instanceof ApiError && error.status >= 500 && !error.code) ||
+      (error instanceof Error && error.message === 'Could not reach Snyper. Try again.')) {
+    return 'The setup service is unreachable. Retry when it reconnects.';
+  }
+  return error instanceof Error ? error.message : fallback;
 }
 
 function FieldError({ issue, field }: { issue?: Issue; field: string }) {
@@ -60,6 +73,7 @@ function PublicationForm({ market, publish, previewChange }: { market: Market; p
   const [validateAll, setValidateAll] = useState(false);
   const attempt = useRef<Attempt | undefined>(undefined);
   const submitting = useRef(false);
+  const stayOnDraft = useRef<HTMLButtonElement>(null);
   const priceIssues = validateSetupPrices(values, direction);
   const invalidPrice = fields.find(field => priceIssues[field]);
   const dirty = Object.values(values).some(value => value.trim()) || direction !== 'LONG'
@@ -71,10 +85,8 @@ function PublicationForm({ market, publish, previewChange }: { market: Market; p
   });
   useBeforeUnload(event => { if (dirty) event.preventDefault(); });
   useEffect(() => {
-    if (blocker.state !== 'blocked') return;
-    if (window.confirm('Discard this unpublished setup?')) blocker.proceed();
-    else blocker.reset();
-  }, [blocker]);
+    if (blocker.state === 'blocked') stayOnDraft.current?.focus();
+  }, [blocker.state]);
   useEffect(() => {
     previewChange(preview && !invalidPrice ? { symbol: market.symbol, terms: values } : undefined);
   }, [market.symbol, preview, previewChange, values, invalidPrice]);
@@ -167,12 +179,12 @@ function PublicationForm({ market, publish, previewChange }: { market: Market; p
         {priceField('stop', 'Stop-loss', true)}
       </fieldset>
       <div className="setup-form-field setup-thesis">
-        <label htmlFor="setup-admin-analysis">Short analysis</label>
+        <label htmlFor="setup-admin-analysis">Analyst notes <span className="setup-field-hint">· Private</span></label>
         <textarea id="setup-admin-analysis" name="adminAnalysis" rows={2} maxLength={800} autoComplete="off" required
           value={analysis} onChange={event => { clearIssue('adminAnalysis'); setAnalysis(event.target.value); }} placeholder="What supports this trade?…"
           aria-describedby={issue?.field === 'adminAnalysis' ? 'setup-error-adminAnalysis setup-analysis-help' : 'setup-analysis-help'}
           aria-invalid={issue?.field === 'adminAnalysis' || undefined} />
-        <p id="setup-analysis-help" className="setup-field-hint">You’ll review the AI draft before publishing.</p>
+        <p id="setup-analysis-help" className="setup-field-hint">These notes help draft the customer analysis.</p>
         <FieldError issue={issue} field="adminAnalysis" />
       </div>
       <details className="setup-disclosure">
@@ -188,7 +200,7 @@ function PublicationForm({ market, publish, previewChange }: { market: Market; p
             <FieldError issue={issue} field="analysisInterval" />
           </div>
           <div className="setup-form-field">
-            <label htmlFor="setup-invalidation">Invalidation note</label>
+            <label htmlFor="setup-invalidation">Invalidation note <span className="setup-field-hint">· Private</span></label>
             <textarea id="setup-invalidation" name="invalidationNote" rows={2} maxLength={240} autoComplete="off"
               value={invalidationNote} onChange={event => { clearIssue('invalidationNote'); setInvalidationNote(event.target.value); }}
               placeholder="What would make you reconsider the trade?…" {...errorProps(issue, 'invalidationNote')} />
@@ -196,14 +208,26 @@ function PublicationForm({ market, publish, previewChange }: { market: Market; p
           </div>
           <div className="setup-form-field">
             <label htmlFor="setup-deadline">Entry deadline</label>
-            <input id="setup-deadline" name="deadline" type="datetime-local" autoComplete="off" value={deadline}
-              onChange={event => { clearIssue('deadline'); setDeadline(event.target.value); }} {...errorProps(issue, 'deadline')} />
+            <SetupDeadline id="setup-deadline" value={deadline}
+              onChange={value => { clearIssue('deadline'); setDeadline(value); }} {...errorProps(issue, 'deadline')} />
             <FieldError issue={issue} field="deadline" />
           </div>
         </div>
       </details>
     </div>
     <div className="setup-panel-footer setup-publication-footer">
+      {blocker.state === 'blocked' ? <section className="setup-confirmation" aria-label="Leave this draft">
+        <h4>Discard your changes?</h4>
+        <p>Your draft has unsaved edits.</p>
+        <div>
+          <Button type="button" variant="ghost" ref={stayOnDraft} onClick={event => {
+            const form = event.currentTarget.form;
+            blocker.reset();
+            window.requestAnimationFrame(() => form?.querySelector<HTMLButtonElement>('button[type=submit]')?.focus());
+          }}>Keep editing</Button>
+          <Button type="button" variant="destructive" onClick={blocker.proceed}>Discard and leave</Button>
+        </div>
+      </section> : <>
       {issue && !fields.some(field => field === issue.field) && !['adminAnalysis', ...optionalFields].includes(issue.field)
         && <p role="status" className="text-sm text-[var(--desk-down)]">{issue.message}</p>}
       <div className="setup-publication-actions">
@@ -216,6 +240,7 @@ function PublicationForm({ market, publish, previewChange }: { market: Market; p
         </Button>
         <Button type="submit" className="min-h-11" disabled={busy}>{busy && <LoaderCircle className="motion-safe:animate-spin" size={14} aria-hidden="true" />} Generate analysis</Button>
       </div>
+      </>}
     </div>
   </form>;
 }
@@ -223,31 +248,45 @@ function PublicationForm({ market, publish, previewChange }: { market: Market; p
 function ManageSetup({ setup, updated, refresh }: { setup: Setup; updated: (setup: Setup) => void; refresh: () => void }) {
   const [pendingAction, setPendingAction] = useState<ManagementAction>();
   const [issue, setIssue] = useState<Issue & { action?: ManagementAction }>();
+  const [deadline, setDeadline] = useState('');
+  const [confirming, setConfirming] = useState<{ action: 'release' | 'cancel' | 'close'; value: string; form: HTMLFormElement }>();
+  const keepButton = useRef<HTMLButtonElement>(null);
   const attempt = useRef<ManagementAttempt | undefined>(undefined);
   const submitting = useRef(false);
   const waiting = setup.state === 'WAITING';
+  const privateDraft = setup.releasedAt === null;
+  const exitAction = waiting || privateDraft ? 'cancel' : 'close';
   const reviewAction = setup.releasedAt === null && !setup.closedAt
     ? setup.explanation ? 'release' : setup.analysisStatus === 'EXHAUSTED' ? 'retry_analysis' : undefined
     : undefined;
   const reviewIssue = issue && (issue.action === 'release' || issue.action === 'retry_analysis') ? issue : undefined;
+  const exitLabel = privateDraft ? 'Discard draft' : waiting ? 'Cancel setup' : 'Close setup';
+  useEffect(() => { if (confirming) keepButton.current?.focus(); }, [confirming]);
 
-  async function manage(event: FormEvent<HTMLFormElement>, action: ManagementAction) {
+  function manage(event: FormEvent<HTMLFormElement>, action: ManagementAction) {
     event.preventDefault();
     if (submitting.current) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const value = String(fields.get(action === 'deadline' ? 'deadline' : 'reason') ?? '').trim();
+    const value = action === 'deadline' ? deadline : String(fields.get('reason') ?? '').trim();
     const date = action === 'deadline' ? new Date(value) : undefined;
     if ((date && !Number.isFinite(+date)) || (action === 'close' && !value)) {
       const field = date ? 'deadline' : 'reason';
       setIssue({ field, message: date ? 'Choose a valid entry deadline.' : 'Enter the reason for closing this setup.' });
-      const target = form.elements.namedItem(field);
-      if (target instanceof HTMLElement) target.focus();
+      focusField(form, field);
       return;
     }
-    if (action === 'release' && !window.confirm('Publish this reviewed setup and analysis to customers?')) return;
-    if ((action === 'cancel' || action === 'close') && !window.confirm(waiting ? 'Cancel this waiting setup?' : 'Close this active setup?')) return;
-    const input = { action, value: date?.toISOString() ?? value };
+    if (action === 'release' || action === 'cancel' || action === 'close') {
+      setIssue(undefined);
+      setConfirming({ action, value, form });
+      return;
+    }
+    void save(action, date?.toISOString() ?? value, form);
+  }
+
+  async function save(action: ManagementAction, value: string, form: HTMLFormElement) {
+    if (submitting.current) return;
+    const input = { action, value };
     const fingerprint = JSON.stringify(input);
     if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, id: crypto.randomUUID(), version: setup.version };
     const command = attempt.current;
@@ -258,6 +297,8 @@ function ManageSetup({ setup, updated, refresh }: { setup: Setup; updated: (setu
     try {
       updated(await setupRequest<Setup>('/admin/' + setup.id + '/manage', { ...input, requestId: command.id, expectedVersion: command.version }));
       attempt.current = undefined;
+      setConfirming(undefined);
+      if (action === 'deadline') setDeadline('');
     } catch (error) {
       showIssue(error, form, next => setIssue({ ...next, action }));
       if (error instanceof ApiError && [400, 409].includes(error.status)) attempt.current = undefined;
@@ -269,34 +310,91 @@ function ManageSetup({ setup, updated, refresh }: { setup: Setup; updated: (setu
   }
 
   if (setup.closedAt) return null;
+  const onConfirm = confirming?.action === 'release' ? 'Publish setup' : exitLabel;
   return <>
-    {reviewAction && <form onSubmit={event => { void manage(event, reviewAction); }} className="space-y-2">
-      <Button type="submit" className="min-h-11 w-full" variant={reviewAction === 'release' ? 'default' : 'outline'} disabled={!!pendingAction}>
+    {reviewAction && <form onSubmit={event => manage(event, reviewAction)} className="setup-review-primary">
+      <Button type="submit" className="min-h-11 w-full" variant={reviewAction === 'release' ? 'default' : 'outline'} disabled={!!pendingAction || !!confirming}>
         {pendingAction === reviewAction && <LoaderCircle className="motion-safe:animate-spin" size={14} aria-hidden="true" />}
         {reviewAction === 'release' ? 'Approve and publish' : 'Retry analysis'}
       </Button>
-      {reviewIssue && <p role="status" className="text-sm text-[var(--desk-down)]">{reviewIssue.message}</p>}
+      {reviewIssue && !confirming && <p role="status" className="text-sm text-[var(--desk-down)]">{reviewIssue.message}</p>}
     </form>}
-    {waiting && <form noValidate onSubmit={event => { void manage(event, 'deadline'); }} className="space-y-2">
-      <label className="block space-y-1.5 text-sm"><span>Entry deadline {setup.deadline && <span className="text-muted-foreground">· {readableDate(setup.deadline)}</span>}</span>
-        <input name="deadline" type="datetime-local" autoComplete="off" className={control} {...errorProps(issue, 'deadline')} />
-        <FieldError issue={issue} field="deadline" />
-      </label>
-      <Button type="submit" variant="outline" className="min-h-11" disabled={!!pendingAction}>
-        {pendingAction === 'deadline' && <LoaderCircle className="motion-safe:animate-spin" size={14} aria-hidden="true" />} Set deadline
+    {waiting && !privateDraft && <form noValidate onSubmit={event => manage(event, 'deadline')} className="setup-management-section">
+      <div>
+        <h4>Entry deadline</h4>
+        <p>{setup.deadline ? 'Current deadline · ' + readableDate(setup.deadline) : 'This setup has no entry deadline.'}</p>
+      </div>
+      <SetupDeadline id="manage-deadline" value={deadline} onChange={setDeadline} inDialog {...errorProps(issue, 'deadline')} />
+      <FieldError issue={issue} field="deadline" />
+      <Button type="submit" variant="outline" className="min-h-11 justify-self-start" disabled={!!pendingAction || !!confirming}>
+        {pendingAction === 'deadline' && <LoaderCircle className="motion-safe:animate-spin" size={14} aria-hidden="true" />} Save deadline
       </Button>
     </form>}
-    <form noValidate onSubmit={event => { void manage(event, waiting ? 'cancel' : 'close'); }} className="space-y-2">
-      {!waiting && <label className="block space-y-1.5 text-sm"><span>Closure reason <span className="text-muted-foreground">(shown in Performance)</span></span>
+    <form noValidate onSubmit={event => manage(event, exitAction)} className={privateDraft ? 'setup-review-exit' : 'setup-management-section setup-management-exit'}>
+      {!privateDraft && <div>
+        <h4>{waiting ? 'Cancel before entry' : 'Close active setup'}</h4>
+        <p>{waiting ? 'End tracking and remove this setup from discovery.' : 'End tracking and record the outcome in Performance.'}</p>
+      </div>}
+      {exitAction === 'close' && <label className="setup-closure-label text-sm"><span>Closure reason <span className="text-muted-foreground">(shown in Performance)</span></span>
         <textarea name="reason" maxLength={500} autoComplete="off" className={control} {...errorProps(issue, 'reason')}
           onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
         <FieldError issue={issue} field="reason" />
       </label>}
-      <Button type="submit" variant="destructive" className="min-h-11" disabled={!!pendingAction}>
-        {(pendingAction === 'cancel' || pendingAction === 'close') && <LoaderCircle className="motion-safe:animate-spin" size={14} aria-hidden="true" />} {waiting ? 'Cancel setup' : 'Close setup'}
-      </Button>
+      <Button type="submit" variant={privateDraft ? 'ghost' : 'outline'} className="min-h-11 justify-self-start" disabled={!!pendingAction || !!confirming}>{exitLabel}</Button>
     </form>
-    {issue && !reviewIssue && !['deadline', 'reason'].includes(issue.field) && <p role="status" className="text-sm text-[var(--desk-down)]">{issue.message}</p>}
+    {confirming && <section className="setup-confirmation" aria-label={onConfirm}>
+      <h4>{onConfirm}?</h4>
+      <p>{confirming.action === 'release' ? 'Customers can open this setup once you publish your review.'
+        : privateDraft ? 'The draft will be removed from this workspace.' : 'This closes tracking for the setup and records the change in Performance.'}</p>
+      {issue?.action === confirming.action && <p role="status" className="text-[var(--desk-down)]">{issue.message}</p>}
+      <div>
+        <Button type="button" variant="ghost" ref={keepButton} disabled={!!pendingAction} onClick={() => {
+          setConfirming(undefined);
+          setIssue(undefined);
+          const trigger = confirming.form.querySelector<HTMLButtonElement>('button[type=submit]');
+          window.requestAnimationFrame(() => trigger?.focus());
+        }}>Go back</Button>
+        <Button type="button" variant={confirming.action === 'release' ? 'default' : 'destructive'} disabled={!!pendingAction}
+          onClick={() => { void save(confirming.action, confirming.value, confirming.form); }}>
+          {pendingAction === confirming.action && <LoaderCircle className="motion-safe:animate-spin" size={14} aria-hidden="true" />}
+          {onConfirm}
+        </Button>
+      </div>
+    </section>}
+    {issue && !confirming && !reviewIssue && !['deadline', 'reason'].includes(issue.field) && <p role="status" className="text-sm text-[var(--desk-down)]">{issue.message}</p>}
+  </>;
+}
+
+function PublishedSetupActions({ setup, updated, refresh }: {
+  setup: Setup; updated: (setup: Setup) => void; refresh: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !dialog.current?.open) return;
+      if (event.target instanceof Element && event.target.closest('.setup-deadline-popover')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dialog.current.close();
+    };
+    // Give the top-layer dialog priority over the chart SDK's Escape handler.
+    window.addEventListener('keydown', closeOnEscape, true);
+    return () => window.removeEventListener('keydown', closeOnEscape, true);
+  }, []);
+  return <>
+    <Button type="button" variant="outline" className="min-h-11 w-full" aria-haspopup="dialog"
+      onClick={() => { dialog.current?.showModal(); setOpen(true); }}>Manage setup</Button>
+    <dialog ref={dialog} onClose={() => setOpen(false)} className="setup-manage-dialog" aria-labelledby="setup-manage-title">
+      <header>
+        <div><h3 id="setup-manage-title">Manage {setup.symbol.replace(/USDT$/, '/USDT')}</h3>
+          <p>{setup.direction === 'LONG' ? 'Long' : 'Short'} · {setupLabels[setup.state]}</p></div>
+        <form method="dialog"><Button type="submit" variant="ghost" size="icon" className="size-11" aria-label="Close dialog"><X size={18} aria-hidden="true" /></Button></form>
+      </header>
+      <div className="setup-manage-fields">
+        {open && <ManageSetup setup={setup} updated={updated} refresh={refresh} />}
+      </div>
+    </dialog>
   </>;
 }
 
@@ -310,9 +408,22 @@ export default function SetupAdminPage() {
   const client = useQueryClient();
   const market = markets.find(entry => entry.symbol === params.get('pair')) ?? markets[0];
   const interval = intervals.find(value => value === params.get('interval')) ?? '1h';
+  const detailed = params.get('analysis') === 'details';
+  const journey = !detailed && params.get('journey') === '1';
+  function setPanelOption(key: string, value?: string) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (value) next.set(key, value);
+      else next.delete(key);
+      if (value && key === 'journey') next.delete('analysis');
+      if (value && key === 'analysis') next.delete('journey');
+      return next;
+    }, { preventScrollReset: true });
+  }
   const key = ['setup-admin', userId, market.symbol];
   const result = useQuery({
     queryKey: key, queryFn: ({ signal }) => setupRequest<{ setup: Setup | null }>('/admin/pairs/' + market.symbol, undefined, signal),
+    retry: false,
     refetchInterval: query => query.state.error ? 15_000 : 5000,
   });
   const accessDenied = result.error instanceof ApiError && [401, 403].includes(result.error.status);
@@ -322,15 +433,19 @@ export default function SetupAdminPage() {
     if (!focusSetupHeading.current) return;
     focusSetupHeading.current = false;
     setupHeading.current?.focus();
-  }, [setup?.id, setup?.releasedAt, setup?.analysisStatus]);
-  const terms = setup ?? (preview?.symbol === market.symbol ? preview.terms : undefined);
+  }, [setup?.id, setup?.closedAt, setup?.releasedAt, setup?.analysisStatus]);
+  const terms = setup ? (!setup.closedAt ? setup : undefined) : preview?.symbol === market.symbol ? preview.terms : undefined;
   const feed = useMarketFeed(market, interval);
   const current = feed.stream?.price ?? feed.stream?.candle?.close ?? feed.history.data?.at(-1)?.close;
   const at = feed.stream?.tickerAt ?? feed.stream?.at;
   const freshness = feed.stream?.state === 'live' ? 'Live' : feed.stream?.state === 'stale' ? 'Reconnecting' : 'Connecting';
+  const bars = feed.history.data;
+  const candleTime = feed.stream?.candle?.time;
+  const context = useMemo(() => detailed && freshness === 'Live'
+    ? recentMarketContext(bars, interval, candleTime) : null, [detailed, freshness, bars, interval, candleTime]);
   const refresh = () => { void result.refetch(); };
   const updated = (next: Setup) => {
-    if (!setup || setup.releasedAt !== next.releasedAt || (setup.analysisStatus === 'EXHAUSTED' && next.analysisStatus === 'PENDING')) {
+    if (!setup || next.closedAt || setup.releasedAt !== next.releasedAt || (setup.analysisStatus === 'EXHAUSTED' && next.analysisStatus === 'PENDING')) {
       focusSetupHeading.current = true;
     }
     if (next.closedAt) setTerminal(next);
@@ -340,12 +455,14 @@ export default function SetupAdminPage() {
       refresh();
     });
   };
+  const selectInterval = (value: string) => setPanelOption('interval', value);
+  const showDraftActions = setup?.releasedAt === null && !setup.closedAt;
   return <div className="analysis-workspace">
     <h1 className="sr-only">Admin Charts</h1>
     <div className="analysis-chart-grid">
       <MarketChart quoteInRail market={market} interval={interval} current={current} change={feed.stream?.change} freshness={freshness} at={at}
-        onMarketChange={pair => setParams(previous => { const next = new URLSearchParams(previous); next.set('pair', pair); return next; }, { preventScrollReset: true })}
-        onIntervalChange={value => setParams(previous => { const next = new URLSearchParams(previous); next.set('interval', value); return next; }, { preventScrollReset: true })}
+        onMarketChange={pair => setParams(previous => { const next = new URLSearchParams(previous); next.set('pair', pair); next.delete('analysis'); next.delete('journey'); next.delete('levels'); return next; }, { preventScrollReset: true })}
+        onIntervalChange={selectInterval}
         bars={feed.history.data} tick={feed.stream?.candle} terms={terms} termsKey={setup && setup.id + ':' + setup.termsRevision}
         onLoadEarlier={feed.loadEarlier} loading={feed.history.isPending} error={feed.history.isError}
         onRetry={() => { feed.retryStream(); void feed.history.refetch(); }} />
@@ -356,36 +473,44 @@ export default function SetupAdminPage() {
         </section>
         <section className="analysis-panel analysis-setup-panel">
           <header className="setup-panel-heading">
-            <h2 ref={setupHeading} tabIndex={-1}>{setup ? setup.releasedAt === null ? 'Setup review' : 'Published setup' : 'New trade setup'}</h2>
+            <h2 ref={setupHeading} tabIndex={-1}>{setup?.closedAt ? setup.releasedAt ? 'Closed setup' : 'Draft closed' : setup ? setup.releasedAt === null ? 'Setup review' : 'Published setup' : 'New trade setup'}</h2>
           </header>
           {!result.isPending && !accessDenied && result.data && !setup
             ? <PublicationForm key={market.symbol} market={market} publish={updated} previewChange={setPreview} />
             : <div className="setup-panel-body space-y-3.5">
-              {result.isPending ? <p role="status">Loading setup workspace…</p>
-              : accessDenied || !result.data ? <div role="status"><p>Could not load this pair’s setup.</p><Button variant="outline" className="mt-2" onClick={refresh}>Retry</Button></div>
+              {result.isPending ? <SetupSkeleton label="Loading setup workspace…" />
+              : accessDenied || !result.data ? <div role="status"><p>{setupErrorMessage(result.error, 'Could not load this pair’s setup.')}</p><Button variant="outline" className="mt-2 min-h-11" onClick={refresh}>Retry</Button></div>
                 : setup ? <>
+                  {result.isError && <p className="ticket-warning" role="status">{setupErrorMessage(result.error, 'Could not refresh this setup.')}</p>}
                   {setup.releasedAt === null && !setup.closedAt && <div role="status" className="space-y-1 text-sm">
-                    {setup.explanation ? <>
-                      <p className="font-semibold">Ready for approval</p>
-                      <p className="text-muted-foreground">Review the AI analysis and setup details below. Customers will see this draft after you approve and publish it.</p>
-                    </> : setup.analysisStatus === 'EXHAUSTED' ? <>
+                    {setup.explanation ? <div className="setup-review-intro">
+                      <p>Customer preview <span>Private draft</span></p>
+                      <p>Review the thesis and evidence before publishing.</p>
+                    </div> : setup.analysisStatus === 'EXHAUSTED' ? <>
                       <p className="font-semibold text-[var(--desk-down)]">Analysis needs attention</p>
                       <p className="text-muted-foreground">{setup.analysisConfigurationIssue
                         ? 'Check the Groq configuration, then retry the analysis.'
                         : 'The AI workflow used all its retries. You can retry this setup.'}</p>
-                    </> : <>
-                      <p className="font-semibold">{setup.analysisRetryAt ? 'Analysis retry scheduled' : 'Preparing AI analysis…'}</p>
-                      <p className="text-muted-foreground">{setup.analysisRetryAt
-                        ? `Next attempt ${readableDate(setup.analysisRetryAt)}.`
-                        : 'This setup stays private until you approve it.'}</p>
-                    </>}
+                    </> : setup.analysisRetryAt ? <>
+                      <p className="font-semibold">Analysis retry scheduled</p>
+                      <p className="text-muted-foreground">Next attempt {readableDate(setup.analysisRetryAt)}.</p>
+                    </> : null}
                   </div>}
-                  <SetupDetails setup={setup} market={market} performancePath="/admin/performance"
-                    showDetails={setup.releasedAt !== null || Boolean(setup.explanation)} />
-                  <ManageSetup key={setup.id} setup={setup} updated={updated} refresh={refresh} />
+                  {setup.explanation && !setup.closedAt ? <SetupTicket key={setup.id} setup={setup} market={market} quote={feed.stream?.price}
+                    interval={interval} context={context} selectInterval={selectInterval}
+                    detailed={detailed} toggleDetails={() => setPanelOption('analysis', detailed ? undefined : 'details')}
+                    journey={setup.releasedAt !== null && journey}
+                    toggleJourney={setup.releasedAt !== null ? () => setPanelOption('journey', journey ? undefined : '1') : undefined} />
+                    : !setup.closedAt && setup.analysisStatus !== 'EXHAUSTED' && !setup.analysisRetryAt
+                      ? <ThinkingStatus mode="working" label="Preparing analysis…">The draft stays private until you publish it.</ThinkingStatus>
+                      : <SetupDetails setup={setup} market={market} performancePath="/admin/performance" />}
                   {setup.closedAt && <Button variant="outline" onClick={() => setTerminal(undefined)}>New setup</Button>}
                 </> : null}
             </div>}
+          {setup && !setup.closedAt && <footer className="setup-publication-footer setup-draft-actions">
+            {showDraftActions ? <ManageSetup key={setup.id} setup={setup} updated={updated} refresh={refresh} /> :
+              <PublishedSetupActions key={setup.id} setup={setup} updated={updated} refresh={refresh} />}
+          </footer>}
         </section>
       </aside>
     </div>

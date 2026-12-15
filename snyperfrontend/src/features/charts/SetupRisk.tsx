@@ -1,34 +1,10 @@
 import { useState } from 'react';
 import { formatPrice, type Interval } from './market';
-import { positionEstimate, rewardMultiple } from './setup-levels';
+import { rewardMultiple } from './setup-levels';
 import { multiple, percent, type Setup } from './setup-api';
 
-function Calculator({ entry, stop, coin }: { entry: number; stop: number; coin: string }) {
-  const [budget, setBudget] = useState('');
-  const [rate, setRate] = useState('');
-  const estimate = budget.trim() && rate.trim() ? positionEstimate(entry, stop, Number(budget), Number(rate)) : null;
-  const format = (value: number) => value.toLocaleString(undefined, { maximumSignificantDigits: 6 });
-  return <details className="setup-disclosure">
-    <summary>Position size &amp; fees</summary>
-    <div className="setup-disclosure-content grid gap-3">
-      <label className="setup-form-field">Risk budget (USDT)
-        <input name="budget" type="number" inputMode="decimal" min="0" step="any" autoComplete="off"
-          value={budget} onChange={event => setBudget(event.target.value)} />
-      </label>
-      <label className="setup-form-field">Fee per side (%)
-        <input name="fee" type="number" inputMode="decimal" min="0" step="any" autoComplete="off"
-          value={rate} onChange={event => setRate(event.target.value)} />
-      </label>
-      <output aria-live="polite">{estimate ? <>
-        <strong className="ticket-figure">{format(estimate.quantity)} {coin}</strong>
-        Estimated entry and stop fees of {format(estimate.fees)} USDT included in risk.
-      </> : budget && rate ? 'Enter a positive budget and a fee from 0 to under 100%.' : 'Enter both values to estimate size at the selected entry.'}</output>
-    </div>
-  </details>;
-}
-
-export function SetupRisk({ setup, precision, coin, volatility, interval }: {
-  setup: Setup; precision: number; coin: string; volatility: number | null; interval: Interval;
+export function SetupRisk({ setup, precision, volatility, interval }: {
+  setup: Setup; precision: number; volatility: number | null; interval: Interval;
 }) {
   const [choice, setChoice] = useState(0);
   const low = Number(setup.entryLow);
@@ -59,6 +35,5 @@ export function SetupRisk({ setup, precision, coin, volatility, interval }: {
       {volatility !== null && volatility > 0 && <p>Stop distance is {(risk / volatility).toLocaleString(undefined, { maximumSignificantDigits: 3 })}× the average true range of the last 14 closed {interval} candles.</p>}
     </div>
     <p className="ticket-caption">Full exit at one target or the stop, before fees, slippage and leverage.</p>
-    <Calculator entry={entry} stop={Number(setup.stop)} coin={coin} />
   </section>;
 }

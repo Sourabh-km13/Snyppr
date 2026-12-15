@@ -97,7 +97,11 @@ test('free checks debit once, paid checks are included and archives respect unlo
   await assert.rejects(service.open(other, a.id), { code: 'SETUP_LOCKED' });
   assert.deepEqual(freeSetup.explanation, explanation);
   assert.equal(freeSetup.analysisInterval, '4h');
-  assert.equal(freeSetup.invalidationNote, draft.invalidationNote);
+  assert.equal('invalidationNote' in freeSetup, false);
+  assert.equal('adminAnalysis' in freeSetup, false);
+  const adminSetup = await service.open(admin, a.id, true);
+  assert.equal(adminSetup.invalidationNote, draft.invalidationNote);
+  assert.equal(adminSetup.adminAnalysis, draft.adminAnalysis);
   assert.equal((await jobs()).length, 1);
   assert.equal((await jobs())[0]?.attemptCount, 0);
   await db.update(tradeSetups).set({ trackedThroughAt: new Date() }).where(eq(tradeSetups.id, a.id));
@@ -165,6 +169,21 @@ test('published setups remain findable through reconciliation, TP1 and review un
     assert.equal((await discover()).setupId, null);
     assert.equal((await service.open(paid, setup.id)).state, state);
   }
+});
+
+test('an admin can discard an unpublished draft while tracking is delayed and prepare another', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  const draft = await service.publish(admin.id, terms('DOGEUSDT'));
+  await db.update(setupAnalysisJobs).set({ leaseId: randomUUID() }).where(eq(setupAnalysisJobs.setupId, draft.id));
+  const discarded = await service.manage(admin.id, draft.id, 'cancel', undefined, randomUUID(), draft.version);
+  assert.equal(discarded.state, 'CANCELLED');
+  assert.equal(discarded.releasedAt, null);
+  assert.equal(discarded.events[0]?.reason, 'Unpublished draft discarded.');
+  const [job] = await db.select().from(setupAnalysisJobs).where(eq(setupAnalysisJobs.setupId, draft.id));
+  assert.equal(job?.state, 'EXHAUSTED');
+  assert.equal(job?.leaseId, null);
+  assert.notEqual((await service.publish(admin.id, terms('DOGEUSDT'))).id, draft.id);
 });
 
 test('exact trade touches record entry, TP1, and stop without guessing across a jumped zone', async () => {
@@ -257,7 +276,9 @@ test('misconfigured analysis fails visibly and admin retry requeues the same job
   assert.ok(admin);
   const setup = await service.publish(admin.id, terms('BNBUSDT'));
   const jobFilter = eq(setupAnalysisJobs.setupId, setup.id);
-  await db.update(setupAnalysisJobs).set({ nextAttemptAt: new Date(Date.now() - 86_400_000) }).where(jobFilter);
+  await db.update(setupAnalysisJobs).set({
+    nextAttemptAt: new Date(Date.now() - 86_400_000), promptVersion: 'short-admin-analysis-v1',
+  }).where(jobFilter);
   const stop = startSetupAnalysis(db, pino({ level: 'silent' }), {});
   await stop();
   const failed = await service.adminList('BNBUSDT');

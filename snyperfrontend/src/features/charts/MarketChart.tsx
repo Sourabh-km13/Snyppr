@@ -11,6 +11,7 @@ import type { MarketChartProps } from './chart-props';
 import { InstrumentQuote, InstrumentSelector } from './InstrumentControls';
 import { afterChartStartupFailure } from './gocharting-startup';
 import { setupLevelPalette, setupLevels } from './setup-levels';
+import { ChartSkeleton } from './ChartLoading';
 
 type Candle = Omit<DomainCandle, 'time'> & { time: UTCTimestamp };
 
@@ -73,7 +74,7 @@ export function MarketChart(props: MarketChartProps) {
   const tick = useMemo(() => props.tick ? { ...props.tick, time: props.tick.time as UTCTimestamp } : undefined, [props.tick]);
   return <div ref={workspace} className={`chart-workspace${props.quoteInRail ? ' chart-workspace-focused' : ''}`} data-focus-mode={props.quoteInRail && focusMode ? 'true' : undefined}>
     {props.onMarketChange && <InstrumentSelector market={props.market} onSelect={props.onMarketChange} />}
-    {demoAllowed && LocalGoCharting && !startup.error ? <Suspense fallback={<section className="market-frame chart-loading-state chart-loading-frame" role="status"><span className="chart-loading-spinner" aria-hidden="true" /><p>Loading chart workspace</p></section>}>
+    {demoAllowed && LocalGoCharting && !startup.error ? <Suspense fallback={<ChartSkeleton frame label="Loading chart workspace…" />}>
       <LocalGoCharting key={startup.attempt} {...props} {...focusProps} fullscreenRoot={workspace} onFailure={onFailure} recovering={startup.attempt > 0} />
     </Suspense> : <>
       {demoAllowed && startup.error && <div className="chart-notice chart-fallback-notice" role="status"><div><strong>GoCharting could not start after automatic retries</strong><p>{startup.error} The existing chart remains available.</p></div><Button variant="outline" onClick={() => setStartup({ attempt: 0, error: '' })}>Retry GoCharting</Button></div>}
@@ -500,7 +501,7 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
         <div ref={host} className="absolute inset-0" aria-hidden="true" />
         </div>
         <span ref={chartLegend} aria-hidden="true" className="pointer-events-none absolute start-3 top-2 max-w-[85%] bg-popover/85 px-1 text-[10px] whitespace-pre-wrap tabular-nums text-muted-foreground" />
-        {loading && !bars && <div role="status" className="absolute inset-0 grid place-items-center bg-popover/85 text-sm text-muted-foreground">Loading candle history…</div>}
+        {loading && !bars && <ChartSkeleton label="Loading candle history…" />}
         {error && !bars && <div role="status" className="absolute inset-0 grid place-items-center bg-popover/90 px-5 text-center">
           <div className="space-y-3 text-sm text-muted-foreground"><p>Binance candle history is unavailable.</p><Button variant="outline" onClick={onRetry}>Retry chart</Button></div>
         </div>}

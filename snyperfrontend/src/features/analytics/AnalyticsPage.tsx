@@ -22,31 +22,31 @@ export function PerformanceAnalytics() {
     ['Reached TP1', count.format(total('targetHits'))],
     ['Target hit rate', entered ? percent.format(total('targetHits') / entered) : '—'],
   ];
-  return <section aria-labelledby="analytics-title" className="rounded-lg border border-border bg-popover">
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
-      <h2 id="analytics-title" className="text-lg font-medium tracking-tight">Setup analytics</h2>
-      <nav aria-label="Analytics period" className="flex items-center gap-1">{periods.map(([key, label]) =>
+  return <section aria-labelledby="analytics-title" className="results-panel">
+    <header className="results-panel-heading">
+      <h2 id="analytics-title">Setup outcomes</h2>
+      <nav aria-label="Analytics period" className="results-period">{periods.map(([key, label]) =>
         <Button asChild variant="ghost" size="sm" key={key} className="min-h-9 aria-current:bg-muted aria-current:text-foreground pointer-coarse:min-h-11">
-          <Link aria-current={key === period ? 'true' : undefined} preventScrollReset to={'/performance?period=' + key}>{label}</Link>
+          <Link aria-current={key === period ? 'true' : undefined} preventScrollReset to={{ search: '?' + new URLSearchParams({ ...Object.fromEntries(params), period: key }) }}>{label}</Link>
         </Button>)}</nav>
     </header>
-    {report.isError ? <div role="status" className="flex items-center gap-3 p-5">Could not load analytics.<Button variant="outline" onClick={() => void report.refetch()}>Retry</Button></div> : <>
-      <dl aria-busy={report.isPending} className="grid grid-cols-2 gap-y-5 px-5 py-5 lg:grid-cols-4">
-        {metrics.map(([label, value]) => <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt>
-          <dd className="mt-1 text-3xl font-medium tracking-tight tabular-nums">{report.isPending ? '…' : value}</dd></div>)}
+    {report.isError ? <div role="status" className="results-message">Could not load analytics.<Button variant="outline" onClick={() => void report.refetch()}>Retry</Button></div> : <>
+      <dl aria-busy={report.isPending} className="results-metrics">
+        {metrics.map(([label, value]) => <div key={label}><dt>{label}</dt>
+          <dd>{report.isPending ? <><span className="sr-only">Loading…</span><i className="results-metric-skeleton" aria-hidden="true" /></> : value}</dd></div>)}
       </dl>
-      {rows.length > 0 && <div className="overflow-x-auto border-t border-border">
-        <table className="w-full min-w-[510px] text-start text-sm tabular-nums">
-          <caption className="sr-only">Closed setups by pair and direction</caption>
-          <thead className="text-muted-foreground"><tr>{['Pair', 'Direction', 'Closed', 'Reached TP1', 'Stopped'].map(label => <th className="px-5 py-2 text-start font-medium" key={label}>{label}</th>)}</tr></thead>
-          <tbody className="divide-y divide-border">{rows.map(row => <tr key={row.symbol + row.direction}>
-            <th scope="row" className="px-5 py-2 text-start font-medium">{row.symbol.replace('USDT', '/USDT')}</th>
-            <td className="px-5 py-2">{row.direction === 'LONG' ? 'Long' : 'Short'}</td>
-            {[row.closed, row.targetHits, row.stopped].map((n, i) => <td className="px-5 py-2" key={i}>{count.format(n)}</td>)}
-          </tr>)}</tbody>
-        </table>
-      </div>}
-      <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">Target hit rate is the share of entered setups that reached their first target.</p>
+      <p className="results-method">Target hit rate measures the share of entered setups that reached TP1.</p>
+      {rows.length > 0 && <details className="results-breakdown">
+        <summary>By pair and direction</summary>
+        <ul>
+          {rows.map(row => <li key={row.symbol + row.direction}>
+            <div className="results-pair"><span><strong>{row.symbol.replace(/USDT$/, '/USDT')}</strong>
+              <small>{row.direction === 'LONG' ? 'Long' : 'Short'}</small></span></div>
+            <dl>{([['Closed', row.closed], ['Reached TP1', row.targetHits], ['Stopped', row.stopped]] as const)
+              .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{count.format(value)}</dd></div>)}</dl>
+          </li>)}
+        </ul>
+      </details>}
     </>}
   </section>;
 }
