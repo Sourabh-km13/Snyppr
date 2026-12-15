@@ -35,7 +35,6 @@ export function Topbar() {
   const pathname = useLocation().pathname;
   const admin = !!user?.adminAccess;
   const adminWorkspace = admin && (pathname === '/admin' || pathname.startsWith('/admin/'));
-  const showConsultations = user?.subscriptionTier === 'FREE' || user?.subscriptionTier === 'PREMIUM';
   const tier = admin ? 'Admin' : (user?.subscriptionTier ?? 'FREE').toLowerCase().replace(/^./, letter => letter.toUpperCase());
   const name = user?.name?.trim() || 'Your account';
   const initial = name.slice(0, 1).toUpperCase();
@@ -67,7 +66,7 @@ export function Topbar() {
           {adminWorkspace ? <NavLink to="/admin" end className={tabClass} aria-label="Admin dashboard">
             <ShieldCheck size={18} aria-hidden="true" strokeWidth={1.7} />
             <span className="workspace-nav-label">Dashboard</span><span className="workspace-nav-compact-label" aria-hidden="true">Admin</span>
-          </NavLink> : showConsultations && <NavLink to="/consultations" end
+          </NavLink> : user && <NavLink to="/consultations" end
             className={state => `${tabClass(state)} workspace-consultation-nav`}>
             <Video size={18} aria-hidden="true" strokeWidth={1.7} />
             <span>Consultation</span>

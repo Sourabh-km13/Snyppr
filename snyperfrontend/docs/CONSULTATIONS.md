@@ -1,6 +1,6 @@
 # Consultation screens
 
-Free and Premium subscribers can open **Consultation** directly from workspace navigation. The Free view links to subscription plans and Snyper support for an upgrade. Booking requires an active Premium subscription. Customers can still read their own earlier records through existing consultation links and notifications after their plan changes. Meeting times use India Standard Time.
+Free, Standard, and Premium subscribers can open **Consultation** directly from workspace navigation. Free and Standard users without an open consultation see the same upgrade links to subscription plans and Snyper support. Booking requires an active Premium subscription. Customers can still read their own consultations after their plan changes. Meeting times use India Standard Time.
 
 Open **Notifications** from the account menu for scheduling, rejection, and cancellation updates. The page refreshes while open. Opening an update marks it as read, and you can also mark individual updates or the entire feed as read from the list. Read status follows your account across sessions.
 
