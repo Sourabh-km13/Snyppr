@@ -30,9 +30,11 @@ The default health endpoint is `http://127.0.0.1:4000/health`. It returns `200` 
 
 For a schema change, update the corresponding table file under `src/db/schemas/` and run `npm run db:generate -- --name=describe_change`. Review the generated SQL and include it with the Drizzle metadata when committing the change. Apply committed migrations with `npm run db:migrate`. The custom overlap migration uses PostgreSQL's `btree_gist` extension. The database migration account needs permission to install it. [Drizzle migrations](https://orm.drizzle.team/docs/migrations)
 
-`npm run db:seed` inserts missing roles, plans and reference features. The `economic_calendar` feature is enabled for FREE, STANDARD and PREMIUM. `ONE_ON_ONE_CONSULTATION` is enabled for PREMIUM. The seed preserves existing catalog values and can be rerun. See [Consultation API and operations](docs/CONSULTATIONS.md).
+`npm run db:seed` inserts missing roles, plans and reference features. The `economic_calendar` and `market_news` features are enabled for FREE, STANDARD and PREMIUM. `ONE_ON_ONE_CONSULTATION` is enabled for PREMIUM. The seed preserves existing catalog values and can be rerun. See [Consultation API and operations](docs/CONSULTATIONS.md).
 
-Calendar reads and polling default to disabled. After migration and seed, configure the publisher list and a public organisation contact URL. Use `npm run calendar:sync` for a bounded initial import. See [Calendar configuration, coverage and API](docs/CALENDAR.md) before enabling reads.
+Calendar reads and polling default to disabled. After migration and seed, configure the publisher list and a public organisation contact URL. Add `fred` and set `FRED_API_KEY` to enable U.S. CPI and Employment Situation schedules. Their figures come from BLS API v1. Use `npm run calendar:sync` for a bounded initial import. See [Calendar configuration, coverage and API](docs/CALENDAR.md) before enabling reads.
+
+Market news reads and polling also default to disabled. See [News configuration, attribution and API](docs/NEWS.md) before enabling them.
 
 ## Local admin account
 

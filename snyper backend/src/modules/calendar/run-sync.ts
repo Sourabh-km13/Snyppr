@@ -13,7 +13,7 @@ const { db, pool } = createDatabase(readDatabaseUrl(process.env.DATABASE_URL));
 const logger = pino();
 pool.on('error', () => logger.error('Calendar database connection failed'));
 try {
-  const ok = await syncDue(db, logger, config.sources, calendarReader(config.agent), new AbortController().signal);
+  const ok = await syncDue(db, logger, config.sources, calendarReader(config.agent, config.fredApiKey), new AbortController().signal);
   if (!ok) process.exitCode = 1;
 } finally {
   await pool.end();

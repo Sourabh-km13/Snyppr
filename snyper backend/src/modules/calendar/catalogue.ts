@@ -1,10 +1,5 @@
 import type { economicEvents } from '../../db/schemas/economic-events.schema.ts';
 
-const bls = {
-  institution: 'U.S. Bureau of Labor Statistics', currency: 'USD', region: 'US',
-  licence: 'https://www.bls.gov/developers/termsOfService.htm',
-  notice: 'BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.',
-};
 export const publishers = {
   bea: {
     institution: 'U.S. Bureau of Economic Analysis', currency: 'USD', region: 'US',
@@ -24,8 +19,12 @@ export const publishers = {
     url: 'https://ec.europa.eu/eurostat/news/release-calendar', licence: 'https://ec.europa.eu/eurostat/help/copyright-notice',
     notice: 'Source: Eurostat, Euro indicators release calendar. Selected and relabelled by Snyperr. Eurostat is not responsible for these changes.',
   },
-  'bls-cpi': { ...bls, feed: 'https://www.bls.gov/schedule/news_release/cpi.htm', url: 'https://www.bls.gov/schedule/news_release/cpi.htm' },
-  'bls-jobs': { ...bls, feed: 'https://www.bls.gov/schedule/news_release/empsit.htm', url: 'https://www.bls.gov/schedule/news_release/empsit.htm' },
+  fred: {
+    institution: 'Federal Reserve Bank of St. Louis (FRED)', currency: 'USD', region: 'US',
+    feed: 'https://api.stlouisfed.org/fred/release/dates', url: 'https://fred.stlouisfed.org/releases/calendar',
+    licence: 'https://fred.stlouisfed.org/docs/api/terms_of_use.html',
+    notice: 'This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.',
+  },
   fed: {
     institution: 'Federal Reserve Board', currency: 'USD', region: 'US',
     feed: 'https://www.federalreserve.gov/json/calendar.json',
@@ -37,12 +36,56 @@ export const publishers = {
     feed: 'https://www.eia.gov/petroleum/supply/weekly/schedule.php', url: 'https://www.eia.gov/petroleum/supply/weekly/schedule.php',
     licence: 'https://www.eia.gov/about/copyrights_reuse.php', notice: 'Source: U.S. Energy Information Administration, Weekly Petroleum Status Report schedule.',
   },
+  ecb: {
+    institution: 'European Central Bank', currency: 'EUR', region: 'EU / euro area', feed: null,
+    url: 'https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html',
+    licence: 'https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html',
+    notice: 'Source: European Central Bank. Meeting dates copied from the official schedule.',
+  },
+  boe: {
+    institution: 'Bank of England', currency: 'GBP', region: 'UK', feed: null,
+    url: 'https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates',
+    licence: 'https://www.bankofengland.co.uk/legal',
+    notice: 'Source: Bank of England. Meeting dates copied from the official schedule.',
+  },
+  boc: {
+    institution: 'Bank of Canada', currency: 'CAD', region: 'Canada', feed: null,
+    url: 'https://www.bankofcanada.ca/core-functions/monetary-policy/key-interest-rate/',
+    licence: 'https://www.bankofcanada.ca/terms/',
+    notice: 'Source: Bank of Canada. Meeting dates copied from the official schedule.',
+  },
+  boj: {
+    institution: 'Bank of Japan', currency: 'JPY', region: 'Japan', feed: null,
+    url: 'https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm',
+    licence: 'https://www.boj.or.jp/en/about/copyright.htm',
+    notice: 'Source: Bank of Japan. Meeting dates copied from the official schedule.',
+  },
+  snb: {
+    institution: 'Swiss National Bank', currency: 'CHF', region: 'Switzerland', feed: null,
+    url: 'https://www.snb.ch/en/services-events/digital-services/event-schedule',
+    licence: 'https://www.snb.ch/en/srv/disclaimer_copyright',
+    notice: 'Source: Swiss National Bank. Meeting dates copied from the official schedule.',
+  },
+  rba: {
+    institution: 'Reserve Bank of Australia', currency: 'AUD', region: 'Australia', feed: null,
+    url: 'https://www.rba.gov.au/schedules-events/board-meeting-schedules.html',
+    licence: 'https://www.rba.gov.au/copyright/',
+    notice: 'Source: Reserve Bank of Australia. Meeting dates copied from the official schedule.',
+  },
+  rbnz: {
+    institution: 'Reserve Bank of New Zealand', currency: 'NZD', region: 'New Zealand', feed: null,
+    url: 'https://www.rbnz.govt.nz/news-and-events/how-we-release-information/ocr-decision-dates-and-financial-stability-report-dates-to-feb-2028',
+    licence: 'https://www.rbnz.govt.nz/en/about-our-site/terms-of-use',
+    notice: 'Source: Reserve Bank of New Zealand. Meeting dates copied from the official schedule.',
+  },
 };
 export type Source = keyof typeof publishers;
+export type BankSource = { [Key in Source]: (typeof publishers)[Key]['feed'] extends null ? Key : never }[Source];
 
 function series(source: Source, title: string, category: string, explanation: string, importance: 'high' | 'medium' = 'high') {
   return { source, title, category, explanation, importance };
 }
+const rateDecision = 'Scheduled interest rate decision. The outcome is not shown until confirmed.';
 export const catalogue = {
   pce: series('bea', 'US personal income and outlays (PCE)', 'inflation', 'Includes household spending and the PCE price index.'),
   gdpAdvance: series('bea', 'US GDP · advance estimate', 'growth', 'First estimate of quarterly output.'),
@@ -59,14 +102,24 @@ export const catalogue = {
   euGdpFlash: series('eurostat', 'EU and euro area GDP and employment · flash', 'growth', 'Updated output and employment estimates.', 'medium'),
   euGdp: series('eurostat', 'GDP main aggregates and employment', 'growth', 'Detailed output and employment estimates.', 'medium'),
   euJobs: series('eurostat', 'European unemployment', 'employment', 'Comparable unemployment statistics.', 'medium'),
-  usCpi: series('bls-cpi', 'US consumer price index', 'inflation', 'All-items CPI for urban consumers. The index level is measured in points.'),
-  jobs: series('bls-jobs', 'US employment situation · nonfarm payrolls', 'employment', 'Payroll changes and the household survey unemployment rate are separate measures.'),
+  usCpi: series('fred', 'US consumer price index', 'inflation', 'All-items CPI for urban consumers. The index level is measured in points.'),
+  jobs: series('fred', 'US employment situation · nonfarm payrolls', 'employment', 'Payroll changes and the household survey unemployment rate are separate measures.'),
   fomc: series('fed', 'FOMC policy decision', 'policy', 'Scheduled policy announcement. The rate outcome is unconfirmed.'),
+  ecbRate: series('ecb', 'ECB monetary policy decision', 'policy', rateDecision),
+  boeRate: series('boe', 'BoE monetary policy decision', 'policy', rateDecision),
+  bocRate: series('boc', 'BoC policy rate decision', 'policy', rateDecision),
+  bojRate: series('boj', 'BoJ monetary policy decision', 'policy', rateDecision),
+  snbRate: series('snb', 'SNB monetary policy decision', 'policy', rateDecision),
+  rbaRate: series('rba', 'RBA cash rate decision', 'policy', rateDecision),
+  rbnzRate: series('rbnz', 'RBNZ official cash rate decision', 'policy', rateDecision),
   petroleum: series('eia', 'US crude oil inventories', 'energy', 'Weekly Petroleum Status Report covering US crude stocks and petroleum supply.', 'medium'),
 };
 export type Series = keyof typeof catalogue;
 export type EventRow = typeof economicEvents.$inferSelect;
 export type Release = Pick<EventRow, 'occurrenceKey' | 'sourceDate' | 'scheduledAt' | 'referencePeriod' | 'sequence' | 'status'> & { seriesKey: Series };
+
+// Exact names verified in the FRED release catalogue on 2026-12-15.
+export const fredReleaseIds = { usCpi: 10, jobs: 50 } as const;
 
 const blsApi = 'https://api.bls.gov/publicAPI/v1/timeseries/data/';
 export const measures = {

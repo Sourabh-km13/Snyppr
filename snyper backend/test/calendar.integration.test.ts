@@ -233,12 +233,41 @@ test('a malformed schedule keeps last success and HTTP rate limits postpone retr
   assert.ok(limited && limited.nextDueAt.getTime() >= before + 7200000);
 });
 
-test('a denied first jobs schedule skips both observation requests', async () => {
+test('a denied first FRED schedule skips all three BLS observation requests', async () => {
   const requested: string[] = [];
-  const result = await syncDue(db, logger, ['bls-jobs'], async stream => {
+  const result = await syncDue(db, logger, ['fred'], async stream => {
     requested.push(stream);
     throw new UpstreamError('http_403');
   }, signal);
   assert.equal(result, false);
-  assert.deepEqual(requested, ['bls-jobs']);
+  assert.deepEqual(requested, ['fred']);
+});
+
+test('a FRED schedule adopts the BLS occurrence and waits 24 hours after the Eastern release day', async () => {
+  const day = '2026-12-04';
+  const release: Release = {
+    seriesKey: 'jobs', occurrenceKey: 'jobs/2026-11', referencePeriod: '2026-11',
+    sourceDate: day, scheduledAt: null, status: 'scheduled', sequence: null,
+  };
+  const [legacy] = await db.insert(events).values({
+    ...release, source: 'bls-jobs', scheduledAt: new Date(day + 'T13:30:00Z'),
+  }).returning();
+  assert.ok(legacy);
+  const now = new Date('2026-12-05T00:00:00Z');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await db.transaction((tx) => saveSchedule(tx, 'fred', [release], now));
+  }
+  const matchingRows = await db.select().from(events).where(and(eq(events.seriesKey, 'jobs'), eq(events.referencePeriod, '2026-11')));
+  assert.equal(matchingRows.length, 1);
+  assert.equal(matchingRows[0]?.id, legacy.id);
+  assert.equal(matchingRows[0]?.source, 'fred');
+  assert.equal(matchingRows[0]?.scheduledAt, null);
+
+  const values = new Map([['2026-10', { value: '4.1', preliminary: false }], ['2026-11', { value: '4.2', preliminary: false }]]);
+  const update = (instant: string) => db.transaction((tx) => saveFigures(tx, 'LNS14000000', { values }, new Date(instant)));
+  const find = async () => (await db.select().from(events).where(eq(events.id, legacy.id)))[0];
+  await update('2026-12-06T04:59:59Z');
+  assert.deepEqual((await find())?.observations, {});
+  await update('2026-12-06T05:00:00Z');
+  assert.equal((await find())?.observations.LNS14000000?.actual, '4.2');
 });

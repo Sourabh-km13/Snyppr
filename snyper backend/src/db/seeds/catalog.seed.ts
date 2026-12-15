@@ -18,9 +18,10 @@ export async function seedCatalogs(db: Database): Promise<void> {
       { code: 'PREMIUM', name: 'Premium' },
     ]).onConflictDoNothing({ target: plans.code });
 
-    await tx.insert(features).values([{ key: 'economic_calendar' }, { key: consultationFeature }]).onConflictDoNothing();
+    await tx.insert(features).values([{ key: 'economic_calendar' }, { key: 'market_news' }, { key: consultationFeature }]).onConflictDoNothing();
     await tx.insert(planFeatures).values(['FREE', 'STANDARD', 'PREMIUM'].flatMap(planCode => [
       { planCode, featureKey: 'economic_calendar', enabled: true },
+      { planCode, featureKey: 'market_news', enabled: true },
       { planCode, featureKey: consultationFeature, enabled: planCode === 'PREMIUM' },
     ])).onConflictDoNothing();
   });

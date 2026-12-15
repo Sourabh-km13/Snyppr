@@ -5,13 +5,15 @@ import { validateQuery } from './calendar.validator.ts';
 import { catalogue, measures, measureKeys, publishers, type EventRow, type Series, type Source } from './catalogue.ts';
 import { localDay } from './dates.ts';
 import { streamsFor } from './sync.service.ts';
+import { isReviewedSource, reviewedDecisions } from './central-banks.ts';
 
 function present(row: EventRow, zone: string, now: Date) {
   const series = catalogue[row.seriesKey as Series];
   const { currency, region, institution, url } = publishers[series.source];
+  const elapsed = row.scheduledAt ? row.scheduledAt <= now : row.sourceDate < localDay(now, zone);
   const figures = measureKeys.filter((key) => measures[key].series === row.seriesKey).map((key) => {
     const { label, unit, url } = measures[key];
-    const value = row.status === 'scheduled' && row.scheduledAt && row.scheduledAt <= now ? row.observations[key] : undefined;
+    const value = row.status === 'scheduled' && elapsed ? row.observations[key] : undefined;
     return {
       key, label, unit, sourceUrl: url, actual: value?.actual ?? null,
       previous: value?.previous ?? null, revisedPrevious: value?.revisedPrevious ?? null,
@@ -19,17 +21,18 @@ function present(row: EventRow, zone: string, now: Date) {
     };
   });
   const released = figures.some((figure) => figure.actual !== null);
-  const elapsed = row.scheduledAt ? row.scheduledAt <= now : row.sourceDate < localDay(now, zone);
   const unverified = elapsed && (row.status === 'scheduled' || row.status === 'provisional');
   const sourceUrl = series.source === 'fed' && !row.scheduledAt
     ? 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm' : url;
+  const reviewedOn = isReviewedSource(series.source) ? reviewedDecisions[series.source].reviewedOn
+    : series.source === 'fed' && !row.scheduledAt ? '2026-12-12' : null;
   return {
     id: row.id, revision: row.revision, seriesKey: row.seriesKey, ...series, currency, region, institution, sourceUrl,
     sourceDate: row.sourceDate, referencePeriod: row.referencePeriod,
     displayDate: row.scheduledAt ? localDay(row.scheduledAt, zone) : row.sourceDate,
     scheduledAt: row.scheduledAt?.toISOString() ?? null, precision: row.scheduledAt ? 'timed' : 'date_only',
     status: released ? 'released' : unverified ? 'unknown' : row.status,
-    reviewedOn: series.source === 'fed' && !row.scheduledAt ? '2026-12-12' : null,
+    reviewedOn,
     figures, forecast: null, releasedAt: null, exportEligible: false,
   };
 }
