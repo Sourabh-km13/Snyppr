@@ -1,0 +1,31 @@
+import { localDay, plusDays } from '../calendar/calendar-model.ts';
+
+// Asia/Kolkata uses UTC+05:30 for all future meeting dates.
+export function meetingInstant(day: string, time = '00:00') {
+  return `${day}T${time}:00+05:30`;
+}
+
+export function dayWindow(day: string) {
+  return { from: meetingInstant(day), to: meetingInstant(plusDays(day, 1)) };
+}
+
+export function meetingEnd(start: string, duration: number) {
+  return new Date(Date.parse(start) + duration * 60_000);
+}
+
+export function overlaps(start: number, end: number, meeting: { startAt: string; endAt: string }) {
+  return Date.parse(meeting.startAt) < end && Date.parse(meeting.endAt) > start;
+}
+
+export function meetingDate(value: string | number | Date, timeZone: string, style: 'full' | 'medium' = 'medium') {
+  return new Intl.DateTimeFormat('en-IN', { timeZone, dateStyle: style }).format(new Date(value));
+}
+
+export function meetingTime(value: string | number | Date, timeZone: string) {
+  return new Intl.DateTimeFormat('en-IN', { timeZone, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(value));
+}
+
+export function meetingTimes(start: string, end: string, zone: string) {
+  const overnight = localDay(Date.parse(start), zone) !== localDay(Date.parse(end), zone);
+  return `${meetingTime(start, zone)} – ${overnight ? `${meetingDate(end, zone)}, ` : ''}${meetingTime(end, zone)}`;
+}

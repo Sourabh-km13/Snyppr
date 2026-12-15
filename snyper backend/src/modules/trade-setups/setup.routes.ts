@@ -1,34 +1,16 @@
 import { Router, json } from 'express';
 import type { Database } from '../../db/client.ts';
-import { requireAdmin, requireSession, type AuthenticatedHandler } from '../auth/auth.middleware.ts';
-import { AuthError } from '../auth/auth.errors.ts';
+import { requireAdmin, requireSession } from '../auth/auth.middleware.ts';
 import type { SessionService } from '../auth/services/session.service.ts';
 import { noStore } from '../../shared/http/no-store.middleware.ts';
+import { limitUserRequests } from '../../shared/http/user-rate-limit.middleware.ts';
 import { createSetupService } from './setup.service.ts';
 import { fail, readId, readSymbol } from './setup-terms.ts';
 import { readMarketTick } from './setup-market.service.ts';
 
 import { createTelegramLinkService, readSetupTelegram } from './setup-telegram.service.ts';
 
-function limitSetupRequests(limit: number): AuthenticatedHandler {
-  const counts = new Map<string, number>();
-  let minute = -1;
-  return (_req, res, next) => {
-    const now = Date.now();
-    const current = Math.floor(now / 60_000);
-    if (current !== minute) {
-      counts.clear();
-      minute = current;
-    }
-    const userId = res.locals.auth.userId;
-    const count = counts.get(userId) ?? 0;
-    if (count >= limit || (!count && counts.size >= 20_000)) {
-      throw new AuthError(429, 'SETUP_RATE_LIMIT', 'Too many setup requests. Try again shortly.', Math.ceil(((minute + 1) * 60_000 - now) / 1000));
-    }
-    counts.set(userId, count + 1);
-    next();
-  };
-}
+const limitSetupRequests = (limit: number) => limitUserRequests(limit, 'SETUP_RATE_LIMIT', 'Too many setup requests. Try again shortly.');
 
 export function createSetupRouter(db: Database, sessions: SessionService, telegram?: ReturnType<typeof readSetupTelegram>) {
   const router = Router();

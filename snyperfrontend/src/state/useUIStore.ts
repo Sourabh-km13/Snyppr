@@ -64,7 +64,7 @@ interface UIState {
 }
 
 const getInitialTheme = (): ThemeMode => {
-  if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+  if (typeof window !== 'undefined') {
     try {
       const stored = window.localStorage.getItem('snyprr_theme');
       if (stored === 'neo-dark' || stored === 'neo-light') return stored;
@@ -72,7 +72,7 @@ const getInitialTheme = (): ThemeMode => {
       // Ignore
     }
   }
-  return 'neo-light';
+  return 'neo-dark';
 };
 
 export const useUIStore = create<UIState>((set, get) => ({
@@ -85,10 +85,10 @@ export const useUIStore = create<UIState>((set, get) => ({
   notifPrefs: getInitialNotifPrefs(),
 
   setTheme: (theme: ThemeMode) => {
-    if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+    if (typeof window !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', theme);
       try {
         window.localStorage.setItem('snyprr_theme', theme);
-        document.documentElement?.setAttribute('data-theme', theme);
       } catch {
         // Ignore
       }

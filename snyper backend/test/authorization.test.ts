@@ -70,9 +70,9 @@ async function listen(t: TestContext, featureKeys: readonly string[]) {
   return { get, signIn, expireAccess() { time += 15 * 60_000; } };
 }
 
-test('migration and repeated seed register only the calendar and guards fail closed', async (t) => {
-  assert.deepEqual(await db.select().from(features), [{ key: 'economic_calendar' }]);
-  assert.deepEqual(await db.select().from(planFeatures).orderBy(planFeatures.planCode),
+test('migration and repeated seed register the feature catalog and guards fail closed', async (t) => {
+  assert.deepEqual((await db.select().from(features)).map(feature => feature.key).sort(), ['ONE_ON_ONE_CONSULTATION', 'economic_calendar']);
+  assert.deepEqual(await db.select().from(planFeatures).where(eq(planFeatures.featureKey, 'economic_calendar')).orderBy(planFeatures.planCode),
     [...planCodes].sort().map((planCode) => ({ planCode, featureKey: 'economic_calendar', enabled: true })));
   const { get, signIn } = await listen(t, ['unknown-feature']);
   const admin = await createAccount('empty-catalog-admin', 'ADMIN');

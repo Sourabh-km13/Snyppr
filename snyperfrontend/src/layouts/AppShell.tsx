@@ -6,8 +6,9 @@ import { GlobalSearchModal } from '../components/search/GlobalSearchModal';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useLocation().pathname;
-  const title = ({ '/dashboard': 'Charts', '/performance': 'Performance', '/ai-copilot': 'AI Copilot', '/news': 'News', '/calendar': 'Calendar', '/admin': 'Admin Dashboard', '/admin/charts': 'Admin Charts', '/admin/news': 'News', '/admin/calendar': 'Calendar', '/admin/ai-copilot': 'AI Copilot', '/admin/performance': 'Performance', '/admin/development': 'Development administration', '/settings/telegram': 'Telegram alerts' } as Record<string, string>)[pathname] ?? 'Workspace';
-  useEffect(() => { document.title = `${title} · Snypper AI`; }, [title]);
+  const isConsultations = pathname === '/consultations';
+  const title = ({ '/dashboard': 'Charts', '/performance': 'Performance', '/ai-copilot': 'AI Copilot', '/news': 'News', '/calendar': 'Calendar', '/admin': 'Admin Dashboard', '/admin/charts': 'Admin Charts', '/admin/news': 'News', '/admin/calendar': 'Calendar', '/admin/ai-copilot': 'AI Copilot', '/admin/performance': 'Performance', '/settings/telegram': 'Telegram alerts' } as Record<string, string>)[pathname] ?? 'Workspace';
+  useEffect(() => { document.title = `${isConsultations ? 'Consultations' : title} · Snypper AI`; }, [isConsultations, title]);
   return (
     <div className={`trading-workspace min-h-dvh bg-background text-foreground${pathname === '/dashboard' || pathname === '/admin/charts' ? ' charts-shell' : ''}`}>
       <a href="#workspace-content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-3">
