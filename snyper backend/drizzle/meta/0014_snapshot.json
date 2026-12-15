@@ -1,5 +1,5 @@
 {
-  "id": "26a2bc15-7ee5-4c63-8ad2-af1d1f37998d",
+  "id": "156191cf-6526-49ea-b2b4-77701b085b40",
   "prevId": "ab1439d9-504c-479c-b2aa-ec840e8da1d8",
   "version": "7",
   "dialect": "postgresql",
@@ -414,6 +414,337 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.consultation_emails": {
+      "name": "consultation_emails",
+      "schema": "",
+      "columns": {
+        "consultation_id": {
+          "name": "consultation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event": {
+          "name": "event",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "attempted_at": {
+          "name": "attempted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_at": {
+          "name": "failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "consultation_emails_consultation_id_consultations_id_fk": {
+          "name": "consultation_emails_consultation_id_consultations_id_fk",
+          "tableFrom": "consultation_emails",
+          "tableTo": "consultations",
+          "columnsFrom": [
+            "consultation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "consultation_emails_consultation_id_event_pk": {
+          "name": "consultation_emails_consultation_id_event_pk",
+          "columns": [
+            "consultation_id",
+            "event"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "consultation_emails_event_valid": {
+          "name": "consultation_emails_event_valid",
+          "value": "\"consultation_emails\".\"event\" IN ('SCHEDULED', 'REJECTED', 'CANCELLED')"
+        },
+        "consultation_emails_attempts_valid": {
+          "name": "consultation_emails_attempts_valid",
+          "value": "\"consultation_emails\".\"attempts\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.consultations": {
+      "name": "consultations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "admin_id": {
+          "name": "admin_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'REQUESTED'"
+        },
+        "user_note": {
+          "name": "user_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_at": {
+          "name": "start_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "end_at": {
+          "name": "end_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_minutes": {
+          "name": "duration_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "meeting_url": {
+          "name": "meeting_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rejection_reason": {
+          "name": "rejection_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancellation_reason": {
+          "name": "cancellation_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "scheduled_at": {
+          "name": "scheduled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rejected_at": {
+          "name": "rejected_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "consultations_one_unresolved_user": {
+          "name": "consultations_one_unresolved_user",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"consultations\".\"status\" IN ('REQUESTED', 'SCHEDULED')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "consultations_user_created_idx": {
+          "name": "consultations_user_created_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "consultations_status_created_idx": {
+          "name": "consultations_status_created_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "consultations_start_idx": {
+          "name": "consultations_start_idx",
+          "columns": [
+            {
+              "expression": "start_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"consultations\".\"start_at\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "consultations_user_id_users_id_fk": {
+          "name": "consultations_user_id_users_id_fk",
+          "tableFrom": "consultations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "consultations_admin_id_users_id_fk": {
+          "name": "consultations_admin_id_users_id_fk",
+          "tableFrom": "consultations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "consultations_status_valid": {
+          "name": "consultations_status_valid",
+          "value": "\"consultations\".\"status\" IN ('REQUESTED', 'SCHEDULED', 'REJECTED', 'COMPLETED', 'CANCELLED')"
+        },
+        "consultations_operator_valid": {
+          "name": "consultations_operator_valid",
+          "value": "(\"consultations\".\"admin_id\" IS NULL) = (\"consultations\".\"status\" = 'REQUESTED')"
+        },
+        "consultations_meeting_valid": {
+          "name": "consultations_meeting_valid",
+          "value": "\n    CASE WHEN \"consultations\".\"status\" IN ('SCHEDULED', 'COMPLETED', 'CANCELLED') THEN\n      \"consultations\".\"start_at\" IS NOT NULL AND \"consultations\".\"end_at\" IS NOT NULL AND \"consultations\".\"duration_minutes\" IS NOT NULL\n      AND \"consultations\".\"meeting_url\" IS NOT NULL AND \"consultations\".\"scheduled_at\" IS NOT NULL\n      AND \"consultations\".\"duration_minutes\" IN (15, 30, 45, 60, 90)\n      AND \"consultations\".\"end_at\" = \"consultations\".\"start_at\" + \"consultations\".\"duration_minutes\" * interval '1 minute'\n      AND \"consultations\".\"start_at\" > \"consultations\".\"scheduled_at\"\n      AND \"consultations\".\"meeting_url\" ~ '^https://meet[.]google[.]com/[a-z]{3}-[a-z]{4}-[a-z]{3}$'\n    ELSE \"consultations\".\"start_at\" IS NULL AND \"consultations\".\"end_at\" IS NULL AND \"consultations\".\"duration_minutes\" IS NULL\n      AND \"consultations\".\"meeting_url\" IS NULL AND \"consultations\".\"scheduled_at\" IS NULL END"
+        },
+        "consultations_lifecycle_valid": {
+          "name": "consultations_lifecycle_valid",
+          "value": "\n    (\"consultations\".\"completed_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'COMPLETED')\n    AND (\"consultations\".\"rejected_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'REJECTED')\n    AND (\"consultations\".\"cancelled_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'CANCELLED')\n    AND (\"consultations\".\"rejection_reason\" IS NOT NULL) = (\"consultations\".\"status\" = 'REJECTED')\n    AND (\"consultations\".\"cancellation_reason\" IS NOT NULL) = (\"consultations\".\"status\" = 'CANCELLED')\n    AND (\"consultations\".\"rejection_reason\" IS NULL OR length(btrim(\"consultations\".\"rejection_reason\")) BETWEEN 1 AND 500)\n    AND (\"consultations\".\"cancellation_reason\" IS NULL OR length(btrim(\"consultations\".\"cancellation_reason\")) BETWEEN 1 AND 500)\n    AND (\"consultations\".\"completed_at\" IS NULL OR \"consultations\".\"completed_at\" >= \"consultations\".\"end_at\")\n    AND (\"consultations\".\"cancelled_at\" IS NULL OR \"consultations\".\"cancelled_at\" >= \"consultations\".\"scheduled_at\")\n    AND \"consultations\".\"updated_at\" >= \"consultations\".\"created_at\"\n    AND (\"consultations\".\"scheduled_at\" IS NULL OR \"consultations\".\"scheduled_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"completed_at\" IS NULL OR \"consultations\".\"completed_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"rejected_at\" IS NULL OR \"consultations\".\"rejected_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"cancelled_at\" IS NULL OR \"consultations\".\"cancelled_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.economic_events": {
       "name": "economic_events",
       "schema": "",
@@ -599,192 +930,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.news_feed_state": {
-      "name": "news_feed_state",
-      "schema": "",
-      "columns": {
-        "feed": {
-          "name": "feed",
-          "type": "varchar(32)",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "last_attempt": {
-          "name": "last_attempt",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_success": {
-          "name": "last_success",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_due_at": {
-          "name": "next_due_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "lease_token": {
-          "name": "lease_token",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lease_until": {
-          "name": "lease_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "etag": {
-          "name": "etag",
-          "type": "varchar(256)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_modified": {
-          "name": "last_modified",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failure": {
-          "name": "failure",
-          "type": "varchar(40)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failures": {
-          "name": "failures",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.news_items": {
-      "name": "news_items",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "feed": {
-          "name": "feed",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "varchar(16)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "guid": {
-          "name": "guid",
-          "type": "varchar(512)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "url": {
-          "name": "url",
-          "type": "varchar(1024)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "varchar(500)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "category": {
-          "name": "category",
-          "type": "varchar(16)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "currency": {
-          "name": "currency",
-          "type": "varchar(3)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "published_at": {
-          "name": "published_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_seen_at": {
-          "name": "first_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "news_items_published": {
-          "name": "news_items_published",
-          "columns": [
-            {
-              "expression": "published_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "news_item_identity": {
-          "name": "news_item_identity",
-          "nullsNotDistinct": false,
-          "columns": [
-            "source",
-            "guid"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "news_items_category_check": {
-          "name": "news_items_category_check",
-          "value": "\"news_items\".\"category\" in ('policy', 'speech', 'press')"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.otp_challenges": {

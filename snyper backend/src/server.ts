@@ -14,6 +14,7 @@ import { readConfig } from './config.ts';
 import { createDatabase } from './db/client.ts';
 import { scheduleDatabaseMaintenance } from './db/maintenance.ts';
 import { createUsersRouter } from './modules/users/users.routes.ts';
+import { createConsultationRouters } from './modules/consultations/consultation.routes.ts';
 import { readCalendarConfig } from './modules/calendar/calendar.config.ts';
 import { createCalendarRouter } from './modules/calendar/calendar.routes.ts';
 import { calendarReader } from './modules/calendar/reader.ts';
@@ -58,7 +59,9 @@ function start() {
   const telegram = readSetupTelegram(process.env);
   const calendarRouter = calendar.enabled ? createCalendarRouter(db, sessions, calendar.sources) : undefined;
   const newsRouter = news.enabled ? createNewsRouter(db, sessions, news.feeds) : undefined;
-  const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter, newsRouter,
+  const consultationRouters = createConsultationRouters(db, sessions, transport, authConfig.emailFrom,
+    () => logger.warn('Consultation email delivery could not be confirmed'));
+  const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter, consultationRouters, newsRouter,
     setupRouter: createSetupRouter(db, sessions, telegram), checkDatabase: () => pool.query('SELECT 1') });
   let stopCalendar: (() => Promise<void>) | undefined;
   let stopNews: (() => Promise<void>) | undefined;

@@ -27,7 +27,7 @@ export const Sidebar: React.FC = () => {
   const { sidebarOpen, setSidebarOpen, toggleSidebar } = useUIStore();
   const { data: notificationsData } = useNotifications();
   const markAllAsRead = useMarkAllNotificationsAsRead();
-  const unreadCount = notificationsData?.data?.filter((n) => !n.read).length || 0;
+  const unreadCount = notificationsData?.unreadCount ?? 0;
   const location = useLocation();
   const navigate = useNavigate();
 

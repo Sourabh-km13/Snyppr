@@ -4,13 +4,18 @@ import { QueryProvider } from './app/providers/QueryProvider';
 import { ThemeProvider } from './app/providers/ThemeProvider';
 import { Router } from './app/router/Router';
 import { restoreSession } from './state/useAuthStore';
+import { MotionProvider } from './components/motion/MotionProvider';
+import { ToastContainer } from './components/feedback/Toast';
 const App: React.FC = () => {
   React.useEffect(() => { void restoreSession(); }, []);
   return (
     <HelmetProvider>
       <QueryProvider>
         <ThemeProvider>
-          <Router />
+          <MotionProvider>
+            <Router />
+            <ToastContainer />
+          </MotionProvider>
         </ThemeProvider>
       </QueryProvider>
     </HelmetProvider>

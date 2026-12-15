@@ -55,7 +55,7 @@ Open [Snyper](http://127.0.0.1:5173) or [localhost](http://localhost:5173). Vite
 | `demo.suspended@snyper.test` | Suspended account | `SnyperDev-User-2026!` |
 | `demo.new@snyper.test` | New FREE account | `SnyperDev-User-2026!` |
 
-Use **Administration → Charts** to publish and manage setups. Open **Development administration** from the account menu to view fixture users, subscriptions and audit activity. The suspended account is useful for checking the sign-in error. Paid demo terms are dated relative to the day each fixture is first inserted. To give existing local developer accounts temporary paid access, set `DEVELOPMENT_PAID_EMAILS` in the backend's local environment and rerun the development seed. [Trade Setup configuration](snyper%20backend/docs/TRADE_SETUPS.md)
+Open **Administration** from the account menu for fixture users, subscriptions, audit activity, and consultation counts. Use **Admin Charts** to publish and manage setups. From `snyper backend`, run `npm run db:seed:consultations` after the development seed to add sample consultations. The suspended account is useful for checking the sign-in error. Paid demo terms are dated relative to the day each fixture is first inserted. To give existing local developer accounts temporary paid access, set `DEVELOPMENT_PAID_EMAILS` in the backend's local environment and rerun the development seed. [Trade Setup configuration](snyper%20backend/docs/TRADE_SETUPS.md)
 
 The fixture source is [`development.seed.ts`](snyper%20backend/src/db/seeds/development.seed.ts). Each developer's manually created accounts, sessions, and changes stay in their own database. The base `db:seed` command installs reference catalogs only.
 

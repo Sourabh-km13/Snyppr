@@ -1,0 +1,137 @@
+.motion-button {
+  transition: color var(--motion-normal) var(--motion-ease-standard),
+    background-color var(--motion-normal) var(--motion-ease-standard),
+    border-color var(--motion-normal) var(--motion-ease-standard),
+    filter var(--motion-normal) var(--motion-ease-standard),
+    scale var(--motion-fast) var(--motion-ease-standard);
+}
+.motion-button:not(:is(:disabled, [aria-disabled='true'], [aria-haspopup])):active { scale: var(--motion-pressed); }
+.motion-button:is(:disabled, [aria-disabled='true']) { transition: none; }
+.motion-button-label { display: inline-grid; min-width: 0; }
+.motion-button-label-inner {
+  grid-area: 1 / 1; display: inline-flex; justify-content: center; align-items: center; gap: 6px;
+}
+.motion-button-label-inner[data-hidden='true'] { visibility: hidden; }
+.motion-button-label-inner[data-hidden='true'] .motion-spinner { animation: none; }
+.motion-spinner { width: 1em; height: 1em; flex: none; animation: motion-spin calc(var(--motion-chart) * 2) linear infinite; }
+@keyframes motion-spin { to { rotate: 1turn; } }
+
+.motion-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.motion-tabs[data-variant='segmented'] {
+  gap: 3px; padding: 3px; border: 1px solid var(--desk-border); border-radius: 12px;
+}
+.motion-tab {
+  display: inline-flex; position: relative; isolation: isolate; align-items: center; justify-content: center; gap: 7px;
+  min-width: 0; min-height: 44px; padding: 0 13px; border: 1px solid transparent; border-radius: 9px;
+  color: var(--desk-muted); font-size: .875rem; font-weight: 550; text-align: center;
+  transition: color var(--motion-normal) var(--motion-ease-standard), background-color var(--motion-normal) var(--motion-ease-standard);
+}
+.motion-tab:is([aria-selected='true'], [aria-checked='true'], [aria-current='page']) { color: var(--desk-purple); }
+.motion-tab:is(:disabled, [aria-disabled='true']) { opacity: .5; }
+.motion-tab:focus-visible, .motion-dialog :focus-visible, .motion-toast button:focus-visible {
+  outline: 2px solid var(--desk-purple); outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .motion-tab:not(:is(:disabled, [aria-disabled='true'], [aria-selected='true'], [aria-checked='true'], [aria-current='page'])):hover {
+    background: var(--desk-subtle); color: var(--desk-text);
+  }
+}
+.motion-tab-indicator {
+  position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--desk-purple-bg); pointer-events: none;
+}
+.motion-tabs[data-variant='underline'] .motion-tab-indicator { inset: auto 0 -1px; height: 2px; background: var(--desk-purple); }
+.motion-tab-icon { display: inline-flex; flex: none; }
+.motion-tab-label { min-width: 0; overflow-wrap: anywhere; }
+.motion-tab-count { font-variant-numeric: tabular-nums; }
+.motion-number { display: inline-grid; font-variant-numeric: tabular-nums; }
+.motion-number > [aria-hidden='true'] { grid-area: 1 / 1; }
+.motion-number-reserve { visibility: hidden; pointer-events: none; }
+
+.motion-overlay {
+  position: fixed; inset: 0; z-index: 120; background: rgb(9 7 17 / .6);
+}
+.motion-dialog {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 121;
+  width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 24px); display: grid; gap: 16px;
+  overflow: auto; overscroll-behavior: contain; padding: clamp(14px, 4vw, 24px);
+  border: 1px solid var(--desk-border); border-radius: 16px; background: var(--desk-panel); color: var(--desk-text);
+  box-shadow: 0 8px 24px #0004; font-family: "IBM Plex Sans", system-ui, sans-serif;
+}
+.motion-dialog-heading { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+.motion-dialog-heading h2 { margin-bottom: 3px; font-size: 1.25rem; font-weight: 650; line-height: 1.25; letter-spacing: -.02em; }
+.motion-dialog-heading p { color: var(--desk-muted); font-size: .875rem; }
+.motion-dialog-heading button { flex: none; width: 44px; height: 44px; }
+.motion-dialog.legacy-modal { width: calc(100% - 32px); }
+.motion-dialog[data-placement]:not([data-placement='center']) { transform: none; }
+.motion-dialog:is([data-placement='left'], [data-placement='right']) {
+  top: 0; bottom: 0; width: min(440px, 100%); max-height: 100dvh; align-content: start; border-radius: 0;
+}
+.motion-dialog[data-placement='left'] { left: 0; --motion-drawer-offset: calc(-1 * var(--motion-distance-medium)) 0; }
+.motion-dialog[data-placement='right'] { left: auto; right: 0; --motion-drawer-offset: var(--motion-distance-medium) 0; }
+.motion-dialog[data-placement='bottom'] {
+  inset: auto 0 0; width: 100%; padding-bottom: max(16px, env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0;
+  --motion-drawer-offset: 0 var(--motion-distance-medium);
+}
+.motion-popover[data-slot='dropdown-menu-content'] { transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
+
+.motion-success { display: inline-flex; align-items: center; gap: 8px; color: var(--desk-up); }
+.motion-success-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 50%; color: var(--desk-up); background: color-mix(in srgb, currentColor 12%, transparent); }
+.motion-success-mark svg { width: 17px; height: 17px; }
+.motion-success-feedback:not(:has(.motion-success)) { height: 0; }
+.motion-list-highlight { position: absolute; inset: 0; border-radius: 8px; pointer-events: none; z-index: -1; }
+.motion-list-item { position: relative; isolation: isolate; }
+
+.motion-toast-viewport {
+  --motion-toast-offset: 0px;
+  position: fixed; z-index: 130; bottom: max(16px, env(safe-area-inset-bottom)); right: 16px;
+  display: flex; flex-direction: column; gap: 8px; width: min(368px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px); outline: none; pointer-events: none;
+}
+@media (max-width: 1199px) {
+  body:has(.trading-workspace) .motion-toast-viewport { --motion-toast-offset: 66px; }
+  .motion-toast-viewport { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--motion-toast-offset)); }
+}
+.motion-toast {
+  pointer-events: auto; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 10px;
+  padding: 12px; border: 1px solid var(--desk-border); border-radius: 12px; background: var(--desk-panel); color: var(--desk-text);
+  box-shadow: 0 8px 24px #0003; font: 400 .875rem/1.4 "IBM Plex Sans", system-ui, sans-serif;
+}
+.motion-toast-title { font-weight: 650; }
+.motion-toast-description { margin-top: 2px; color: var(--desk-muted); overflow-wrap: anywhere; }
+.motion-toast-icon { display: grid; place-items: center; width: 22px; height: 22px; color: var(--desk-muted); }
+.motion-toast-icon > svg { width: 17px; height: 17px; }
+.motion-toast[data-tone='danger'] .motion-toast-icon { color: var(--desk-down); }
+.motion-toast[data-tone='warning'] .motion-toast-icon { color: var(--desk-warning); }
+.motion-toast[data-tone='info'] .motion-toast-icon { color: var(--desk-info); }
+.motion-toast button { height: 36px; width: 36px; margin: -4px -4px -4px 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .motion-overlay[data-state='open'] { animation: motion-opacity-in var(--motion-normal) var(--motion-ease-standard); }
+  .motion-overlay[data-state='closed'] { animation: motion-opacity-out var(--motion-fast) var(--motion-ease-exit) both; }
+  .motion-dialog[data-state='open'] { animation: motion-dialog-in var(--motion-normal) var(--motion-ease-standard); }
+  .motion-dialog[data-state='closed'] { animation: motion-dialog-out var(--motion-fast) var(--motion-ease-exit) both; }
+  .motion-dialog:not([data-placement='center'])[data-state='open'] { animation: motion-drawer-in var(--motion-moderate) var(--motion-ease-drawer); }
+  .motion-dialog:not([data-placement='center'])[data-state='closed'] { animation: motion-drawer-out var(--motion-normal) var(--motion-ease-exit) both; }
+  .motion-popover[data-state='open'] { animation: motion-popover-in var(--motion-normal) var(--motion-ease-standard); }
+  .motion-popover[data-state='closed'] { animation: motion-popover-out var(--motion-fast) var(--motion-ease-exit) both; }
+  .motion-toast[data-state='open'] { animation: motion-toast-in var(--motion-normal) var(--motion-ease-standard); }
+  .motion-toast[data-state='closed'] { animation: motion-toast-out var(--motion-fast) var(--motion-ease-exit) both; }
+  .motion-success-mark { animation: motion-popover-in var(--motion-normal) var(--motion-ease-standard); }
+  .motion-success-mark path { animation: motion-check var(--motion-normal) var(--motion-ease-standard); }
+}
+@keyframes motion-opacity-in { from { opacity: 0; } }
+@keyframes motion-opacity-out { to { opacity: 0; } }
+@keyframes motion-dialog-in { from { opacity: 0; scale: var(--motion-initial-scale); translate: 0 var(--motion-distance-subtle); } }
+@keyframes motion-dialog-out { to { opacity: 0; scale: var(--motion-initial-scale); translate: 0 var(--motion-distance-subtle); } }
+@keyframes motion-drawer-in { from { opacity: 0; translate: var(--motion-drawer-offset); } }
+@keyframes motion-drawer-out { to { opacity: 0; translate: var(--motion-drawer-offset); } }
+@keyframes motion-popover-in { from { opacity: 0; scale: var(--motion-initial-scale); } }
+@keyframes motion-popover-out { to { opacity: 0; scale: var(--motion-initial-scale); } }
+@keyframes motion-toast-in { from { opacity: 0; translate: 0 var(--motion-distance-subtle); } }
+@keyframes motion-toast-out { to { opacity: 0; translate: 0 var(--motion-distance-subtle); } }
+@keyframes motion-check { from { stroke-dashoffset: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .motion-button, .motion-tab { transition: none; }
+  .motion-button:active { scale: 1 !important; }
+  .motion-spinner { animation: none; }
+}

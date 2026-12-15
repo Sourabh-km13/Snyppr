@@ -22,6 +22,7 @@ Read the relevant project and package documentation before implementing changes.
 - Before modifying shared interfaces, utilities, database schemas, or authentication infrastructure, identify affected consumers and potential conflicts with concurrent work.
 - Keep changes independently reviewable. Do not combine unrelated features, fixes, or refactoring into a single change.
 - Keep personal notes in the ignored root `scratchpad/` directory. Put decisions that teammates need in tracked package or project documentation.
+- Create a `.md` file in `scratchpad/` only when the user explicitly asks for it.
 - Do not commit, push, merge, or open pull requests unless explicitly requested.
 
 ## Security and correctness
@@ -67,3 +68,10 @@ When a task creates, changes, reviews, or plans UI, UX, frontend design, styling
 5. Report the checks run, important design decisions and any remaining limitations. Never claim a skill, script, or visual check ran unless it actually did.
 
 Backend-only or non-visual changes do not need this workflow. Retain any more-specific instructions in nested `AGENTS.md` files.
+
+## Shared motion and feedback
+
+- Read the [frontend motion design system](snyperfrontend/docs/motion-design-system.md) before implementing frontend interactions.
+- Reuse the shared animation components, buttons, dialogs, and notification utility. Use the shared tokens and typed presets for new interaction motion.
+- Keep animation configurations out of features when an existing preset can express the interaction. Extend the shared system only for a reusable pattern and document its API and usage in the motion guide.
+- Preserve keyboard behavior, focus, accessible status announcements, and reduced-motion support. Verify both motion preferences in a browser when changing an interaction.

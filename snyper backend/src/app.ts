@@ -12,10 +12,11 @@ type AppDependencies = {
   adminRouter?: Router;
   setupRouter?: Router;
   calendarRouter?: Router;
+  consultationRouters?: { user: Router; admin: Router };
   newsRouter?: Router;
 };
 
-export function createApp({ logger, checkDatabase, authRouter, usersRouter, adminRouter, setupRouter, calendarRouter, newsRouter }: AppDependencies) {
+export function createApp({ logger, checkDatabase, authRouter, usersRouter, adminRouter, setupRouter, calendarRouter, consultationRouters, newsRouter }: AppDependencies) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -48,6 +49,10 @@ export function createApp({ logger, checkDatabase, authRouter, usersRouter, admi
 
   if (authRouter) app.use('/api/v1/auth', authRouter);
   if (usersRouter) app.use('/api/v1/users', usersRouter);
+  if (consultationRouters) {
+    app.use('/api/v1/consultations', consultationRouters.user);
+    app.use('/api/v1/admin/consultations', consultationRouters.admin);
+  }
   if (adminRouter) app.use('/api/v1/admin', adminRouter);
   if (setupRouter) app.use('/api/v1/setups', setupRouter);
   if (calendarRouter) app.use('/api/v1/calendar', calendarRouter);
