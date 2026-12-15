@@ -13,7 +13,7 @@ const shortTitles: Record<string, string> = {
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 type Props = {
   range: CalendarRange; supported: CalendarRange; view: 'month' | 'week'; selected: string; today: string; zone: string;
-  eventsByDay: Map<string, CalendarEvent[]>; choose: (day: string) => void; open: (id: string) => void; showDay: (day: string) => void;
+  eventsByDay: Map<string, CalendarEvent[]>; choose: (day: string) => void; open: (id: string, trigger: HTMLElement) => void; showDay: (day: string) => void;
 };
 
 export function CalendarGrid({ range, supported, view, selected, today, zone, eventsByDay, choose, open, showDay }: Props) {
@@ -57,20 +57,22 @@ export function CalendarGrid({ range, supported, view, selected, today, zone, ev
       {days.slice(index * 7, index * 7 + 7).map(day => {
         const events = eventsByDay.get(day) ?? [];
         const active = events.filter(isActive);
+        const hasHigh = active.some(event => event.importance === 'high');
         const available = day >= supported.from && day < supported.to;
         const visible = view === 'week' ? events : events.slice(0, 3);
         return <div key={day} className="mc-cell" role="gridcell" aria-selected={day === selected}
           data-past={day < today} data-selected={day === selected} data-adjacent={view === 'month' && day.slice(0, 7) !== selected.slice(0, 7)}>
           <button type="button" className="mc-date" data-date={day} aria-current={day === today ? 'date' : undefined}
-            aria-label={formatDay(day, { dateStyle: 'full' }) + (available ? ', ' + active.length + ' listed events. Press Enter for the agenda' : ', outside coverage window')}
+            aria-label={formatDay(day, { dateStyle: 'full' }) + (available ? ', ' + active.length + ' listed events'
+              + (hasHigh ? ', includes high priority' : '') + '. Press Enter for the agenda' : ', outside coverage window')}
             tabIndex={day === tabDay ? 0 : -1} disabled={!available}
             onFocus={() => setFocusDay(day)} onKeyDown={event => moveFocus(event, day)} onClick={event => event.detail === 0 ? showDay(day) : choose(day)}>
             <span>{Number(day.slice(-2))}</span>
-            <small data-high={active.some(event => event.importance === 'high')}>{available && active.length > 0 ? active.length : ''}</small>
+            <small data-high={hasHigh}>{available && active.length > 0 && <>{hasHigh && <b aria-hidden>◆ </b>}{active.length}</>}</small>
           </button>
           <div className="mc-cell-events">
             {visible.map(event => <button key={event.id} type="button" tabIndex={-1} aria-label={event.title + ', ' + event.importance + ' priority'} className="mc-event-chip" data-impact={event.importance}
-              onClick={() => open(event.id)} title={event.title}>
+              onClick={click => open(event.id, click.currentTarget)} title={event.title}>
               {view === 'week' && <small>{timing(event, zone)}</small>}
               <span><b>{event.currency}</b> {shortTitles[event.seriesKey] ?? event.title}</span>
             </button>)}
