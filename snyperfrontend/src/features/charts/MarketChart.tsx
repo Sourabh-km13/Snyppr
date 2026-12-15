@@ -366,12 +366,12 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
     return () => { if (surface.current === api) api.candles.detachPrimitive(primitive); };
   }, [trend, trendKey, theme, bars]);
 
-  const { entryLow, entryHigh, targetOne, targetTwo, stop, tickSize: setupTick } = terms ?? {};
+  const { entryLow, entryHigh, stop, targetOne, targetTwo, tickSize: setupTick, focus: levelFocus, trend: setupTrend } = terms ?? {};
   useEffect(() => {
     const api = surface.current;
     if (!api) return;
     const palette = setupLevelPalette[theme];
-    const levels = setupLevels({ entryLow: entryLow ?? '', entryHigh: entryHigh ?? '', targetOne: targetOne ?? '', targetTwo: targetTwo ?? '', stop: stop ?? '' });
+    const levels = setupLevels({ entryLow: entryLow ?? '', entryHigh: entryHigh ?? '', targetOne: targetOne ?? '', targetTwo: targetTwo ?? '', stop: stop ?? '' }, levelFocus, setupTrend);
     if (!levels.length) return;
     const lines = levels.map(mark => api.candles.createPriceLine({
       price: mark.price, color: palette[mark.kind], lineWidth: mark.width,
@@ -386,8 +386,15 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
           const high = api.candles.priceToCoordinate(highPrice);
           if (low === null || high === null) return;
           target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-            context.fillStyle = palette.entryFill;
+            context.fillStyle = levelFocus === 'entry' ? palette.entry + '44' : palette.entryFill;
             context.fillRect(0, Math.min(low, high), mediaSize.width, Math.abs(low - high));
+            if (levelFocus === 'stop') {
+              const boundary = api.candles.priceToCoordinate(Number(stop));
+              if (boundary === null) return;
+              const edge = Number(stop) < lowPrice ? low : high;
+              context.fillStyle = palette.stop + '22';
+              context.fillRect(0, Math.min(edge, boundary), mediaSize.width, Math.abs(edge - boundary));
+            }
           });
         },
       }),
@@ -421,7 +428,7 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
         },
       }),
     };
-    const bandVisible = lowPrice > 0 && highPrice > lowPrice;
+    const bandVisible = lowPrice > 0 && (highPrice > lowPrice || levelFocus === 'stop');
     const prices = levels.map(mark => mark.price);
     const priceRange = { minValue: Math.min(...prices), maxValue: Math.max(...prices) };
     const paneViews = bandVisible ? [chartBand, chartLabels] : [chartLabels];
@@ -432,7 +439,7 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
       lines.forEach(line => api.candles.removePriceLine(line));
       api.candles.detachPrimitive(primitive);
     };
-  }, [entryLow, entryHigh, stop, targetOne, targetTwo, setupTick, market.precision, termsKey, theme]);
+  }, [entryLow, entryHigh, stop, targetOne, targetTwo, setupTick, market.precision, termsKey, theme, levelFocus, setupTrend]);
 
   useEffect(() => {
     const api = surface.current;

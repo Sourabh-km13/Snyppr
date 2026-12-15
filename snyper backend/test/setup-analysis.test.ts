@@ -25,6 +25,16 @@ test('explanations use closed contiguous evidence and reject unknown claims and 
   assert.equal(validateSetupExplanation(context, { ...valid, evidenceIds: ['unobserved'] }), null);
   assert.equal(validateSetupExplanation(context, { ...valid, summary: 'Price reached 300 yesterday.' }), null);
   assert.equal(validateSetupExplanation(context, valid)?.evidence, context.observations[0]?.text);
+  const hourly = validateSetupExplanation(context, valid)?.hourly;
+  assert.equal(hourly?.closedAt, new Date(start).toISOString());
+  assert.equal(hourly?.trend?.ema20, 103);
+  assert.equal(hourly?.trend?.ema50, 103);
+  assert.equal(hourly?.volume, undefined);
+  const volumeOnly = validateSetupExplanation(context, { ...valid, evidenceIds: ['volume'] })?.hourly;
+  assert.equal(volumeOnly?.volume?.relative, 1);
+  assert.equal(volumeOnly?.trend, undefined);
+  const { measurements, ...legacy } = context;
+  assert.equal(validateSetupExplanation(legacy, valid)?.hourly, undefined);
 });
 
 test('the graph uses the same evidence for both models and can recover without inventing an explanation', async () => {

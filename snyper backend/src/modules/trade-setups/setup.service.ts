@@ -110,9 +110,7 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
       const [setup] = await tx.select().from(tradeSetups)
         .where(and(eq(tradeSetups.symbol, symbol), openSetup));
       if (setup && !adminAccess) requireSharedAnalysis(setup, true);
-      if (setup && trackingState(setup) !== 'CURRENT') {
-        throw fail(503, 'SETUP_TRACKING_UNAVAILABLE', 'Trade tracking is catching up. Try again. Your credits were not used.');
-      }
+      // A feed delay changes snapshot freshness. Only a confirmed outcome ends discovery.
       const setupId = setup?.id ?? null;
       if (setupId && debit > 0) await tx.insert(setupUnlocks).values({ userId, setupId }).onConflictDoNothing();
       await tx.insert(setupChecks).values({ userId, requestId, symbol, setupId, debit, balance: balance - debit });
@@ -130,9 +128,6 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
     if (!record) throw fail(404, 'SETUP_NOT_FOUND', 'This setup could not be found.');
     const { setup, analysis } = record;
     if (!adminAccess) requireSharedAnalysis(setup);
-    if (!adminAccess && !setup.closedAt && !setup.trackingReadyAt) {
-      throw fail(503, 'SETUP_TRACKING_UNAVAILABLE', 'Trade tracking is catching up. Try opening this setup again soon.');
-    }
     return { ...detail(setup), analysisStatus: setup.explanation ? 'READY' : analysis ?? 'PENDING' };
   }
 

@@ -104,7 +104,7 @@ export default function GoChartingChart(props: Props) {
       const palette = setupLevelPalette[latestTheme.current];
       const precision = setupPricePrecision(current.terms?.tickSize, current.market.precision);
       const desired = new Map<string, ShapeInput>();
-      for (const mark of setupLevels(current.terms)) {
+      for (const mark of setupLevels(current.terms, current.terms?.focus, current.terms?.trend)) {
         const ink = palette[mark.kind];
         const price = formatPrice(mark.price, { precision });
         desired.set(mark.key, {
@@ -371,7 +371,7 @@ export default function GoChartingChart(props: Props) {
     };
   }, [archiveEnd, hostId, userId, mode, retry]);
 
-  useEffect(() => { updateRef.current?.(); }, [market.symbol, interval, termsKey, terms?.entryLow, terms?.entryHigh, terms?.targetOne, terms?.targetTwo, terms?.stop, terms?.tickSize, ready]);
+  useEffect(() => { updateRef.current?.(); }, [market.symbol, interval, termsKey, terms?.entryLow, terms?.entryHigh, terms?.targetOne, terms?.targetTwo, terms?.stop, terms?.tickSize, terms?.focus, terms?.trend, ready]);
   // The evaluated SDK mounts its own header. Replace only its theme menu, with
   // a scoped React portal so toolkit menu redraws cannot orphan our controls.
   useEffect(() => {

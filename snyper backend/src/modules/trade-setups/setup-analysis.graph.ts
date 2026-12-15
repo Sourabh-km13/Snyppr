@@ -15,6 +15,7 @@ type Context = {
   instrument: string; cutoff: string; direction: string; note: string | null;
   terms: { entryLow: string; entryHigh: string; targetOne: string; targetTwo: string; stop: string };
   observations: Observation[];
+  measurements?: { ema20: number; ema50: number; relativeVolume: number | null };
 };
 export type ModelAttempt = {
   model: string | null; outcome: string; latencyMs?: number; inputTokens?: number; outputTokens?: number;
@@ -85,7 +86,8 @@ export function prepareSetupContext(setup: Setup, rows: unknown): Context {
   }
   const { entryLow, entryHigh, targetOne, targetTwo, stop } = setup;
   return { instrument: setup.venue + ' ' + setup.marketType + ' ' + setup.symbol, cutoff: setup.publishedAt.toISOString(),
-    direction: setup.direction, note: setup.adminAnalysis, terms: { entryLow, entryHigh, targetOne, targetTwo, stop }, observations };
+    direction: setup.direction, note: setup.adminAnalysis, terms: { entryLow, entryHigh, targetOne, targetTwo, stop }, observations,
+    measurements: { ema20: fast, ema50: slow, relativeVolume: relativeVolume > 0 ? last.volume / relativeVolume : null } };
 }
 
 export function validateSetupExplanation(context: Context, value: unknown): Explanation | null {
@@ -96,9 +98,18 @@ export function validateSetupExplanation(context: Context, value: unknown): Expl
   if (summary.length < 12 || summary.length > 420 || /[\p{N}<>\[\]\r\n]|https?:|www\.|\b(?:guaranteed|risk-free|leverage|place an order|enter now)\b/iu.test(summary)
     || evidenceIds.length > 2 || new Set(evidenceIds).size !== evidenceIds.length ||
     evidenceIds.some(id => !context.observations.some(observation => observation.id === id))) return null;
+  const selected = context.observations.filter(item => evidenceIds.includes(item.id));
+  const trend = selected.find(item => item.id === 'trend');
+  const volume = selected.find(item => item.id === 'volume');
+  const values = context.measurements;
   return {
     thesis: summary,
-    evidence: context.observations.filter(item => evidenceIds.includes(item.id)).map(item => item.text).join(' ')
+    hourly: values ? {
+      closedAt: new Date(Math.floor(Date.parse(context.cutoff) / hour) * hour).toISOString(),
+      trend: trend && { ema20: values.ema20, ema50: values.ema50, interpretation: trend.text },
+      volume: volume && values.relativeVolume !== null ? { relative: values.relativeVolume, interpretation: volume.text } : undefined,
+    } : undefined,
+    evidence: selected.map(item => item.text).join(' ')
       || 'The available observations do not give this setup clear additional support.',
     entry: 'The setup is active after a tracked trade is observed inside the published entry zone.',
     invalidation: 'The published stop-loss defines the price boundary for invalidation after entry.',
