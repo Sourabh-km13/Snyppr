@@ -161,6 +161,19 @@ export function canCountDown(event: CalendarEvent, meta: CalendarMeta, now: numb
     && now - Date.parse(source.checkedAt) < 12 * 3_600_000;
 }
 
+export function calendarOutlook(data: CalendarList | undefined, range: CalendarRange, now: number, refreshFailed: boolean) {
+  const events = data?.events.filter(event => isActive(event) && event.displayDate >= range.from && event.displayDate < range.to) ?? [];
+  const coverage = data ? coverageOf(data.meta, range) : 'unavailable';
+  const delayed = refreshFailed || Boolean(data?.meta.sources.some(source => source.degraded || source.freshness === 'stale'
+    || (source.checkedAt !== null && now - Date.parse(source.checkedAt) >= 12 * 3_600_000)));
+  const timed = data && !refreshFailed && coverage !== 'unavailable'
+    ? events.filter((event): event is CalendarEvent & { scheduledAt: string } => event.scheduledAt !== null && canCountDown(event, data.meta, now))
+      .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))
+    : [];
+  const next = timed.find(event => event.importance === 'high') ?? timed.find(event => event.importance === 'medium') ?? timed[0];
+  return { events, coverage, delayed, next };
+}
+
 export function countdown(instant: string, now: number) {
   const remaining = Date.parse(instant) - now;
   if (remaining <= 0) return 'Scheduled time passed';

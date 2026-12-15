@@ -48,9 +48,11 @@ export function SourceNotes({ meta, rangePartial, zone }: { meta: CalendarMeta; 
   </div>;
 }
 
+type OpenEvent = (id: string, trigger: HTMLElement) => void;
+
 type RowsProps = {
   events: CalendarEvent[]; zone: string; now: number; detailed?: boolean;
-  open?: (id: string) => void; selected?: string; meta?: CalendarMeta;
+  open?: OpenEvent; selected?: string; meta?: CalendarMeta;
 };
 
 export function EventRows({ events, zone, now, detailed, open, selected, meta }: RowsProps) {
@@ -92,8 +94,8 @@ export function EventRows({ events, zone, now, detailed, open, selected, meta }:
   })}</ul>;
 }
 
-function EventAction({ event, open, selected }: { event: CalendarEvent; open?: (id: string) => void; selected?: string }) {
-  if (open) return <button type="button" className="mc-event-action" aria-current={selected === event.id || undefined} onClick={() => open(event.id)}>{event.title}</button>;
+function EventAction({ event, open, selected }: { event: CalendarEvent; open?: OpenEvent; selected?: string }) {
+  if (open) return <button type="button" className="mc-event-action" aria-current={selected === event.id || undefined} onClick={click => open(event.id, click.currentTarget)}>{event.title}</button>;
   return <Link className="mc-event-action" to={'/calendar?event=' + event.id}>{event.title} <ArrowRight size={13} aria-hidden /></Link>;
 }
 
@@ -101,9 +103,9 @@ function valueWithUnit(value: string, unit: string) {
   return unit === '%' ? value + '%' : value + ' ' + unit;
 }
 
-export function EventDetail({ event, meta, now, zone, close, copy, feedback, mobile, showSession }: {
+export function EventDetail({ event, meta, now, zone, close, copy, feedback, mobile, filteredOut, showSession }: {
   event: CalendarEvent; meta: CalendarMeta; now: number; zone: string;
-  close: () => void; copy: () => void; feedback: string; mobile: boolean; showSession: () => void;
+  close: () => void; copy: () => void; feedback: string; mobile: boolean; filteredOut: boolean; showSession: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -117,6 +119,7 @@ export function EventDetail({ event, meta, now, zone, close, copy, feedback, mob
       <button type="button" className="mc-icon" aria-label="Close event details" onClick={close}><X size={18} /></button></div>
     <h3 id="mc-detail-title">{event.title}</h3>
     <p className="mc-muted">{event.institution}</p>
+    {filteredOut && <p className="mc-detail-notice">This release is hidden by your current filters.</p>}
     {source && (source.degraded || source.freshness !== 'fresh') && <p role="status">Schedule updates delayed. Check the official source before relying on this date.</p>}
     <div className="mc-detail-meta"><Importance value={event.importance} /><span>{statusText(event, now, zone)}</span></div>
     <dl className="mc-detail-facts">

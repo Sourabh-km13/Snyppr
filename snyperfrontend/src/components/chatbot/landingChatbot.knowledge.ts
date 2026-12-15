@@ -31,6 +31,7 @@ export type ChatbotSelfService = 'subscriptions' | 'profile' | 'password_reset';
 
 export interface ChatbotReply {
   readonly text: string;
+  readonly details?: readonly string[];
   readonly links?: readonly ChatbotLinkId[];
   readonly suggestions?: readonly ChatbotIntentId[];
 }
@@ -54,35 +55,48 @@ const AUTH_FLOWS = 'snyper backend/docs/AUTH.md#auth-flows';
 const ABOUT = 'snyperfrontend/src/features/landing/AboutPage.tsx';
 const PREVIEWS = 'snyperfrontend/README.md';
 const PLAN_NAMES = 'snyper backend/src/db/seeds/catalog.seed.ts';
+const SETUP_ACCESS = 'snyper backend/docs/TRADE_SETUPS.md#access-and-operations';
+const SUBSCRIPTIONS = 'snyperfrontend/src/features/subscriptions/SubscriptionsPage.tsx';
+const SUBSCRIPTION_OPTIONS = 'snyperfrontend/src/hooks/useSubscriptionsQuery.ts';
 const SCOPE = 'snyperfrontend/README.md#landing-chat';
 const DASHBOARD_SOURCE = 'snyperfrontend/src/hooks/usePredictionsQuery.ts';
+
+const FREE_SETUP_CREDITS = 'Free comes with 20 setup credits for the lifetime of the account. A new check costs 3 credits, even if no setup is available. If it finds one, you unlock the full details. You can also browse closed setup summaries and revisit the details you unlocked.';
+const PLAN_COMPARISON = [
+  FREE_SETUP_CREDITS,
+  'Standard is the paid option described for individual traders. Premium is described for advanced market analysis. Both currently include full details for published setups, including archived setups, with no credits spent on checks while the plan is active.',
+  'Sign in and open Subscriptions to see the plan active on your account. When a paid term ends, the account returns to Free.',
+] as const;
 
 export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> = {
   about: {
     question: 'What is Snyperr?',
-    text: 'Snyperr is a market analysis and chart education platform. You can read about its approach before creating an account.',
+    text: 'Snyperr helps you study markets through charts and trade-setup examples. A setup brings the marked zones and the reasoning behind them together so you can follow the original idea and review what happened afterward.',
+    details: ['Start with About for the public overview. If you want to try the workspace, create a Free account and open the Dashboard to explore the examples.'],
     links: ['about'],
     suggestions: ['workflow', 'audience', 'features'],
     topic: 'product',
     aliases: ['about snyperr', 'snyperr overview', 'what does snyperr do'],
     phrases: ['what is snyperr', 'what snyperr does', 'what snyperr is', 'what does snyperr'],
     tokenGroups: [['snyperr', 'overview'], ['snyperr', 'explain', 'platform']],
-    sources: [ABOUT, ROUTES],
+    sources: [ABOUT, ROUTES, AUTH_DECISIONS, DASHBOARD_SOURCE],
   },
   audience: {
     question: 'Who is Snyperr for?',
     text: 'Snyperr is designed for retail traders and people learning to study charts and structured market setups. Beginners can read about the approach on the public About page.',
+    details: ['If you’re new to setups, pick one example and look at why its marked zones matter. Reviewing that example after the outcome is a practical way to see how the original reasoning held up.'],
     links: ['about'],
     suggestions: ['workflow', 'browse'],
     topic: 'product',
     refines: ['about'],
     phrases: ['who is this for', 'who is snyperr for', 'who is it for', 'new to reading charts', 'new to charting', 'suitable for beginners'],
     tokenGroups: [['snyperr', 'beginners'], ['charts', 'beginner'], ['snyperr', 'audience'], ['snyperr', 'retail', 'traders']],
-    sources: [ABOUT, ROUTES],
+    sources: [ABOUT, ROUTES, DASHBOARD_SOURCE],
   },
   workflow: {
     question: 'How does chart study work?',
-    text: 'Start with a chart setup and look at its marked zones and the reasoning behind them. Review the example outcome to see how that setup played out. The signed-in dashboard uses example data in this preview.',
+    text: 'Open a setup on the Dashboard and start with the marked zones. Read the explanation alongside the chart so each zone has some context.',
+    details: ['Next, review the example outcome against the original idea. Look at which levels the market reached and where the setup would have stopped making sense. The Dashboard uses example data for this walkthrough.'],
     links: ['dashboard'],
     suggestions: ['dashboard', 'browse'],
     topic: 'product',
@@ -94,7 +108,8 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   features: {
     question: 'What can I explore in the previews?',
-    text: 'After signing in, you can explore chart examples on Dashboard, sample material in AI Copilot, and a Watchlist for example setups. These screens are previews.',
+    text: 'Start with the Dashboard to see chart examples and how marked zones are explained.',
+    details: ['Use Watchlist to revisit example setups you want to review. AI Copilot has sample conversations so you can see how that experience is laid out.', 'These three areas show preview material, and each is available from the signed-in workspace.'],
     links: ['dashboard', 'copilot', 'watchlist'],
     suggestions: ['workflow', 'execution_limits'],
     topic: 'product',
@@ -129,6 +144,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   dashboard: {
     question: 'Where is the dashboard?',
     text: 'Sign in to open the Snyperr dashboard. This preview uses example data for chart setups.',
+    details: ['Once inside, open a setup to see its marked zones and read the accompanying explanation. Use the examples to get familiar with the workspace.'],
     links: ['dashboard'],
     suggestions: ['sign_in', 'workflow'],
     topic: 'product',
@@ -170,14 +186,15 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   signup: {
     question: 'How do I create an account?',
-    text: 'Open Create an account and start with your email address. Verify the email code, then complete signup with your name, an Indian mobile number, and a password. New accounts start on Free.',
+    text: 'Open Create an account and enter your email address. Enter the code from your inbox on the verification screen.',
+    details: ['Once your email is verified, enter your name, a 10-digit Indian mobile number, and a password to finish signup. Your account starts on Free.', 'If the code hasn’t arrived, check spam and use Resend when it’s available on the verification screen.'],
     links: ['signup'],
     suggestions: ['signup_mobile', 'signup_code', 'sign_in'],
     topic: 'signup',
     aliases: ['sign up', 'signup', 'register', 'create an account', 'how do i sign up'],
     phrases: ['sign me up', 'sign up', 'create an account', 'create a snyperr account', 'open a snyperr account', 'register an account', 'register for snyperr', 'want an account', 'account registration'],
     tokenGroups: [['create', 'account'], ['register', 'snyperr'], ['signup', 'start'], ['signup', 'page'], ['register', 'account']],
-    sources: [AUTH_FLOWS, AUTH_DECISIONS, ROUTES],
+    sources: [AUTH_FLOWS, AUTH_DECISIONS, ROUTES, 'snyperfrontend/src/features/auth/OTPVerificationPage.tsx'],
   },
   signup_mobile: {
     question: 'Do I need an Indian mobile number for signup?',
@@ -228,14 +245,15 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   password_reset: {
     question: 'How do I reset my password?',
     choice: 'Start password recovery',
-    text: 'Open Forgot password to request an email code. Follow the recovery flow to enter the code and set a new password.',
+    text: 'Open Forgot password and request a code using the email address you signed up with.',
+    details: ['On the reset form, enter that same email address, the latest reset code, and a new password. After the reset, return to Sign in and use your new password.', 'If the email hasn’t arrived, check the address you entered and look in spam before requesting a fresh code.'],
     links: ['password_reset'],
     suggestions: ['reset_code_delivery', 'sign_in'],
     topic: 'recovery',
     aliases: ['forgot password', 'password reset', 'reset password', 'i forgot my password', 'account recovery'],
     phrases: ['forgot password', 'forgot my password', 'forgot the password', 'no longer remember the password', 'password reset', 'reset password', 'reset my password', 'recover my password', 'account recovery', 'forgot my pw', 'reset my pw'],
     tokenGroups: [['password', 'forgotten'], ['password', 'recover'], ['password', 'reset'], ['pw', 'reset'], ['remember', 'password', 'recover']],
-    sources: [AUTH_FLOWS, ROUTES],
+    sources: [AUTH_FLOWS, ROUTES, 'snyperfrontend/src/features/auth/ResetPasswordPage.tsx'],
   },
   reset_code_delivery: {
     question: 'What if my reset email didn’t arrive?',
@@ -273,17 +291,20 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   plans: {
     question: 'What plans does Snyperr have?',
-    text: 'The Snyperr plans are Free, Standard, and Premium. New accounts start on Free.',
+    text: 'New Snyperr accounts start on Free. Standard and Premium are the two paid tiers.',
+    details: PLAN_COMPARISON,
+    links: ['subscriptions'],
     suggestions: ['plan_details', 'view_plan', 'free_plan'],
     topic: 'plans',
-    aliases: ['plans', 'subscription tiers', 'snyperr plans'],
+    aliases: ['plans', 'subscription tiers', 'snyperr plans', 'which plan is right for me'],
     phrases: ['snyperr plans', 'plan options', 'subscription tiers', 'available plans', 'subscription options'],
     tokenGroups: [['snyperr', 'plans'], ['snyperr', 'tiers'], ['plans', 'available'], ['subscription', 'options']],
-    sources: [AUTH_DECISIONS, PLAN_NAMES],
+    sources: [AUTH_DECISIONS, PLAN_NAMES, SETUP_ACCESS, SUBSCRIPTIONS, ROUTES],
   },
   free_plan: {
     question: 'Can I start on the Free plan?',
     text: 'New Snyperr accounts start on Free. To create one, start with your email address.',
+    details: [FREE_SETUP_CREDITS],
     links: ['signup'],
     suggestions: ['signup', 'plans'],
     topic: 'plans',
@@ -291,29 +312,36 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     aliases: ['free plan', 'is snyperr free', 'what is the free plan'],
     phrases: ['start on free', 'start on the free plan', 'is snyperr free', 'start on the free tier'],
     tokenGroups: [['free', 'signup'], ['free', 'register'], ['free', 'snyperr']],
-    sources: [AUTH_DECISIONS, AUTH_FLOWS, ROUTES],
+    sources: [AUTH_DECISIONS, AUTH_FLOWS, SETUP_ACCESS, ROUTES],
   },
   plan_details: {
     question: 'What are the prices and plan benefits?',
-    text: 'I don’t have verified prices, trial terms, or plan benefits to compare.',
+    text: 'The plan screen shows example prices while checkout is pending. Trial terms and extra Premium benefits are unconfirmed.',
+    details: PLAN_COMPARISON,
+    links: ['subscriptions'],
     suggestions: ['plans', 'free_plan', 'view_plan'],
     topic: 'plans',
     refines: ['plans'],
-    aliases: ['pricing', 'how much does snyperr cost', 'is there a free trial', 'premium plan benefits', 'standard plan benefits', 'how much is standard', 'how much is premium'],
+    aliases: [
+      'pricing', 'how much does snyperr cost', 'is there a free trial',
+      'premium plan benefits', 'standard plan benefits', 'how much is standard', 'how much is premium',
+      'tell me about standard', 'tell me about premium', 'what is the standard plan', 'what is the premium plan',
+    ],
     phrases: ['plan benefits', 'subscription cost', 'premium include', 'standard include', 'premium plan include', 'standard plan include'],
     tokenGroups: [['snyperr', 'cost'], ['snyperr', 'price'], ['trial', 'snyperr'], ['plan', 'cost'], ['plans', 'price'], ['trial', 'price']],
-    sources: [AUTH_DECISIONS, SCOPE],
+    sources: [AUTH_DECISIONS, PLAN_NAMES, SETUP_ACCESS, SUBSCRIPTIONS, SUBSCRIPTION_OPTIONS, ROUTES],
   },
   view_plan: {
     question: 'Where can I view my plan?',
     text: 'Sign in and open Subscriptions to view your current plan.',
+    details: ['Plan changes are managed outside the app. Standard and Premium access applies while the paid term is active. When it expires, your account returns to Free.'],
     links: ['subscriptions'],
     suggestions: ['plans', 'sign_in'],
     topic: 'plans',
     aliases: ['where is subscriptions', 'open subscriptions', 'view my plan', 'how can i check my plan'],
     phrases: ['view my plan', 'check my plan', 'find my plan', 'open subscriptions', 'open the subscriptions', 'subscriptions page', 'see my tier', 'subs page'],
     tokenGroups: [['where', 'subscriptions'], ['see', 'my', 'plan'], ['view', 'current', 'subscription'], ['see', 'subscription', 'have'], ['my', 'plan', 'myself']],
-    sources: [ROUTES, 'snyperfrontend/src/features/subscriptions/SubscriptionsPage.tsx'],
+    sources: [ROUTES, AUTH_DECISIONS, SUBSCRIPTIONS],
   },
   greeting: {
     question: 'Say hello',
@@ -334,12 +362,12 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
 };
 
 export const CHATBOT_WELCOME: ChatbotReply = {
-  text: 'Ask me about Snyperr, what you can try, or how to get started.',
+  text: 'Ask about chart tools, plans, or getting started with your account.',
   suggestions: ['about', 'features', 'plans'],
 };
 
 export const CHATBOT_FALLBACK: ChatbotReply = {
-  text: 'Could you rephrase that as a question about Snyperr? Here are a few things I can help with.',
+  text: 'I can help with Snyperr’s chart examples, plans, and account steps. Try asking a specific question about one of those, such as “Where do I enter my signup code?”',
   suggestions: CHATBOT_WELCOME.suggestions,
 };
 
