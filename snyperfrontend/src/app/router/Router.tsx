@@ -168,14 +168,6 @@ function ChartsRoute() {
   }
   return <UserDashboardPage />;
 }
-const DevelopmentAdminRoute = () => useAuthStore(state => state.currentUser?.developmentAdmin) ? <AdminPage /> : <Navigate to="/admin" replace />;
-function AdminLanding() {
-  return <section className="max-w-lg space-y-4">
-    <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-    <p className="text-sm text-muted-foreground">Open Charts to research a pair, publish a setup or review its progress.</p>
-    <Link className="inline-flex min-h-11 items-center font-medium text-[var(--desk-purple)] hover:underline" to="/admin/charts">Open Admin Charts</Link>
-  </section>;
-}
 function LegacySetupRoute() {
   const { search } = useLocation();
   return <Navigate to={'/admin/charts' + search} replace />;
