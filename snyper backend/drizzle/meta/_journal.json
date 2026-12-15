@@ -99,6 +99,13 @@
       "when": 1797147305388,
       "tag": "0013_setup_review_release",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797352127248,
+      "tag": "0014_market_news",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 # Snyper frontend
 
-The React and Tailwind app uses the Express API for accounts, sessions, subscriptions, local administration, and the official-source market calendar. The Charts workspace uses public Binance Spot candle history and live market streams; editorial news and parts of the trading workspace still use preview data.
+The React and Tailwind app uses the Express API for accounts, sessions, subscriptions, local administration, the official-source market calendar, and central bank headlines. The Charts workspace uses public Binance Spot candle history and live market streams. Parts of the trading workspace still use preview data.
 
 ## Run locally
 
@@ -22,13 +22,21 @@ The demo SDK is not loaded from a production build or a public host, and its cre
 
 Enable calendar reads and import data using the [backend calendar guide](../snyper%20backend/docs/CALENDAR.md). The Calendar page and News calendar tab share the same checked API responses. A disabled or unavailable backend shows an availability message. Calendar preferences are stored on this device per account. Event links use the stable ID and resolve again after sign-in.
 
-Use the arrow keys to move through dates and Enter to focus the selected agenda. Detailed mode is available when matching observations exist. Counts describe listed releases only. Source notes identify omitted US reports, limited dates and delayed updates.
+When FRED is enabled on the backend, U.S. CPI and Employment Situation releases appear at 8:30 a.m. Eastern with FRED attribution. Published figures come from the BLS API.
+
+Use the arrow keys to move through dates and Enter to focus the selected agenda. The Simple and Detailed controls in the release list header switch between a list and a figures table when the range has published figures and the list has releases. Counts describe listed releases only. Source notes identify omitted US reports, limited dates and delayed updates.
 
 The next-seven-days overview shows the highest-priority release with a confirmed time in the display timezone, independently of schedule filters. The selected-day list sits beside the grid on wide screens and below it on smaller screens. Opening a release replaces the desktop day panel or opens a dialog on phones.
 
 The session clock uses conventional local FX hours for Sydney, Tokyo, London and New York, clipped to the New York FX week. It accounts for daylight-saving changes. Publisher coverage and latest-vintage figure notes appear alongside releases. The frontend refreshes visible ranges from Snyper every five minutes and on stale focus. Publisher fetching follows the independent backend schedule.
 
 Run `npm run test:calendar` with Node 24 for date, filter, status and session calculations.
+
+## Market news
+
+The signed-in News page uses the [market news API](../snyper%20backend/docs/NEWS.md) for Fed, ECB and Bank of Canada headlines. Headlines link to the original publisher and are grouped in the calendar's display time zone. Source and type filters persist for each account on this device. The page refreshes every minute while open and holds newly fetched headlines until the reader chooses to show them. The Economic calendar tab uses the authenticated calendar feed.
+
+Run `npm run test:news` with Node 24 for the response contract, local-day grouping and headline updates.
 
 ## Landing chat
 

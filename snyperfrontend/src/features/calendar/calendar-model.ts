@@ -109,10 +109,20 @@ export function isUpcoming(event: CalendarEvent, today: string, now: number) {
 }
 
 const importance = { low: 0, medium: 1, high: 2 };
-export function markets(event: CalendarEvent) {
+const equityMarkets = new Map([
+  ['GBP', 'UK equity indices'],
+  ['EUR', 'Euro area equity indices'],
+  ['CAD', 'Canadian equity indices'],
+  ['JPY', 'Japanese equity indices'],
+  ['CHF', 'Swiss equity indices'],
+  ['AUD', 'Australian equity indices'],
+  ['NZD', 'New Zealand equity indices'],
+]);
+export function markets(event: Pick<CalendarEvent, 'category' | 'currency'>) {
   if (event.category === 'energy') return ['Crude oil', event.currency];
   if (event.currency === 'USD') return ['USD', 'Gold', 'US equity indices', 'BTC'];
-  return [event.currency, event.currency === 'GBP' ? 'UK equity indices' : 'Euro area equity indices'];
+  const equityMarket = equityMarkets.get(event.currency);
+  return equityMarket ? [event.currency, equityMarket] : [event.currency];
 }
 export function matches(event: CalendarEvent, filters: CalendarPreferences, search: string) {
   if (importance[event.importance] < importance[filters.minimum]) return false;

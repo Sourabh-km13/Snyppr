@@ -168,6 +168,7 @@ function CalendarWorkspace({ userId }: { userId: string }) {
   const title = preferredView === 'month' ? formatDay(selected, { month: 'long', year: 'numeric' })
     : formatDay(week, short) + ' – ' + formatDay(plusDays(week, 6), { ...short, year: 'numeric' });
   const selectedEvents = byDay.get(selected) ?? none;
+  const otherAgendaDays = preferredView === 'agenda' ? daysIn(calendarRange).filter(day => day !== selected && byDay.has(day)) : [];
   const hasFigures = filtered.some(event => event.figures.some(figure => figure.actual !== null || figure.previous !== null));
   const detailed = hasFigures && mode === 'detailed';
   const optionZones = [...new Set([...commonZones, local, zone, ...Intl.supportedValuesOf('timeZone')])].sort();
@@ -200,8 +201,6 @@ function CalendarWorkspace({ userId }: { userId: string }) {
         <div className="mc-actions mc-views">
           <div className="mc-segment" role="group" aria-label="Calendar view">{views.map(view => <button type="button" key={view}
             aria-pressed={view === preferredView} onClick={() => changeView(view)}>{view}</button>)}</div>
-          {hasFigures && <div className="mc-segment" role="group" aria-label="Calendar detail level">{modes.map(value => <button type="button" key={value}
-            aria-pressed={value === mode} onClick={() => { setPreferences(current => ({ ...current, mode: value })); update({ mode: value }, true); }}>{value}</button>)}</div>}
         </div>
       </header>
       <div className="mc-filters">
@@ -264,13 +263,23 @@ function CalendarWorkspace({ userId }: { userId: string }) {
       <div className="mc-agenda-column">
       {(rangeData || range.isPending) && <section className="mc-panel mc-agenda" aria-labelledby="mc-selected-day"
         hidden={Boolean(validId && !mobile && preferredView !== 'agenda')}>
-        <header className="mc-panel-head"><div><p className="mc-eyebrow">{preferredView === 'agenda' ? 'Week agenda' : 'Selected day'}</p>
-          <h2 id="mc-selected-day" ref={dayHeading} tabIndex={-1}>{dayLabel(selected)}</h2></div></header>
+        <header className="mc-panel-head">
+          <div><p className="mc-eyebrow">{preferredView === 'agenda' ? 'Week agenda' : 'Selected day'}</p>
+            <h2 id="mc-selected-day" ref={dayHeading} tabIndex={-1}>{dayLabel(selected)}</h2></div>
+          {hasFigures && (selectedEvents.length > 0 || otherAgendaDays.length > 0) && (
+            <div className="mc-segment" role="group" aria-label="Release list display">{modes.map(value => (
+              <button type="button" key={value} aria-pressed={value === mode} onClick={() => {
+                setPreferences(current => ({ ...current, mode: value }));
+                update({ mode: value }, true);
+              }}>{value}</button>
+            ))}</div>
+          )}
+        </header>
         {selectedEvents.length > 0 ? <EventRows events={selectedEvents} zone={zone} now={now} selected={validId} detailed={detailed} open={open} meta={rangeData?.meta} />
           : <p className="mc-placeholder">{
             !rangeData ? 'Loading releases…' : coverageOf(rangeData.meta, { from: selected, to: plusDays(selected, 1) }) === 'unavailable' ? 'Coverage unavailable for this date.' :
             filtersActive ? 'No matching releases. Try changing the filters.' : 'No releases listed for this date in the available coverage.'}</p>}
-        {preferredView === 'agenda' && daysIn(calendarRange).filter(day => day !== selected && byDay.has(day)).map(day =>
+        {otherAgendaDays.map(day =>
           <section key={day}><h3 className="mc-day-heading">{dayLabel(day)}</h3>
             <EventRows events={byDay.get(day)!} zone={zone} now={now} selected={validId} detailed={detailed} open={open} meta={rangeData?.meta} /></section>)}
       </section>}

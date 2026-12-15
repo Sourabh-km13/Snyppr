@@ -63,4 +63,6 @@ The fixture source is [`development.seed.ts`](snyper%20backend/src/db/seeds/deve
 
 Set `CALENDAR_ENABLED=true` in `snyper backend/.env`, restart the API, and sign in to open `/calendar`. The four calendar settings are listed in `snyper backend/.env.example`, but an older `.env` may need them added manually.
 
-`CALENDAR_SOURCES=bea,ons,eurostat,fed,eia` selects which official schedules to display and import. If the local database already holds imported releases, you can view them with `CALENDAR_SYNC_ENABLED=false`. To populate a fresh database or refresh from publishers, follow the [calendar activation guide](snyper%20backend/docs/CALENDAR.md#activation-and-rollback). Sync needs `CALENDAR_SYNC_ENABLED=true` and your organisation's public HTTPS contact page as `CALENDAR_CONTACT_URL`.
+`CALENDAR_SOURCES` selects which schedules to display and import. The default includes BEA, ONS, Eurostat, the Federal Reserve, EIA and seven reviewed central bank decision schedules. If the local database already holds imported releases, you can view them with `CALENDAR_SYNC_ENABLED=false`. To populate a fresh database or refresh from publishers, follow the [calendar activation guide](snyper%20backend/docs/CALENDAR.md#activation-and-rollback). Sync needs `CALENDAR_SYNC_ENABLED=true` and your organisation's public HTTPS contact page as `CALENDAR_CONTACT_URL`.
+
+Add `fred` to `CALENDAR_SOURCES` and set `FRED_API_KEY` to opt in to U.S. CPI and Employment Situation schedules at 8:30 a.m. Eastern. Figures for those releases come from the BLS API.

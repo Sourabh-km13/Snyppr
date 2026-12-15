@@ -26,9 +26,10 @@ export function Importance({ value }: { value: CalendarEvent['importance'] }) {
 export function SourceNotes({ meta, rangePartial, zone }: { meta: CalendarMeta; rangePartial: boolean; zone: string }) {
   const delayed = meta.sources.filter(source => source.degraded || source.freshness !== 'fresh');
   const delayedNames = [...new Set(delayed.map(source => source.institution))];
+  const fred = meta.sources.find(source => source.stream === 'fred');
   const missing = [
-    ['bls-cpi', 'US CPI'], ['bls-jobs', 'US payrolls and unemployment'],
-  ].filter(([key]) => !meta.sources.some(s => s.stream === key && s.freshness === 'fresh' && !s.degraded))
+    ['usCpi', 'US CPI'], ['jobs', 'US payrolls and unemployment'],
+  ].filter(([key]) => !fred?.coverage.some(item => item.seriesKey === key && item.from && item.to))
     .map(([, label]) => label);
   return <div className="mc-sources">
     {delayedNames.length > 0 && <p role="status">Updates delayed for {delayedNames.join(', ')}. Dates may change.</p>}
