@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ChevronDown, Eye, EyeOff, LoaderCircle, X } from 'lucide-react';
 import { useBeforeUnload, useBlocker, useSearchParams } from 'react-router-dom';
@@ -18,6 +18,7 @@ import { SetupDeadline } from './SetupDeadline';
 import { setupPriceFields as fields, validateSetupPrices, type SetupPriceField } from './setup-price-validation';
 
 const directions = [['LONG', 'Long'], ['SHORT', 'Short']] as const;
+const deadlineDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const optionalFields = ['deadline', 'analysisInterval', 'invalidationNote'];
 const empty = { entryLow: '', entryHigh: '', targetOne: '', targetTwo: '', stop: '' };
 const control = 'min-h-11 w-full rounded-md border border-border bg-background px-3 py-2 text-base tabular-nums sm:text-sm';
@@ -322,9 +323,9 @@ function ManageSetup({ setup, updated, refresh }: { setup: Setup; updated: (setu
     {waiting && !privateDraft && <form noValidate onSubmit={event => manage(event, 'deadline')} className="setup-management-section">
       <div>
         <h4>Entry deadline</h4>
-        <p>{setup.deadline ? 'Current deadline · ' + readableDate(setup.deadline) : 'This setup has no entry deadline.'}</p>
+        <p>{setup.deadline ? 'Current deadline · ' + deadlineDateFormat.format(new Date(setup.deadline)) : 'This setup has no entry deadline.'}</p>
       </div>
-      <SetupDeadline id="manage-deadline" value={deadline} onChange={setDeadline} inDialog {...errorProps(issue, 'deadline')} />
+      <SetupDeadline id="manage-deadline" value={deadline} onChange={setDeadline} inDialog dateOnly {...errorProps(issue, 'deadline')} />
       <FieldError issue={issue} field="deadline" />
       <Button type="submit" variant="outline" className="min-h-11 justify-self-start" disabled={!!pendingAction || !!confirming}>
         {pendingAction === 'deadline' && <LoaderCircle className="motion-safe:animate-spin" size={14} aria-hidden="true" />} Save deadline
@@ -455,17 +456,24 @@ export default function SetupAdminPage() {
       refresh();
     });
   };
-  const selectInterval = (value: string) => setPanelOption('interval', value);
+  const selectMarket = useCallback((pair: Market['symbol']) => setParams(previous => { const next = new URLSearchParams(previous); next.set('pair', pair); next.delete('analysis'); next.delete('journey'); next.delete('levels'); return next; }, { preventScrollReset: true }), [setParams]);
+  const selectInterval = useCallback((value: string) => setParams(previous => {
+    const next = new URLSearchParams(previous);
+    next.set('interval', value);
+    return next;
+  }, { preventScrollReset: true }), [setParams]);
+  const { retryStream, history: { refetch: refetchHistory } } = feed;
+  const retryChart = useCallback(() => { retryStream(); void refetchHistory(); }, [retryStream, refetchHistory]);
   const showDraftActions = setup?.releasedAt === null && !setup.closedAt;
   return <div className="analysis-workspace">
     <h1 className="sr-only">Admin Charts</h1>
     <div className="analysis-chart-grid">
       <MarketChart quoteInRail market={market} interval={interval} current={current} change={feed.stream?.change} freshness={freshness} at={at}
-        onMarketChange={pair => setParams(previous => { const next = new URLSearchParams(previous); next.set('pair', pair); next.delete('analysis'); next.delete('journey'); next.delete('levels'); return next; }, { preventScrollReset: true })}
+        onMarketChange={selectMarket}
         onIntervalChange={selectInterval}
         bars={feed.history.data} tick={feed.stream?.candle} terms={terms} termsKey={setup && setup.id + ':' + setup.termsRevision}
         onLoadEarlier={feed.loadEarlier} loading={feed.history.isPending} error={feed.history.isError}
-        onRetry={() => { feed.retryStream(); void feed.history.refetch(); }} />
+        onRetry={retryChart} />
       <a className="analysis-jump" href="#admin-setup">View trade setup <ArrowDown size={16} aria-hidden="true" /></a>
       <aside id="admin-setup" className="analysis-rail analysis-admin-rail" aria-label="Market quote and setup management">
         <section className="analysis-panel analysis-market-summary">

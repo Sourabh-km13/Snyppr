@@ -1,4 +1,6 @@
-export function ChartsPageSkeleton({ admin = false }: { admin?: boolean }) {
+import { memo } from 'react';
+
+export const ChartsPageSkeleton = memo(function ChartsPageSkeleton({ admin = false }: { admin?: boolean }) {
   const title = admin ? 'Admin Charts' : 'Charts';
   return <div className="analysis-workspace charts-page-skeleton">
     <h1 className="sr-only">{title}</h1>
@@ -30,27 +32,29 @@ export function ChartsPageSkeleton({ admin = false }: { admin?: boolean }) {
       </div>
     </div>
   </div>;
-}
+});
 
-export function ChartSkeleton({ label, frame = false, tools = frame }: { label: string; frame?: boolean; tools?: boolean }) {
-  const content = <div className="chart-skeleton" data-tools={tools || undefined}>
+export const ChartSkeleton = memo(function ChartSkeleton({ label, frame = false, tools = frame, plotOnly = false }: { label: string; frame?: boolean; tools?: boolean; plotOnly?: boolean }) {
+  const content = <div className="chart-skeleton" data-tools={tools || undefined} data-plot-only={plotOnly || undefined}>
     {tools && <div className="chart-skeleton-toolbar" aria-hidden="true"><i /><i /><i /><i /></div>}
     {tools && <div className="chart-skeleton-drawings" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
     <div className="chart-skeleton-plot">
       <p role="status">{label}</p>
     </div>
-    <div className="chart-skeleton-price-axis" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>
-    <div className="chart-skeleton-time-axis" aria-hidden="true"><i /><i /><i /><i /><i /></div>
+    {!plotOnly && <>
+      <div className="chart-skeleton-price-axis" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>
+      <div className="chart-skeleton-time-axis" aria-hidden="true"><i /><i /><i /><i /><i /></div>
+    </>}
   </div>;
   return frame ? <div className="market-frame chart-loading-frame">
     <div className="chart-loading-area" data-chart-area>{content}</div>
   </div> : content;
-}
+});
 
-export function SetupSkeleton({ label = 'Opening setup…' }: { label?: string }) {
+export const SetupSkeleton = memo(function SetupSkeleton({ label = 'Opening setup…' }: { label?: string }) {
   return <div className="setup-skeleton" role="status">
     <span className="sr-only">{label}</span>
     <div aria-hidden="true"><i /><i /><i /><i /></div>
   </div>;
-}
+});
 

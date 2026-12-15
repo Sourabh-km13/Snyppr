@@ -95,10 +95,10 @@ export default function UserDashboardPage() {
     : definition.isSuccess && !definition.data.explanation ? 'The setup analysis is unavailable right now.'
     : definition.isSuccess && definition.data.releasedAt === null ? 'This setup is awaiting approval.' : undefined;
 
-  function selectMarket(symbol: Market['symbol']) {
-    if (symbol === market.symbol) return;
+  const selectMarket = useCallback((symbol: Market['symbol']) => {
+    if (symbol === selected.current) return;
     setParams(previous => { const next = new URLSearchParams(previous); next.set('pair', symbol); next.delete('setup'); next.delete('alert'); next.delete('archive'); next.delete('analysis'); next.delete('levels'); next.delete('journey'); return next; }, { preventScrollReset: true });
-  }
+  }, [setParams]);
   const selectInterval = useCallback((value: Interval) => {
     setParams(previous => { const next = new URLSearchParams(previous); next.set('interval', value); return next; }, { preventScrollReset: true });
   }, [setParams]);
@@ -167,6 +167,9 @@ export default function UserDashboardPage() {
     }
   }
 
+  const { retryStream, history: { refetch: refetchHistory } } = feed;
+  const retryChart = useCallback(() => { retryStream(); void refetchHistory(); }, [retryStream, refetchHistory]);
+
   return (
     <div className="analysis-workspace">
       <h1 className="sr-only">Charts</h1>
@@ -176,7 +179,7 @@ export default function UserDashboardPage() {
           bars={feed.history.data} tick={feed.stream?.candle}
           terms={setup}
           termsKey={setup && `${setup.id}:${setup.termsRevision}`} onLoadEarlier={feed.loadEarlier}
-          loading={feed.history.isPending} error={feed.history.isError} onRetry={() => { feed.retryStream(); void feed.history.refetch(); }} />
+          loading={feed.history.isPending} error={feed.history.isError} onRetry={retryChart} />
         <a className="analysis-jump" href="#trade-analysis">View market &amp; setup analysis <ArrowDown size={16} aria-hidden="true" /></a>
         <aside id="trade-analysis" className="analysis-rail" aria-label="Market quote and trade setup">
           <section className="analysis-panel analysis-market-summary">
