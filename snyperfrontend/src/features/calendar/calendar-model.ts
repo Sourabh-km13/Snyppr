@@ -109,10 +109,20 @@ export function isUpcoming(event: CalendarEvent, today: string, now: number) {
 }
 
 const importance = { low: 0, medium: 1, high: 2 };
-export function markets(event: CalendarEvent) {
+const equityMarkets = new Map([
+  ['GBP', 'UK equity indices'],
+  ['EUR', 'Euro area equity indices'],
+  ['CAD', 'Canadian equity indices'],
+  ['JPY', 'Japanese equity indices'],
+  ['CHF', 'Swiss equity indices'],
+  ['AUD', 'Australian equity indices'],
+  ['NZD', 'New Zealand equity indices'],
+]);
+export function markets(event: Pick<CalendarEvent, 'category' | 'currency'>) {
   if (event.category === 'energy') return ['Crude oil', event.currency];
   if (event.currency === 'USD') return ['USD', 'Gold', 'US equity indices', 'BTC'];
-  return [event.currency, event.currency === 'GBP' ? 'UK equity indices' : 'Euro area equity indices'];
+  const equityMarket = equityMarkets.get(event.currency);
+  return equityMarket ? [event.currency, equityMarket] : [event.currency];
 }
 export function matches(event: CalendarEvent, filters: CalendarPreferences, search: string) {
   if (importance[event.importance] < importance[filters.minimum]) return false;
@@ -159,6 +169,19 @@ export function canCountDown(event: CalendarEvent, meta: CalendarMeta, now: numb
   return event.status === 'scheduled' && event.scheduledAt !== null && Date.parse(event.scheduledAt) > now
     && source?.freshness === 'fresh' && !source.degraded && source.checkedAt !== null
     && now - Date.parse(source.checkedAt) < 12 * 3_600_000;
+}
+
+export function calendarOutlook(data: CalendarList | undefined, range: CalendarRange, now: number, refreshFailed: boolean) {
+  const events = data?.events.filter(event => isActive(event) && event.displayDate >= range.from && event.displayDate < range.to) ?? [];
+  const coverage = data ? coverageOf(data.meta, range) : 'unavailable';
+  const delayed = refreshFailed || Boolean(data?.meta.sources.some(source => source.degraded || source.freshness === 'stale'
+    || (source.checkedAt !== null && now - Date.parse(source.checkedAt) >= 12 * 3_600_000)));
+  const timed = data && !refreshFailed && coverage !== 'unavailable'
+    ? events.filter((event): event is CalendarEvent & { scheduledAt: string } => event.scheduledAt !== null && canCountDown(event, data.meta, now))
+      .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))
+    : [];
+  const next = timed.find(event => event.importance === 'high') ?? timed.find(event => event.importance === 'medium') ?? timed[0];
+  return { events, coverage, delayed, next };
 }
 
 export function countdown(instant: string, now: number) {

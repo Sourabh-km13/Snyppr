@@ -6,6 +6,7 @@ import { restoreSession, useAuthStore } from '../../state/useAuthStore';
 import { useQueryClient } from '@tanstack/react-query';
 import { calendarEventLink } from '../../features/calendar/calendar-link';
 import { ChartsPageSkeleton } from '../../features/charts/ChartLoading';
+import { Button } from '@/components/workspace-ui/button';
 
 // Lazy-loaded pages
 const LandingPage = lazy(() => import('../../features/landing/LandingPage'));
@@ -21,6 +22,7 @@ const TraderProfilePage = lazy(() => import('../../features/traders/TraderProfil
 const WatchlistPage = lazy(() => import('../../features/watchlist/WatchlistPage'));
 const NotificationsPage = lazy(() => import('../../features/notifications/NotificationsPage'));
 const SubscriptionsPage = lazy(() => import('../../features/subscriptions/SubscriptionsPage'));
+const ConsultationsPage = lazy(() => import('../../features/consultations/ConsultationsPage'));
 const CalendarPage = lazy(() => import('../../features/calendar/CalendarPage'));
 const ProfilePage = lazy(() => import('../../features/profile/ProfilePage'));
 const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
@@ -75,6 +77,16 @@ const WorkspacePageLoader = () => (
   <div className="workspace-page-loading" role="status"><span className="chart-loading-spinner" aria-hidden="true" /> Loading workspace</div>
 );
 
+function WorkspaceRouteError({ title }: { title: string }) {
+  return <section className="mx-auto max-w-[776px] space-y-4 py-6" aria-labelledby="consultation-route-error">
+    <div role="alert" className="space-y-2">
+      <h1 id="consultation-route-error" className="text-2xl font-semibold tracking-tight">{title}</h1>
+      <p className="text-sm text-muted-foreground">Reload this page to try again.</p>
+    </div>
+    <Button className="min-h-11" onClick={() => window.location.reload()}>Reload page</Button>
+  </section>;
+}
+
 // Root Layout with scroll restoration on route change
 const RootLayout = () => (
   <>
@@ -105,8 +117,9 @@ const AppLayout = () => {
   React.useEffect(() => useAuthStore.subscribe((state, previous) => {
     const id = previous.currentUser?.id;
     if (!id || (id === state.currentUser?.id && previous.currentUser?.adminAccess === state.currentUser?.adminAccess
+      && previous.currentUser?.developmentAdmin === state.currentUser?.developmentAdmin
       && previous.currentUser?.subscriptionTier === state.currentUser?.subscriptionTier)) return;
-    for (const resource of ['calendar', 'trade-setup', 'trade-setup-access', 'setup-admin', 'setup-archive', 'admin']) {
+    for (const resource of ['calendar', 'trade-setup', 'trade-setup-access', 'setup-admin', 'setup-archive', 'admin', 'consultations', 'admin-consultations', 'consultation-notifications']) {
       client.removeQueries({ queryKey: [resource, id] });
     }
   }), [client]);
@@ -154,14 +167,6 @@ function ChartsRoute() {
     return <Navigate to={{ pathname: '/admin/charts', search }} replace />;
   }
   return <UserDashboardPage />;
-}
-const DevelopmentAdminRoute = () => useAuthStore(state => state.currentUser?.developmentAdmin) ? <AdminPage /> : <Navigate to="/admin" replace />;
-function AdminLanding() {
-  return <section className="max-w-lg space-y-4">
-    <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-    <p className="text-sm text-muted-foreground">Open Charts to research a pair, publish a setup or review its progress.</p>
-    <Link className="inline-flex min-h-11 items-center font-medium text-[var(--desk-purple)] hover:underline" to="/admin/charts">Open Admin Charts</Link>
-  </section>;
 }
 function LegacySetupRoute() {
   const { search } = useLocation();
@@ -254,14 +259,15 @@ const router = createBrowserRouter([
         children: [
           { path: '/dashboard', element: <ChartsRoute /> },
           { path: '/admin', element: <AdminRoute />, children: [
-            { index: true, element: <AdminLanding /> },
+            { index: true, element: <AdminPage />, errorElement: <WorkspaceRouteError title="Administration could not load" /> },
             { path: 'charts', element: <SetupAdminPage /> },
             { path: 'setups', element: <LegacySetupRoute /> },
             { path: 'news', element: <NewsPage /> },
             { path: 'calendar', element: <CalendarPage /> },
+            { path: 'consultations', element: <Navigate to="/admin?view=consultations" replace /> },
             { path: 'ai-copilot', element: <AICopilotPage /> },
             { path: 'performance', element: <PerformancePage /> },
-            { path: 'development', element: <DevelopmentAdminRoute /> },
+            { path: 'development', element: <Navigate to="/admin" replace /> },
           ] },
           { path: '/traders', element: <TradersDirectoryPage /> },
           { path: '/traders/:id', element: <TraderProfilePage /> },
@@ -271,6 +277,7 @@ const router = createBrowserRouter([
           { path: '/performance', element: <PerformancePage /> },
           { path: '/calendar', element: <CalendarPage /> },
           { path: '/subscriptions', element: <SubscriptionsPage /> },
+          { path: '/consultations', element: <ConsultationsPage />, errorElement: <WorkspaceRouteError title="Consultations could not load" /> },
           { path: '/profile', element: <ProfilePage /> },
           { path: '/settings', element: <SettingsPage /> },
           { path: '/settings/telegram', element: <TelegramSetupPage /> },

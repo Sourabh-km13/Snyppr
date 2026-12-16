@@ -1,5 +1,5 @@
 import type { Release, Series } from './catalogue.ts';
-import { eastern, isoDay, monthPeriod, pad, plusDays, usDate } from './dates.ts';
+import { eastern, isoDay, pad, plusDays, usDate } from './dates.ts';
 
 function timed(seriesKey: Series, period: string, day: string, time: string): Release {
   return {
@@ -21,17 +21,6 @@ function tableRows(body: string, heading: string, columns: number) {
     const cells = [...row.matchAll(/<t[dh](?: [^>]*)?>([^<]*)<\/t[dh]>/g)].map((cell) => cell[1]!.trim());
     if (!row.startsWith('<tr') || cells.length !== columns || cells.some((cell) => !cell)) throw new Error('Unexpected columns');
     return cells;
-  });
-}
-
-export function parseBls(source: 'bls-cpi' | 'bls-jobs', body: string) {
-  const cpi = source === 'bls-cpi';
-  const heading = 'Schedule of Releases for the ' + (cpi ? 'Consumer Price Index' : 'Employment Situation');
-  return tableRows(body, heading, 3).map(([month, date, time]) => {
-    const period = monthPeriod(month!);
-    const day = usDate(date!);
-    if (day.slice(0, 7) <= period || day > plusDays(period + '-01', 100)) throw new Error('Unexpected reference period');
-    return timed(cpi ? 'usCpi' : 'jobs', period, day, time!);
   });
 }
 

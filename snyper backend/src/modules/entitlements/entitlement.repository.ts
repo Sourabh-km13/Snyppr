@@ -6,12 +6,13 @@ import { effectivePlanCode, effectiveSubscriptionJoin } from '../subscriptions/s
 import { features } from '../../db/schemas/features.schema.ts';
 import { planFeatures } from '../../db/schemas/plan-features.schema.ts';
 
-export async function findFeatureAccess(db: Database, userId: string, featureKey: string) {
+export async function findFeatureAccess(db: Database, userId: string, featureKey: string, allowAdminOverride = true) {
+  const enabled = eq(planFeatures.enabled, true);
   const [access] = await db.select({ key: features.key }).from(users)
     .innerJoin(features, eq(features.key, featureKey))
     .leftJoin(subscriptions, effectiveSubscriptionJoin)
     .leftJoin(planFeatures, and(eq(planFeatures.planCode, effectivePlanCode), eq(planFeatures.featureKey, features.key)))
     .where(and(eq(users.id, userId), eq(users.status, 'ACTIVE'),
-      or(eq(users.roleCode, 'ADMIN'), eq(planFeatures.enabled, true))));
+      allowAdminOverride ? or(eq(users.roleCode, 'ADMIN'), enabled) : enabled));
   return access;
 }

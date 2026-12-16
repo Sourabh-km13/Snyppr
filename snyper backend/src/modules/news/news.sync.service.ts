@@ -1,0 +1,82 @@
+import type { Logger } from 'pino';
+import type { Database, Transaction } from '../../db/client.ts';
+import { UpstreamError } from '../calendar/reader.ts';
+import type { NewsFeed } from './news.catalogue.ts';
+import { parseFeed } from './news.parser.ts';
+import type { NewsReader, NewsValidators } from './news.reader.ts';
+import { claimFeed, finishFeed, saveItems, trimNews } from './news.repository.ts';
+
+const minute = 60000;
+const hour = 60 * minute;
+
+async function syncFeed(db: Database, logger: Logger, feed: NewsFeed | 'retention', read: NewsReader, signal: AbortSignal) {
+  const lease = await claimFeed(db, feed);
+  if (!lease) return;
+  let stage = 'network';
+  try {
+    let write: ((tx: Transaction) => Promise<void>) | undefined;
+    let validators: NewsValidators | undefined;
+    let count = 0;
+    if (feed === 'retention') {
+      const now = new Date();
+      write = (tx) => trimNews(tx, now);
+    } else {
+      const response = await read(feed, lease, signal);
+      signal.throwIfAborted();
+      if (response.status === 'ok') {
+        stage = 'format';
+        const rows = parseFeed(feed, response.body, new Date());
+        count = rows.length;
+        validators = { etag: response.etag, lastModified: response.lastModified };
+        write = (tx) => saveItems(tx, rows);
+      }
+    }
+    signal.throwIfAborted();
+    stage = 'reconciliation';
+    const delay = feed === 'retention' ? 24 * hour : 2 * minute + Math.floor(Math.random() * 15001);
+    const saved = await finishFeed(db, lease, delay, null, write, validators);
+    if (saved) logger.info({ feed, count }, 'News feed updated');
+    else logger.warn({ feed, code: 'lease_superseded' }, 'News lease superseded');
+    return saved;
+  } catch (error) {
+    const code = error instanceof UpstreamError ? error.message : stage;
+    const wait = error instanceof UpstreamError ? error.retryMs : 0;
+    const minimum = ['http_401', 'http_403'].includes(code) ? 24 * hour : 15 * minute;
+    const delay = Math.max(minimum, wait, Math.min(6 * hour, 15 * minute * 2 ** Math.min(lease.failures, 5)));
+    await finishFeed(db, lease, delay + Math.floor(Math.random() * minute), code);
+    logger.warn({ feed, code }, 'News update failed, retaining prior snapshot');
+    return false;
+  }
+}
+
+export async function syncNewsDue(db: Database, logger: Logger, feeds: NewsFeed[], read: NewsReader, signal: AbortSignal) {
+  let succeeded = true;
+  for (const feed of [...feeds, 'retention'] as const) {
+    if (signal.aborted) return false;
+    try {
+      if (await syncFeed(db, logger, feed, read, signal) === false) succeeded = false;
+    } catch {
+      succeeded = false;
+      logger.error({ feed, code: 'database' }, 'News database operation failed');
+    }
+  }
+  return succeeded;
+}
+
+export function startNews(db: Database, logger: Logger, feeds: NewsFeed[], read: NewsReader) {
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  async function run() {
+    await syncNewsDue(db, logger, feeds, read, controller.signal);
+    if (!controller.signal.aborted) {
+      timer = setTimeout(() => { pending = run(); }, 30_000);
+      timer.unref();
+    }
+  }
+  let pending = run();
+  return async () => {
+    clearTimeout(timer);
+    controller.abort();
+    await pending;
+  };
+}

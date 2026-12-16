@@ -1,6 +1,6 @@
 # Snyper frontend
 
-The React and Tailwind app uses the Express API for accounts, sessions, subscriptions, local administration, and the official-source market calendar. The Charts workspace uses public Binance Spot candle history and live market streams; editorial news and parts of the trading workspace still use preview data.
+The React and Tailwind app uses the Express API for accounts, sessions, subscriptions, local administration, the official-source market calendar, and central bank headlines. The Charts workspace uses public Binance Spot candle history and live market streams. Parts of the trading workspace still use preview data.
 
 ## Run locally
 
@@ -12,27 +12,51 @@ Follow the [repository setup guide](../README.md) for a fresh checkout with Post
 
 Signup and password recovery send codes through the configured Resend or Gmail sender. Run `npm run typecheck`, `npm run test:charts`, `npm run test:workspace`, `npm run test:calendar`, `npm run test:chatbot`, and `npm run build` to check the frontend locally.
 
+The app starts in dark mode and restores the user's saved theme on subsequent visits.
+
+Use the [motion design system](docs/motion-design-system.md) for shared interactions in the user and admin workspaces. Run `npm run test:motion` to check the motion tokens and notification lifecycle.
+
+In local development, **Administration → Users** shows each account's name, email, phone number, role, status, current plan, and join date. The Subscriptions and Activity tabs use the same contact details to identify the account. The revocation confirmation shows whose subscription is being ended.
+
 ## GoCharting local prototype
 
 In the normal Vite development server on `localhost` or `127.0.0.1`, the Charts workspace attempts to initialise the public GoCharting SDK demo documented in its Quick Start. No private npm token, payment, or additional configuration is needed to start that evaluation. Use seeded local development accounts. An early SDK readiness callback or transient store error is retried on the same widget first; up to three initialization attempts are made before the existing chart is shown with the final error and an explicit retry. The chart toolbar's eraser clears personal drawings for the current chart and persists the removal on this device; published setup levels are retained. The expand action enters an in-page chart focus mode on `/dashboard`, leaving pair selection and analytical tools visible. The website theme controls the chart background and the SDK's separate theme and Compare controls are removed. Setting `VITE_GOCHARTING_DEMO=false` in a local frontend environment file uses the incumbent renderer instead.
 
 The demo SDK is not loaded from a production build or a public host, and its credential must not be used for a wider deployment. See [Charts integration and verification](docs/CHARTS.md) for the data contracts, capability gates and acceptance checks.
 
+## Consultations
+
+See [Consultation screens](docs/CONSULTATIONS.md) for customer and admin navigation, scheduling, and verification.
+
 ## Market calendar
 
 Enable calendar reads and import data using the [backend calendar guide](../snyper%20backend/docs/CALENDAR.md). The Calendar page and News calendar tab share the same checked API responses. A disabled or unavailable backend shows an availability message. Calendar preferences are stored on this device per account. Event links use the stable ID and resolve again after sign-in.
 
-Use the arrow keys to move through dates and Enter to focus the selected agenda. Detailed mode is available when matching observations exist. Counts describe listed releases only. Source notes identify omitted US reports, limited dates and delayed updates.
+When FRED is enabled on the backend, U.S. CPI and Employment Situation releases appear at 8:30 a.m. Eastern with FRED attribution. Published figures come from the BLS API.
+
+Use the arrow keys to move through dates and Enter to focus the selected agenda. The Simple and Detailed controls in the release list header switch between a list and a figures table when the range has published figures and the list has releases. Counts describe listed releases only. Source notes identify omitted US reports, limited dates and delayed updates.
+
+The next-seven-days overview shows the highest-priority release with a confirmed time in the display timezone, independently of schedule filters. The selected-day list sits beside the grid on wide screens and below it on smaller screens. Opening a release replaces the desktop day panel or opens a dialog on phones.
 
 The session clock uses conventional local FX hours for Sydney, Tokyo, London and New York, clipped to the New York FX week. It accounts for daylight-saving changes. Publisher coverage and latest-vintage figure notes appear alongside releases. The frontend refreshes visible ranges from Snyper every five minutes and on stale focus. Publisher fetching follows the independent backend schedule.
 
 Run `npm run test:calendar` with Node 24 for date, filter, status and session calculations.
 
+## Market news
+
+The signed-in News page uses the [market news API](../snyper%20backend/docs/NEWS.md) for Fed, ECB and Bank of Canada headlines. Headlines link to the original publisher and are grouped in the calendar's display time zone. Source and type filters persist for each account on this device. The page refreshes every minute while open and holds newly fetched headlines until the reader chooses to show them. The Economic calendar tab uses the authenticated calendar feed.
+
+Run `npm run test:news` with Node 24 for the response contract, local-day grouping and headline updates.
+
 ## Landing chat
 
-Snyperr chat offers product and preview information, plan names, and general account guidance on the public landing page. It processes questions locally and can respond to a supported question alongside a brief decline on a separate request.
+Snyperr chat offers product previews, plan comparisons, and general account guidance on the public landing page. It explains setup credits on Free, shared setup access on active Standard and Premium plans, and where signed-in users can check their current plan. It processes questions locally and can respond to a supported question alongside a brief decline on a separate request.
 
-Minimizing keeps the draft and conversation in component memory. Resetting, refreshing, leaving the page, or changing authentication identity starts a fresh conversation. The widget sends no chat data over the network and writes none to browser storage, URLs, or logs. It makes a best-effort check for obvious contact details and some labeled credentials. When detected, it omits the entire visitor message from the transcript and uses any remaining safe wording to offer generic help. Visitors should leave personal details, passwords, and codes out of the chat.
+Open **Ask Snyperr** to type a question or choose a starter about the product, chart tools, or plans. Pointer activation opens the panel with a short fade and rise. The typing indicator lasts 600, 900, 1,100, or 1,200 ms, then the reply streams in characters. Reduced-motion mode shows the panel and answer immediately. Use the copy button below a finished reply to copy its text. Replies can include links, and the chat shows choices when it needs to clarify your request. The composer stays visible while the conversation scrolls, and the panel adjusts when the on-screen keyboard opens. Use the header controls to reset or minimize the chat. Escape also minimizes it and returns focus to the launcher.
+
+The last 20 submitted turns and the panel’s open state stay in browser session storage for the current tab. They survive switching away and back, refreshing, and navigating back to the landing page. A browser that restores a closed tab can also restore its session data. Resetting or changing authentication identity clears the prior transcript. Unsubmitted drafts stay in component memory, including while minimized. If the browser blocks storage, the conversation can still survive in-site navigation in the current page context.
+
+The widget sends no chat data over the network and writes none to URLs or logs. It makes a best-effort check for obvious contact details and some labeled credentials. When detected, it omits the entire visitor message from the transcript and session storage and uses any remaining safe wording to offer generic help. Leave personal details, passwords, and codes out of the chat.
 
 The [knowledge inventory](src/components/chatbot/landingChatbot.knowledge.ts) is the source for answer text, approved route actions, preview qualifications, sources and exact aliases. A small classifier recognizes requests: hashed character and word n-gram features with a softmax layer, trained offline and shipped as static weights in [landingChatbot.model.ts](src/components/chatbot/landingChatbot.model.ts). It runs locally in the browser with no runtime dependency. The [matcher](src/components/chatbot/landingChatbot.matcher.ts) applies the deterministic rules around it: privacy redaction, splitting a message into requests, negation, conversational context, the financial-advice policy, clarification and the two-answer limit. The widget loads as its own chunk alongside the landing page.
 

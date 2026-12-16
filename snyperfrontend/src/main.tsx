@@ -2,10 +2,9 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { useUIStore } from './state/useUIStore'
 
-// Apply initial theme from localStorage (defaults to light mode)
-const savedTheme = localStorage.getItem('snyprr_theme') || 'neo-light';
-document.documentElement.setAttribute('data-theme', savedTheme);
+document.documentElement.setAttribute('data-theme', useUIStore.getState().theme);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

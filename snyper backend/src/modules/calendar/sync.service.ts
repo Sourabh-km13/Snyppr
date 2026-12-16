@@ -7,14 +7,21 @@ import { claimStream, finishStream, normalize, saveFigures, saveSchedule, trimHi
 import { catalogue, measureKeys, measures, type Measure, type Source } from './catalogue.ts';
 import { parseSubscription } from './ical.ts';
 import { parseFigures } from './figures.ts';
-import { parseBls, parseFed, parsePetroleum } from './us-schedules.ts';
-import { UpstreamError, type Reader } from './reader.ts';
+import { parseFed, parsePetroleum } from './us-schedules.ts';
+import { UpstreamError, type FredResponses, type Reader } from './reader.ts';
+import { isReviewedSource, parseReviewed } from './central-banks.ts';
+import { parseFred } from './fred.ts';
 
 const hour = 3600000;
 
-export function schedule(source: Source, body: string, now: Date) {
-  const rows = source === 'fed' ? parseFed(body, now) : source === 'eia' ? parsePetroleum(body, now)
-    : source === 'bls-cpi' || source === 'bls-jobs' ? parseBls(source, body) : parseSubscription(source, body);
+export function schedule(source: Source, body: string | FredResponses, now: Date) {
+  if (source === 'fred') {
+    if (typeof body === 'string') throw new UpstreamError('fred_format');
+    return normalize(source, parseFred(body, now), now);
+  }
+  if (isReviewedSource(source)) return normalize(source, parseReviewed(source, now), now);
+  if (typeof body !== 'string') throw new UpstreamError('format');
+  const rows = source === 'fed' ? parseFed(body, now) : source === 'eia' ? parsePetroleum(body, now) : parseSubscription(source, body);
   return normalize(source, rows, now);
 }
 
@@ -35,7 +42,7 @@ async function runStream(db: Database, logger: Logger, stream: Stream, read: Rea
   if (!lease) return;
   let stage = 'network';
   try {
-    const body = stream === 'retention' ? '' : await read(stream, signal);
+    const body = stream === 'retention' || isReviewedSource(stream) ? '' : await read(stream, signal);
     signal.throwIfAborted();
     const now = new Date();
     stage = 'format';
@@ -45,6 +52,7 @@ async function runStream(db: Database, logger: Logger, stream: Stream, read: Rea
       write = (tx) => trimHistory(tx, now);
     } else if (Object.hasOwn(measures, stream)) {
       const key = stream as Measure;
+      if (typeof body !== 'string') throw new UpstreamError('format');
       const figures = parseFigures(key, body);
       count = figures.values.size;
       write = (tx) => saveFigures(tx, key, figures, now);

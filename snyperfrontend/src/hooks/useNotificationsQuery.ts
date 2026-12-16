@@ -1,66 +1,43 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { mockNotificationApi as notificationsApiService } from '../preview/data';
+import { authenticatedRequest, useAuthStore } from '@/state/useAuthStore';
 
-export function useNotifications() {
+export type ConsultationNotification = {
+  consultationId: string;
+  event: 'SCHEDULED' | 'REJECTED' | 'CANCELLED';
+  createdAt: string;
+  startAt: string | null;
+  reason: string | null;
+  read: boolean;
+};
+
+type NotificationFeed = { items: ConsultationNotification[]; unreadCount: number; hasMore: boolean };
+const path = '/consultations/notifications';
+const notificationKey = (userId: string | undefined) => ['consultation-notifications', userId] as const;
+
+export function useNotifications(page = 1, unread = false, live = false) {
+  const userId = useAuthStore(state => state.currentUser?.id);
+  const params = new URLSearchParams({ page: String(page), ...(unread && { unread: 'true' }) });
   return useQuery({
-    queryKey: ['notifications'],
-    queryFn: () => notificationsApiService.getNotifications(),
-    staleTime: 1000 * 30, // 30s
+    queryKey: [...notificationKey(userId), page, unread],
+    queryFn: ({ signal }) => authenticatedRequest<NotificationFeed>(`${path}?${params}`, { signal }),
+    enabled: Boolean(userId), staleTime: 30_000,
+    refetchOnWindowFocus: live ? 'always' : false,
+    refetchInterval: live ? 30_000 : false,
+    refetchIntervalInBackground: false,
   });
+}
+
+function useNotificationReadMutation<T>(mutationFn: (data: T) => Promise<void>) {
+  const queryClient = useQueryClient();
+  const userId = useAuthStore(state => state.currentUser?.id);
+  return useMutation({ mutationFn, onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationKey(userId) }) });
 }
 
 export function useMarkNotificationAsRead() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (id: string) => notificationsApiService.markAsRead(id),
-    onMutate: async (id: string) => {
-      await queryClient.cancelQueries({ queryKey: ['notifications'] });
-      const previous = queryClient.getQueryData(['notifications']);
-      queryClient.setQueryData(['notifications'], (old: any) => {
-        if (!old || !old.data) return old;
-        return {
-          ...old,
-          data: old.data.map((n: any) => (n.id === id ? { ...n, read: true } : n)),
-        };
-      });
-      return { previous };
-    },
-    onError: (_err, _vars, context: any) => {
-      if (context?.previous) {
-        queryClient.setQueryData(['notifications'], context.previous);
-      }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
-    },
-  });
+  return useNotificationReadMutation(({ consultationId, event }: ConsultationNotification) =>
+    authenticatedRequest<void>(`${path}/${consultationId}/${event}/read`, { method: 'POST' }));
 }
 
 export function useMarkAllNotificationsAsRead() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: () => notificationsApiService.markAllAsRead(),
-    onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: ['notifications'] });
-      const previous = queryClient.getQueryData(['notifications']);
-      queryClient.setQueryData(['notifications'], (old: any) => {
-        if (!old || !old.data) return old;
-        return {
-          ...old,
-          data: old.data.map((n: any) => ({ ...n, read: true })),
-        };
-      });
-      return { previous };
-    },
-    onError: (_err, _vars, context: any) => {
-      if (context?.previous) {
-        queryClient.setQueryData(['notifications'], context.previous);
-      }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
-    },
-  });
+  return useNotificationReadMutation(() => authenticatedRequest<void>(`${path}/read-all`, { method: 'POST' }));
 }

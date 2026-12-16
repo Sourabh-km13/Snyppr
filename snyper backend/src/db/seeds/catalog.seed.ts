@@ -3,6 +3,7 @@ import { features } from '../schemas/features.schema.ts';
 import { planFeatures } from '../schemas/plan-features.schema.ts';
 import { plans } from '../schemas/plans.schema.ts';
 import { roles } from '../schemas/roles.schema.ts';
+import { consultationFeature } from '../../modules/consultations/consultation.constants.ts';
 
 export async function seedCatalogs(db: Database): Promise<void> {
   await db.transaction(async (tx) => {
@@ -17,9 +18,11 @@ export async function seedCatalogs(db: Database): Promise<void> {
       { code: 'PREMIUM', name: 'Premium' },
     ]).onConflictDoNothing({ target: plans.code });
 
-    await tx.insert(features).values({ key: 'economic_calendar' }).onConflictDoNothing();
-    await tx.insert(planFeatures).values(['FREE', 'STANDARD', 'PREMIUM'].map((planCode) => ({
-      planCode, featureKey: 'economic_calendar', enabled: true,
-    }))).onConflictDoNothing();
+    await tx.insert(features).values([{ key: 'economic_calendar' }, { key: 'market_news' }, { key: consultationFeature }]).onConflictDoNothing();
+    await tx.insert(planFeatures).values(['FREE', 'STANDARD', 'PREMIUM'].flatMap(planCode => [
+      { planCode, featureKey: 'economic_calendar', enabled: true },
+      { planCode, featureKey: 'market_news', enabled: true },
+      { planCode, featureKey: consultationFeature, enabled: planCode === 'PREMIUM' },
+    ])).onConflictDoNothing();
   });
 }

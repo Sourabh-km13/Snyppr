@@ -13,6 +13,11 @@ export function plusDays(day: string, days: number) {
   return isoDay(new Date(Date.parse(day) + days * 86400000));
 }
 
+export function scheduleWindow(now: Date) {
+  const day = isoDay(now);
+  return { from: plusDays(day, -182), to: plusDays(day, 93) };
+}
+
 export function monthPeriod(text: string) {
   const [month, year] = text.split(' ');
   const index = months.findIndex((name) => name === month || name.slice(0, 3) + '.' === month);

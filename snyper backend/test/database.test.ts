@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { plans } from '../src/db/schemas/plans.schema.ts';
 import { roles } from '../src/db/schemas/roles.schema.ts';
 import { subscriptions } from '../src/db/schemas/subscriptions.schema.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
 import { seedCatalogs } from '../src/db/seeds/catalog.seed.ts';
+import { createConsultationService } from '../src/modules/consultations/consultation.service.ts';
+import { createConsultationEmail } from '../src/modules/consultations/consultation.email.ts';
+import { consultations } from '../src/db/schemas/consultations.schema.ts';
+import { findFeatureAccess } from '../src/modules/entitlements/entitlement.repository.ts';
+import { consultationFeature } from '../src/modules/consultations/consultation.constants.ts';
+import { listCalendarMeetings, readOwnedConsultation } from '../src/modules/consultations/consultation.repository.ts';
+import { seedConsultationDemo } from '../src/db/seeds/consultation-demo.seed.ts';
 import { useTestDatabase } from './database-fixture.ts';
 
 const { db } = useTestDatabase();
@@ -91,4 +98,148 @@ test('only one of two concurrent overlapping grants is accepted', async () => {
   assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
   const rejected = results.find((result) => result.status === 'rejected');
   assert.ok(violates('subscriptions_no_overlap')(rejected?.reason));
+});
+
+test('consultation constraints and post-commit delivery hold on PostgreSQL', async () => {
+  const [operator, owner, secondOwner] = await db.insert(users).values([
+    fixtureUser('consultation-operator@example.test'), fixtureUser('consultation-owner@example.test'),
+    fixtureUser('consultation-second-owner@example.test'),
+  ]).returning();
+  assert.ok(operator && owner && secondOwner);
+  let shouldFail = true;
+  let sends = 0;
+  const deliver = createConsultationEmail(db, { send: async () => {
+    sends++;
+    const [stored] = await db.select().from(consultations).where(eq(consultations.userId, owner.id));
+    assert.equal(stored?.status, 'SCHEDULED');
+    if (shouldFail) throw new Error('Transport unavailable');
+  } }, 'snyppr@example.test', () => {});
+  const service = createConsultationService(db, deliver, () => {});
+  const first = await service.create(owner.id);
+  const second = await service.create(secondOwner.id);
+  await assert.rejects(service.create(owner.id), { code: 'ACTIVE_CONSULTATION' });
+  const input = { startAt: new Date(Date.now() + 60 * 60_000), durationMinutes: 30 as const, meetingUrl: 'https://meet.google.com/abc-defg-hij' };
+  const scheduled = await service.process(first.id, operator.id, { kind: 'schedule', input });
+  assert.equal(scheduled.emailStatus, 'failed');
+  assert.equal(scheduled.endAt?.getTime(), +input.startAt + 30 * 60_000);
+  assert.equal(sends, 1);
+  shouldFail = false;
+  assert.equal((await service.retryEmail(first.id)).emailStatus, 'sent');
+  assert.equal(sends, 2);
+  await assert.rejects(service.process(first.id, operator.id, { kind: 'complete' }), { code: 'MEETING_NOT_ENDED' });
+  await assert.rejects(service.process(second.id, operator.id, { kind: 'schedule', input }), { code: 'MEETING_CONFLICT' });
+  const starting = (startAt: Date) => ({ status: 'SCHEDULED' as const, adminId: operator.id, startAt,
+    endAt: new Date(+startAt + 30 * 60_000), durationMinutes: 30, meetingUrl: input.meetingUrl,
+    scheduledAt: new Date(), updatedAt: new Date() });
+  await assert.rejects(db.update(consultations).set(starting(input.startAt)).where(eq(consultations.id, second.id)), violates('consultations_no_overlap'));
+  await db.update(consultations).set(starting(new Date(+input.startAt + 30 * 60_000))).where(eq(consultations.id, second.id));
+});
+
+test('consultation permissions use the effective plan and overlapping writes cannot both commit', async () => {
+  const [premium, standard, expired, admin] = await db.insert(users).values([
+    fixtureUser('consultation-live-premium@example.test'), fixtureUser('consultation-live-standard@example.test'),
+    fixtureUser('consultation-expired-premium@example.test'), fixtureUser('consultation-calendar-admin@example.test'),
+  ]).returning();
+  assert.ok(premium && standard && expired && admin);
+  const now = Date.now();
+  const from = new Date(now - 120_000);
+  const future = new Date(now + 120_000);
+  const past = new Date(now - 60_000);
+  await db.insert(subscriptions).values([
+    { userId: premium.id, planCode: 'PREMIUM', startsAt: from, endsAt: future, scheduledEndsAt: future },
+    { userId: standard.id, planCode: 'STANDARD', startsAt: from, endsAt: future, scheduledEndsAt: future },
+    { userId: expired.id, planCode: 'PREMIUM', startsAt: from, endsAt: past, scheduledEndsAt: past },
+  ]);
+  const enabled = await Promise.all([premium, standard, expired, admin].map(user => findFeatureAccess(db, user.id, consultationFeature, false)));
+  assert.deepEqual(enabled.map(Boolean), [true, false, false, false]);
+
+  const startAt = new Date(now + 4 * 60 * 60_000);
+  const meeting = { status: 'SCHEDULED' as const, adminId: admin.id, startAt, endAt: new Date(+startAt + 30 * 60_000),
+    durationMinutes: 30, meetingUrl: 'https://meet.google.com/abc-defg-hij', scheduledAt: new Date(now), createdAt: new Date(now), updatedAt: new Date(now) };
+  const competing = await Promise.allSettled([
+    db.insert(consultations).values({ ...meeting, userId: premium.id }).execute(),
+    db.insert(consultations).values({ ...meeting, userId: standard.id }).execute(),
+  ]);
+  assert.equal(competing.filter(result => result.status === 'fulfilled').length, 1);
+  const losing = competing.find(result => result.status === 'rejected');
+  assert.ok(violates('consultations_no_overlap')(losing?.reason));
+});
+
+test('local consultation examples are idempotent and never enqueue mail', async () => {
+  await assert.rejects(seedConsultationDemo(db), /local development account seed/);
+  await db.insert(users).values([
+    { ...fixtureUser('admin@snyper.test'), roleCode: 'ADMIN', phone: '+919000000000' },
+    { ...fixtureUser('demo.premium@snyper.test'), phone: '+919000000003' },
+    { ...fixtureUser('demo.standard@snyper.test'), phone: '+919000000002' },
+    { ...fixtureUser('demo.expired@snyper.test'), phone: '+919000000004' },
+  ]);
+  assert.equal(await seedConsultationDemo(db), 4);
+  assert.equal(await seedConsultationDemo(db), 0);
+  const { rows: [outbox] } = await db.execute<{ count: number }>(sql`select count(*)::int as count from consultation_emails
+    where consultation_id::text like '2c8474e1-edc1-43a2-97dc-e4c47d3c203%'`);
+  assert.equal(outbox?.count, 0);
+});
+
+test('a busy consultation calendar accepts adjacent slots, rejects competing writes and emails only confirmed bookings', async () => {
+  const slotCount = 24;
+  const racers = 8;
+  const minute = 60_000;
+  const day = 24 * 60 * minute;
+  const date = new Date(Date.now() + 21 * day).toISOString().slice(0, 10);
+  const startOfDay = new Date(`${date}T00:00:00+05:30`);
+  const endOfDay = new Date(+startOfDay + day);
+  const at = (time: string) => new Date(`${date}T${time}:00+05:30`);
+  const [operator, ...customers] = await db.insert(users).values([
+    fixtureUser('consultation-busy-operator@example.test'),
+    ...Array.from({ length: slotCount + racers + 3 }, (_, index) => fixtureUser(`consultation-busy-${index}@example.test`)),
+  ]).returning({ id: users.id, email: users.email });
+  assert.ok(operator);
+  const sent: string[] = [];
+  const attempts: string[] = [];
+  const failedAddress = customers.at(-1)!.email;
+  let fail = false;
+  const deliver = createConsultationEmail(db, { send: async (message, key) => {
+    attempts.push(key);
+    if (fail && message.to === failedAddress) throw new Error('Fixture transport rejection');
+    sent.push(key);
+  } }, 'snyppr@example.test', () => {});
+  const service = createConsultationService(db, deliver, () => {});
+  const requests = await Promise.all(customers.map(customer => service.create(customer.id)));
+  const meetingUrl = 'https://meet.google.com/abc-defg-hij';
+  const schedule = (index: number, startAt: Date, durationMinutes: 15 | 30 = 15) => service.process(requests[index]!.id, operator.id, {
+    kind: 'schedule', input: { startAt, durationMinutes, meetingUrl },
+  });
+
+  for (let index = 0; index < slotCount; index++) {
+    const result = await schedule(index, new Date(+at('09:00') + index * 15 * minute));
+    assert.equal(result.status, 'SCHEDULED');
+    assert.equal(result.emailStatus, 'sent');
+  }
+  const contention = await Promise.allSettled(Array.from({ length: racers }, (_, index) => schedule(slotCount + index, at('21:00'), 30)));
+  const winner = contention.find(result => result.status === 'fulfilled');
+  assert.equal(contention.filter(result => result.status === 'fulfilled').length, 1);
+  assert.ok(winner?.status === 'fulfilled');
+  for (const result of contention) {
+    if (result.status === 'rejected') assert.equal(result.reason.code, 'MEETING_CONFLICT');
+  }
+  assert.equal(attempts.length, slotCount + 1);
+
+  const overnight = await schedule(slotCount + racers, at('23:55'), 30);
+  await assert.rejects(schedule(slotCount + racers + 1, new Date(+endOfDay + 10 * minute)), { code: 'MEETING_CONFLICT' });
+  const sameDay = await listCalendarMeetings(db, { from: startOfDay, to: endOfDay });
+  assert.equal(sameDay.length, slotCount + 2);
+  const followingDay = await listCalendarMeetings(db, { from: endOfDay, to: new Date(+endOfDay + day) });
+  assert.deepEqual(followingDay.map(meeting => meeting.id), [overnight.id]);
+
+  fail = true;
+  const following = await schedule(requests.length - 1, new Date(+endOfDay + 25 * minute));
+  const owner = await readOwnedConsultation(db, customers.at(-1)!.id, following.id);
+  assert.equal(owner?.status, 'SCHEDULED');
+  assert.equal(owner.meetingUrl, meetingUrl);
+  assert.equal(owner.emailStatus, 'failed');
+  assert.equal(sent.length, slotCount + 2);
+  fail = false;
+  assert.equal((await service.retryEmail(following.id)).emailStatus, 'sent');
+  assert.equal(sent.length, slotCount + 3);
+  assert.equal(attempts.length, slotCount + 4);
 });

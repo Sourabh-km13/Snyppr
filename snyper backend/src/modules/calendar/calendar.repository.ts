@@ -5,7 +5,7 @@ import { calendarSyncState as state, type Coverage } from '../../db/schemas/cale
 import { economicEvents as events } from '../../db/schemas/economic-events.schema.ts';
 import { startOfDay, type CalendarQuery } from './calendar.validator.ts';
 import { catalogue, measures, type Measure, type Release, type Source } from './catalogue.ts';
-import { isoDay, plusDays } from './dates.ts';
+import { isoDay, localDay, plusDays, scheduleWindow } from './dates.ts';
 import { type Figures, observation } from './figures.ts';
 
 export async function readSlice(db: Database, sources: Source[], query: CalendarQuery) {
@@ -53,9 +53,7 @@ export async function finishStream(db: Database, lease: Lease, delayMs: number, 
 }
 
 export function normalize(source: Source, input: Release[], now: Date) {
-  const today = isoDay(now);
-  const from = plusDays(today, -182);
-  const to = plusDays(today, 93);
+  const { from, to } = scheduleWindow(now);
   const keys = new Map<string, Release>();
   const periods = new Set<string>();
   for (const row of input) {
@@ -73,8 +71,13 @@ export function normalize(source: Source, input: Release[], now: Date) {
 }
 
 export async function saveSchedule(tx: Transaction, source: Source, rows: Release[], now: Date) {
-  const previous = await tx.select().from(events).where(eq(events.source, source)).orderBy(events.id).for('update');
+  const legacy = source === 'fred' ? or(
+    and(eq(events.source, 'bls-cpi'), eq(events.seriesKey, 'usCpi')),
+    and(eq(events.source, 'bls-jobs'), eq(events.seriesKey, 'jobs')),
+  ) : undefined;
+  const previous = await tx.select().from(events).where(or(eq(events.source, source), legacy)).orderBy(events.id).for('update');
   const existing = new Map(previous.map((row) => [row.occurrenceKey, row]));
+  if (existing.size !== previous.length) throw new Error('Duplicate stored occurrence identity');
   const today = isoDay(now);
   const seen = new Set<string>();
   const unchanged: string[] = [];
@@ -92,13 +95,13 @@ export async function saveSchedule(tx: Transaction, source: Source, rows: Releas
     if (old.seriesKey !== row.seriesKey || old.referencePeriod !== row.referencePeriod
       || (old.sequence !== null && (row.sequence === null || row.sequence < old.sequence))) throw new Error('Conflicting update');
     const moved = old.sourceDate !== row.sourceDate || old.scheduledAt?.getTime() !== row.scheduledAt?.getTime();
-    const changed = moved || old.status !== row.status;
+    const changed = moved || old.status !== row.status || old.source !== source;
     if (!changed && old.sequence === row.sequence) {
       unchanged.push(old.id);
       continue;
     }
     await tx.update(events).set({
-      ...row, lastSeenAt: now, revision: old.revision + Number(changed),
+      ...row, source, lastSeenAt: now, revision: old.revision + Number(changed),
       updatedAt: changed ? now : old.updatedAt,
       ...(moved || row.status !== 'scheduled' ? { observations: {} } : {}),
     }).where(eq(events.id, old.id));
@@ -107,7 +110,7 @@ export async function saveSchedule(tx: Transaction, source: Source, rows: Releas
   if (unchanged.length) await tx.update(events).set({ lastSeenAt: now }).where(inArray(events.id, unchanged));
 
   // Rolling feeds drop past rows. Missing future occurrences are uncertain, never cancelled by inference.
-  const missing = previous.filter((row) => !seen.has(row.occurrenceKey) && row.status !== 'cancelled'
+  const missing = previous.filter((row) => row.source === source && !seen.has(row.occurrenceKey) && row.status !== 'cancelled'
     && (row.scheduledAt ? row.scheduledAt > now : row.sourceDate >= today));
   const uncertain = missing.filter((row) => row.status !== 'unknown');
   if (uncertain.length) await tx.update(events).set({ status: 'unknown', revision: sql`${events.revision} + 1`, updatedAt: now })
@@ -137,8 +140,11 @@ export async function saveSchedule(tx: Transaction, source: Source, rows: Releas
 export async function saveFigures(tx: Transaction, key: Measure, figures: Figures, now: Date) {
   const series = measures[key].series;
   const cutoff = new Date(now.getTime() - (key === 'D7G7' ? 15 * 60000 : 86400000));
+  // For a date-only FRED event, wait 24 hours after the entire Eastern release day.
+  const fredEligible = key === 'D7G7' ? undefined : and(eq(events.source, 'fred'), isNull(events.scheduledAt),
+    lt(events.sourceDate, localDay(cutoff, 'America/New_York')));
   const rows = await tx.select().from(events).where(and(eq(events.seriesKey, series),
-    eq(events.status, 'scheduled'), lte(events.scheduledAt, cutoff))).orderBy(events.id).for('update');
+    eq(events.status, 'scheduled'), or(lte(events.scheduledAt, cutoff), fredEligible))).orderBy(events.id).for('update');
   for (const row of rows) {
     if (!row.referencePeriod) continue;
     const value = observation(key, figures, row.referencePeriod, row.sourceDate);
