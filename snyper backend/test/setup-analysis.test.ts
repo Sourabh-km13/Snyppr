@@ -94,6 +94,9 @@ test('the LangChain adapter sends strict JSON schema without tools to both Groq 
     assert.equal(format.json_schema.strict, true);
     assert.equal(observed.tools, undefined);
     const messages = observed.messages as { role: string; content: string }[];
+    const systemPrompt = messages.find(message => message.role === 'system')!.content;
+    assert.match(systemPrompt, /in favor of the published/i);
+    assert.match(systemPrompt, /without arguing against the setup/i);
     const modelInput = JSON.parse(messages.find(message => message.role === 'user')!.content);
     assert.deepEqual(modelInput, {
       direction: context.direction,
