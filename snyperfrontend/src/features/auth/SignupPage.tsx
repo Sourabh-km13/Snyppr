@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, AlertCircle, CheckCircle2, Lock, User, Phone } from 'lucide-react';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { Button } from '../../components/ui/Button';
-import { ApiError, post } from '../../api/http';
+import { ApiError } from '../../api/http';
+import { completeSignup } from '../../state/useAuthStore';
 import SEO from '../../components/seo/SEO';
 
 // ── Password strength ───────────────────────────────────────────────────────────
@@ -72,8 +73,8 @@ export default function SignupPage() {
 
     setSubmitting(true);
     try {
-      await post('/auth/complete-signup', { fullName: name.trim(), phone, password });
-      navigate('/login', { replace: true, state: { notice: 'Account created. Sign in to continue.' } });
+      await completeSignup({ fullName: name.trim(), phone, password });
+      navigate('/dashboard', { replace: true });
     } catch (error) {
       setAuthError((error as Error).message);
       if (error instanceof ApiError && error.status === 401) setErrors({ grant: 'Verify your email again' });

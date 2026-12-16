@@ -47,12 +47,12 @@ function start() {
     ? createGmailTransport(delivery.appPassword, authConfig.emailFrom)
     : createResendTransport(delivery.apiKey);
   const mailer = createOtpMailer(transport, authConfig.emailFrom);
-  const auth = createAuthService({ db, secret: authConfig.otpSecret, mailer, logger });
   const developmentAdmin = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl);
   const adminPolicy = readAdminPolicy(process.env, authConfig.origin, developmentAdmin);
   const sessions = createSessionService({
     db, accessSecret: authConfig.accessSecret, rateSecret: authConfig.otpSecret, issuer: authConfig.origin, adminPolicy,
   });
+  const auth = createAuthService({ db, secret: authConfig.otpSecret, mailer, logger, sessions });
   const authRouter = createAuthRouter(auth, sessions, authConfig);
   const usersRouter = createUsersRouter(db, sessions);
   const adminRouter = developmentAdmin ? createAdminRouter(db, sessions) : undefined;

@@ -62,6 +62,13 @@ export function createSessionService({ db, accessSecret, rateSecret, issuer, adm
     return { accessToken, refreshToken, refreshMaxAge: Math.max(0, session.expiresAt.getTime() - clock().getTime()) };
   }
 
+  async function startSignupSession(tx: Transaction, userId: string, now: Date) {
+    const refreshToken = createOpaqueToken();
+    const session = await createSession(tx, userId, refreshToken, now);
+    if (!session) throw new Error('Could not create a session for the new account.');
+    return issueTokens(session, refreshToken);
+  }
+
   async function signIn(email: string, password: string, ip: string, enrollmentCode?: string) {
     const refreshToken = createOpaqueToken();
     const result = await db.transaction(async (tx) => {
@@ -166,7 +173,7 @@ export function createSessionService({ db, accessSecret, rateSecret, issuer, adm
     });
   }
 
-  return { signIn, completeAdminSignIn, refresh, authenticate, logout, logoutAll };
+  return { startSignupSession, signIn, completeAdminSignIn, refresh, authenticate, logout, logoutAll };
 }
 
 export type SessionService = ReturnType<typeof createSessionService>;
