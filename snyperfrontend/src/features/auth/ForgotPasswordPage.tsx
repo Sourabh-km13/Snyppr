@@ -26,9 +26,9 @@ export default function ForgotPasswordPage() {
     };
 
     return (
-        <div className="w-full max-w-sm mx-auto space-y-6">
-            <div className="text-center space-y-1.5">
-                <h2 className="text-2xl font-bold text-[var(--text-primary)]">Reset Password</h2>
+        <div className="w-full space-y-6">
+            <div className="space-y-2">
+                <h1>Reset your password</h1>
                 <p className="text-sm text-[var(--text-muted)]">
                     {submitted
                         ? 'If the address is eligible, a reset code will be sent.'

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { post } from '../../api/http';
-import { GlassCard } from '../../components/ui/GlassCard';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
 
@@ -24,13 +23,19 @@ export default function SignupEmailPage() {
       setPending(false);
     }
   }
-  return <GlassCard className="p-6 space-y-5" hoverEffect={false}>
-    <h1 className="text-2xl font-bold">Create your account</h1>
+  return <div className="space-y-6">
+    <div className="space-y-2">
+      <h1>Create your account</h1>
+      <p className="text-sm text-[var(--text-muted)]">Enter your email to receive a verification code.</p>
+    </div>
     <form onSubmit={submit} className="space-y-4">
       <Input label="Email address" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required />
       {error && <p role="alert" className="text-[var(--color-danger)]">{error}</p>}
       <Button type="submit" className="w-full" isLoading={pending}>Send verification code</Button>
     </form>
-    <Link to="/login" className="underline">Already have an account? Sign in</Link>
-  </GlassCard>;
+    <p className="text-center text-sm text-[var(--text-muted)]">
+      Already have an account?{' '}
+      <Link to="/login" className="font-medium text-[var(--brand-primary)] hover:underline">Sign in</Link>
+    </p>
+  </div>;
 }

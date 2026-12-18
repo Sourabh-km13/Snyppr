@@ -1,7 +1,6 @@
 import React, { lazy, Suspense } from 'react';
 import { createBrowserRouter, Link, Navigate, RouterProvider, Outlet, ScrollRestoration, useLocation, useNavigate, useNavigation } from 'react-router-dom';
 import { AppShell } from '../../layouts/AppShell';
-import { AuthLayout } from '../../layouts/AuthLayout';
 import { restoreSession, useAuthStore } from '../../state/useAuthStore';
 import { useQueryClient } from '@tanstack/react-query';
 import { calendarEventLink } from '../../features/calendar/calendar-link';
@@ -11,6 +10,7 @@ import { ChartsPageSkeleton } from '../../features/charts/ChartLoading';
 import { Button } from '@/components/workspace-ui/button';
 
 // Lazy-loaded pages
+const AuthLayout = lazy(() => import('../../layouts/AuthLayout').then(module => ({ default: module.AuthLayout })));
 const LandingPage = lazy(() => import('../../features/landing/LandingPage'));
 const PricingPage = lazy(() => import('../../features/pricing/PricingPage'));
 const LoginPage = lazy(() => import('../../features/auth/LoginPage'));
@@ -190,46 +190,15 @@ const router = createBrowserRouter([
         element: <Suspense fallback={<PageLoader />}><PricingPage /></Suspense>,
       },
       {
-        path: '/login',
-        element: <AuthLayout><Suspense fallback={<PageLoader />}><LoginPage /></Suspense></AuthLayout>,
-      },
-      {
-        path: '/signup',
-        element: <AuthLayout><Suspense fallback={<PageLoader />}><SignupEmailPage /></Suspense></AuthLayout>,
-      },
-      {
-        path: '/complete-signup',
-        element: <AuthLayout><Suspense fallback={<PageLoader />}><SignupPage /></Suspense></AuthLayout>,
-      },
-      {
-        path: '/forgot-password',
-        element: (
-          <AuthLayout>
-            <Suspense fallback={<PageLoader />}>
-              <ForgotPasswordPage />
-            </Suspense>
-          </AuthLayout>
-        ),
-      },
-      {
-        path: '/reset-password',
-        element: (
-          <AuthLayout>
-            <Suspense fallback={<PageLoader />}>
-              <ResetPasswordPage />
-            </Suspense>
-          </AuthLayout>
-        ),
-      },
-      {
-        path: '/verify-otp',
-        element: (
-          <AuthLayout>
-            <Suspense fallback={<PageLoader />}>
-              <OTPVerificationPage />
-            </Suspense>
-          </AuthLayout>
-        ),
+        element: <Suspense fallback={<PageLoader />}><AuthLayout /></Suspense>,
+        children: [
+          { path: '/login', element: <LoginPage /> },
+          { path: '/signup', element: <SignupEmailPage /> },
+          { path: '/complete-signup', element: <SignupPage /> },
+          { path: '/forgot-password', element: <ForgotPasswordPage /> },
+          { path: '/reset-password', element: <ResetPasswordPage /> },
+          { path: '/verify-otp', element: <OTPVerificationPage /> },
+        ],
       },
       {
         path: '/about',

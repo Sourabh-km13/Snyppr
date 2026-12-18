@@ -1,10 +1,9 @@
-import { Eye, EyeOff, AlertCircle, ArrowLeft } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { useAuthStore } from '../../state/useAuthStore';
-import { Logo } from '../../components/ui/Logo';
 import SEO from '../../components/seo/SEO';
 import { calendarEventLink } from '../calendar/calendar-link';
 
@@ -42,73 +41,61 @@ export default function LoginPage() {
     <div className="w-full flex flex-col items-stretch">
       <SEO title="Sign In" description="Sign in to your Snyprr.ai account." noindex />
 
-      {/* Back — left aligned, goes to landing page */}
-      <button type="button" onClick={() => navigate('/')}
-        className="flex items-center gap-1.5 mb-4 text-sm text-white/70 hover:text-white transition-colors cursor-pointer group w-full text-left">
-        <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform flex-shrink-0" />
-        Back
-      </button>
-
-      {/* ── Heading — white text so it's visible over any video ── */}
-      <div className="flex flex-col items-center mb-8 text-center">
-        <Logo className="mb-4 aspect-3/1 w-36 object-contain sm:w-48" />
-        <h1 className="text-2xl font-extrabold text-white drop-shadow">Welcome back</h1>
-        <p className="text-sm text-white/70 mt-1">Sign in to your Snyprr.ai account</p>
+      <div className="mb-8 space-y-2">
+        <h1>Welcome back</h1>
+        <p className="text-sm text-[var(--text-muted)]">Sign in to your Snyprr.ai account.</p>
       </div>
 
-      {/* ── Glass card ── */}
-      <div className="w-full p-6 rounded-2xl border border-white/15 bg-white/10 backdrop-blur-xl shadow-2xl">
-        <form onSubmit={handleLogin} className="flex flex-col gap-5">
-          {notice && <p role="status" className="text-sm">{notice}</p>}
+      <form onSubmit={handleLogin} className="flex flex-col gap-5">
+        {notice && <p role="status" className="text-sm">{notice}</p>}
 
-          {displayError && (
-            <div className="flex items-center gap-2 p-3 rounded-xl bg-red-500/20 border border-red-400/30 text-red-300 text-sm">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{displayError}</span>
-            </div>
-          )}
-
-          <Input
-            label="Email Address"
-            name="email"
-            type="email"
-            placeholder="you@example.com"
-            value={email}
-            onChange={(e) => { setEmail(e.target.value); setLocalError(''); }}
-            autoComplete="email"
-          />
-
-          <Input
-            label="Password"
-            name="password"
-            type={showPassword ? 'text' : 'password'}
-            placeholder="••••••••"
-            value={password}
-            onChange={(e) => { setPassword(e.target.value); setLocalError(''); }}
-            autoComplete="current-password"
-            rightIcon={
-              <button type="button" onClick={() => setShowPassword(!showPassword)}>
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            }
-          />
-
-          {enrolling && <Input label="Enrollment code" name="enrollmentCode" type="password" autoComplete="off"
-            value={enrollmentCode} onChange={event => { setEnrollmentCode(event.target.value); setLocalError(''); }} />}
-
-          <div className="flex items-center justify-end -mt-2">
-            <Link to="/forgot-password" className="text-xs text-[var(--brand-primary)] hover:underline">
-              Forgot password?
-            </Link>
+        {displayError && (
+          <div role="alert" className="flex items-center gap-2 rounded-xl border border-[var(--color-danger)]/30 bg-[var(--color-danger-bg)] p-3 text-sm">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{displayError}</span>
           </div>
+        )}
 
-          <Button type="submit" variant="primary" size="lg" className="w-full" isLoading={isLoading}>
-            Sign In
-          </Button>
-        </form>
-      </div>
+        <Input
+          label="Email Address"
+          name="email"
+          type="email"
+          placeholder="you@example.com"
+          value={email}
+          onChange={(e) => { setEmail(e.target.value); setLocalError(''); }}
+          autoComplete="email"
+        />
 
-      <p className="text-center text-sm text-white/60 mt-6">
+        <Input
+          label="Password"
+          name="password"
+          type={showPassword ? 'text' : 'password'}
+          placeholder="••••••••"
+          value={password}
+          onChange={(e) => { setPassword(e.target.value); setLocalError(''); }}
+          autoComplete="current-password"
+          rightIcon={
+            <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(!showPassword)}>
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          }
+        />
+
+        {enrolling && <Input label="Enrollment code" name="enrollmentCode" type="password" autoComplete="off"
+          value={enrollmentCode} onChange={event => { setEnrollmentCode(event.target.value); setLocalError(''); }} />}
+
+        <div className="flex items-center justify-end -mt-2">
+          <Link to="/forgot-password" className="text-xs text-[var(--brand-primary)] hover:underline">
+            Forgot password?
+          </Link>
+        </div>
+
+        <Button type="submit" variant="primary" size="lg" className="w-full" isLoading={isLoading}>
+          Sign In
+        </Button>
+      </form>
+
+      <p className="mt-6 text-center text-sm text-[var(--text-muted)]">
         Don't have an account?{' '}
         <Link to="/signup" className="text-[var(--brand-primary)] font-medium hover:underline">
           Create account

@@ -12,6 +12,8 @@ Follow the [repository setup guide](../README.md) for a fresh checkout with Post
 
 Signup and password recovery send codes through the configured Resend or Gmail sender. Run `npm run typecheck`, `npm run test:charts`, `npm run test:workspace`, `npm run test:calendar`, `npm run test:chatbot`, and `npm run build` to check the frontend locally.
 
+Authentication routes share a split-screen layout with typing-responsive terrain. Narrow screens, reduced motion, and unavailable WebGL use the still image. Run `playwright-cli run-code --filename test/auth-layout.browser.js` in a signed-out local browser session to check form navigation and the artwork.
+
 The app starts in dark mode and restores the user's saved theme on subsequent visits.
 
 Use the [motion design system](docs/motion-design-system.md) for shared interactions in the user and admin workspaces. Run `npm run test:motion` to check the motion tokens and notification lifecycle.

@@ -36,9 +36,9 @@ export default function ResetPasswordPage() {
     };
 
     return (
-        <div className="w-full max-w-sm mx-auto space-y-6">
-            <div className="text-center space-y-1.5">
-                <h2 className="text-2xl font-bold text-[var(--text-primary)]">Set New Password</h2>
+        <div className="w-full space-y-6">
+            <div className="space-y-2">
+                <h1>Set a new password</h1>
                 <p className="text-sm text-[var(--text-muted)]">
                     Choose a strong password for your account.
                 </p>
@@ -56,9 +56,9 @@ export default function ResetPasswordPage() {
                     rightIcon={
                         <button
                             type="button"
+                            aria-label={showPw ? 'Hide password' : 'Show password'}
                             onClick={() => setShowPw(!showPw)}
                             className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
-                            tabIndex={-1}
                         >
                             {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>

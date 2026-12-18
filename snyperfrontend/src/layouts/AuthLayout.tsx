@@ -1,39 +1,46 @@
-import React from 'react';
+import { Suspense, useRef } from 'react';
+import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Logo } from '../components/ui/Logo';
 import { ThemeToggle } from '../components/ui/ThemeToggle';
-import loginBg from '../assets/login-bg.mp4';
+import { AnimatedAuthBackground } from '../features/auth/AnimatedAuthBackground';
+import './auth.css';
 
-export const AuthLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export function AuthLayout() {
+  const { pathname } = useLocation();
+  const lastTypedAt = useRef(-Infinity);
+
   return (
-    <div className="min-h-screen flex flex-col relative overflow-hidden">
-
-      {/* ── Full-screen background video ── */}
-      <video
-        autoPlay
-        loop
-        muted
-        playsInline
-        className="absolute inset-0 w-full h-full object-cover z-0"
-        src={loginBg}
-      />
-
-      {/* ── Dark overlay so text stays readable ── */}
-      <div className="absolute inset-0 bg-black/55 z-10" />
-
-      {/* ── Nav bar — theme toggle only ── */}
-      <nav className="relative z-20 flex items-center justify-end px-8 py-4">
-        <ThemeToggle />
-      </nav>
-
-      {/* ── Content — sits near the top, above video ── */}
-      <div className="flex-1 flex items-start justify-center pt-4 pb-6 px-6 relative z-20 overflow-y-auto">
-        <div className="w-full max-w-md">
-          {children}
-        </div>
+    <div className="auth-layout">
+      <div className="auth-panel">
+        <header className="auth-header">
+          <Link to="/" aria-label="Snyprr.ai home">
+            <Logo className="h-10 w-auto object-contain" />
+          </Link>
+          <ThemeToggle />
+        </header>
+        <main
+          className="auth-main"
+          onInputCapture={({ target }) => {
+            if (target instanceof HTMLInputElement && target.type !== 'checkbox') {
+              lastTypedAt.current = performance.now();
+            }
+          }}
+        >
+          <Suspense fallback={<p className="auth-form" role="status">Loading…</p>}>
+            <div className="auth-form" key={pathname}><Outlet /></div>
+          </Suspense>
+        </main>
+        <footer className="auth-footer">
+          © {new Date().getFullYear()} Snyprr.ai · Predictions only. Not financial advice.
+        </footer>
       </div>
-
-      <footer className="relative z-20 text-center py-4 text-xs text-white/50">
-        © {new Date().getFullYear()} Snyprr.ai · Predictions only. Not financial advice.
-      </footer>
+      <aside className="auth-visual" aria-label="About Snyprr.ai">
+        <AnimatedAuthBackground lastTypedAt={lastTypedAt} />
+        <div className="auth-visual-copy">
+          <p className="auth-visual-headline">Find your edge.<br /><span>Stay ahead.</span></p>
+          <p className="auth-visual-description">One place for your market insights and alerts.</p>
+        </div>
+      </aside>
     </div>
   );
-};
+}

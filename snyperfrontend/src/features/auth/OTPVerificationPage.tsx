@@ -1,7 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Mail, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { GlassCard } from '../../components/ui/GlassCard';
 import { Button } from '../../components/ui/Button';
 import { ApiError, post } from '../../api/http';
 
@@ -103,17 +102,17 @@ export default function OTPVerificationPage() {
 
   return (
     <div className="w-full">
-      <div className="flex flex-col items-center mb-8 text-center">
+      <div className="mb-8">
         <div className="w-16 h-16 rounded-2xl bg-[var(--brand-primary)]/10 border border-[var(--brand-primary)]/30 flex items-center justify-center mb-4">
           <Mail className="w-8 h-8 text-[var(--brand-primary)]" />
         </div>
-        <h1 className="text-2xl font-extrabold text-[var(--text-primary)]">Check your email</h1>
+        <h1>Check your email</h1>
         <p className="text-sm text-[var(--text-muted)] mt-2 max-w-xs leading-relaxed">
           Enter the six-digit code sent to {maskedEmail}.
         </p>
       </div>
 
-      <GlassCard className="w-full p-6" hoverEffect={false}>
+      <div>
         <form className="flex flex-col gap-5" onSubmit={handleVerify}>
 
           {authError && (
@@ -140,7 +139,7 @@ export default function OTPVerificationPage() {
                 className={`w-12 min-w-0 text-center text-2xl font-bold rounded-xl border-2 transition-all outline-none
                   bg-[var(--bg-secondary)] text-[var(--text-primary)]
                   ${digit
-                    ? 'border-[var(--brand-primary)] shadow-[0_0_0_2px_rgba(139,92,246,0.2)]'
+                    ? 'border-[var(--brand-primary)]'
                     : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'
                   }`}
                 style={{ height: 52 }}
@@ -174,7 +173,7 @@ export default function OTPVerificationPage() {
           </div>
 
         </form>
-      </GlassCard>
+      </div>
 
       <p className="text-center text-xs text-[var(--text-muted)] mt-5 leading-relaxed">
         Wrong email?{' '}
