@@ -1,0 +1,33 @@
+async page => {
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  await page.goto('http://127.0.0.1:5173/about');
+  const viewport = page.locator('.flow-carousel-viewport');
+  const trackX = () => page.locator('.flow-carousel-track').evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).m41);
+  await viewport.scrollIntoViewIfNeeded();
+  await page.mouse.move(5, 100);
+  await page.waitForTimeout(800);
+  let start = await trackX();
+  await page.waitForTimeout(400);
+  check(await trackX() < start - 2, 'Carousel flows automatically');
+  await viewport.hover();
+  await page.waitForTimeout(100);
+  start = await trackX();
+  await page.waitForTimeout(250);
+  check(Math.abs(await trackX() - start) < 1, 'Hover pauses movement');
+  check(await page.locator('.flow-carousel-controls').count() === 0, 'About page has no visible carousel controls');
+  await viewport.focus();
+  start = await trackX();
+  await viewport.press('ArrowRight');
+  check(Math.abs(await trackX() - start) > 100, 'Arrow key navigates cards');
+  check(await page.locator('.flow-carousel-sequence:not([aria-hidden]) article').count() === 6, 'Original values remain accessible');
+  check(await page.locator('.flow-carousel-sequence[aria-hidden=true]:not([inert])').count() === 0, 'Repeated values are inert');
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.reload();
+  await viewport.scrollIntoViewIfNeeded();
+  check(await page.locator('.flow-carousel-controls').count() === 0, 'Reduced motion has no carousel controls');
+  const scroll = await viewport.evaluate(el => el.scrollLeft);
+  await viewport.focus();
+  await viewport.press('ArrowRight');
+  check(await viewport.evaluate(el => el.scrollLeft) > scroll, 'Reduced-motion navigation scrolls');
+  return 'Passed automatic flow, hover pause, keyboard navigation, accessible clones and reduced-motion scrolling';
+}

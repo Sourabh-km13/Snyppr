@@ -56,6 +56,20 @@ The signed-in Market news page uses the [market news API](../snyper%20backend/do
 
 Run `npm run test:news` with Node 24 for the response contract, local-day grouping and headline updates.
 
+## Public homepage
+
+The `/about` page uses the homepage's masked heading treatment and a flowing values carousel. Hover or focus the cards to pause automatic movement; drag horizontally or use the arrow keys to navigate. Reduced motion presents a static, horizontally scrollable list. Run `node --experimental-strip-types --test test/flow-physics.test.ts` to check wrapping and inertia. With the frontend on port 5173, run `playwright-cli run-code --filename test/about-carousel.browser.js` in a signed-out Playwright CLI session to check the carousel.
+
+The five-chapter feature showcase follows Signal Loom. Native scrolling pins the stage through AI analysis, Copilot preview, FX sessions, news and calendar, and Premium consultation. On desktop, the chapter narrative sits beside the animated product captures; on phones, it sits above them. The session clock appears in two time zones, and the news feed and calendar are paired as dated application snapshots. On phones, the chart and setup ticket appear as stacked crops from the same capture. **Inspect capture** opens the published BTC demo setup and its expanded analysis. The showcase uses local captures and works while signed out.
+
+As the consultation screen unpins, its lower edge meets the mission section. Scroll back to reverse the transition. Below About, FAQ rows open independently and the question form stays below them. The mission headline reveals line by line. Testimonials follow a rising arc with Previous and Next controls. The active quote stays in place until a reader advances it. With focus on the cards, use the left and right arrow keys to change quotes. The pricing comparison switches between exact monthly and annual prices. Reduced motion displays each selected state immediately.
+
+The Signal Loom hero at `/` presents AI setups, Copilot chat, crypto charts, news and calendar, and educational consultations. Dragging horizontally across the artwork changes the highlighted thread. The primary action links guests to signup and signed-in users to the dashboard.
+
+The ticker uses the same public Binance Spot ticker subscriptions and eight USDT pairs as Charts. It displays the last trade price and rolling 24-hour percentage change. Connecting or interrupted feeds show a status in place of a price. Hover over or focus the ticker to pause its scrolling. Reduced-motion mode shows a static, horizontally scrollable ticker and uses the still artwork. The same artwork remains visible if WebGL is unavailable or the context is lost.
+
+Run `node --experimental-strip-types --test test/loom-features.test.ts` with Node 24 for the drag selection checks. Run `node --experimental-strip-types --test test/showcase-timeline.test.ts` for chapter and handoff timing. With the local frontend on port 5173, open a signed-out Playwright CLI session and run `playwright-cli run-code --filename test/lower-home.browser.js` in that session to check the lower homepage.
+
 ## Landing chat
 
 Snyperr chat offers product previews, plan comparisons, and general account guidance on the public landing page. It explains setup credits on Free, shared setup access on active Standard and Premium plans, and where signed-in users can check their current plan. It processes questions locally and can respond to a supported question alongside a brief decline on a separate request.

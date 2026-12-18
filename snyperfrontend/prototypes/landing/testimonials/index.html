@@ -1,0 +1,32 @@
+﻿<!doctype html>
+<html lang="en" data-theme="neo-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Testimonial motion studies · Snyppr</title>
+</head>
+<body>
+  <header class="toolbar">
+    <strong>Testimonial motion studies</strong>
+    <nav aria-label="Motion studies"><a href="?study=arc">Rising arc</a><a href="?study=orbit">Vertical orbit</a></nav>
+    <button id="theme">Light theme</button>
+  </header>
+  <main>
+    <section aria-labelledby="heading" class="study">
+      <div class="intro">
+        <h1 id="heading">Testimonials</h1>
+        <a class="all" href="/testimonials">View all testimonials ↗</a>
+        <div class="controls">
+          <button id="prev" aria-label="Previous testimonial">←</button>
+          <button id="next" aria-label="Next testimonial">→</button>
+          <span id="count"></span>
+        </div>
+        <button id="play" aria-pressed="false">Play sequence</button>
+      </div>
+      <div class="scene" tabindex="0" role="group" aria-label="Testimonial cards. Use left and right arrow keys."></div>
+      <p id="announce" class="sr-only" aria-live="polite" aria-atomic="true"></p>
+    </section>
+  </main>
+  <script type="module" src="./study.js"></script>
+</body>
+</html>
