@@ -120,6 +120,20 @@
       "when": 1797359963226,
       "tag": "0016_market_news",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797516408078,
+      "tag": "0017_setup_wait_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797579852839,
+      "tag": "0018_setup_signal_unlocks",
+      "breakpoints": true
     }
   ]
 }

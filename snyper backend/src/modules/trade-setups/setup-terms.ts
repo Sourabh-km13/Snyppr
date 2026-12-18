@@ -21,6 +21,10 @@ export function units(value: string) {
   return BigInt(whole + fractional.padEnd(8, '0'));
 }
 
+export function entryReached(terms: { direction: 'LONG' | 'SHORT'; entryLow: string; entryHigh: string }, price: bigint) {
+  return terms.direction === 'LONG' ? price >= units(terms.entryLow) : price <= units(terms.entryHigh);
+}
+
 export function fixtureTick(symbol: (typeof symbols)[number]) {
   return '0.' + '0'.repeat(precision[symbol] - 1) + '1';
 }

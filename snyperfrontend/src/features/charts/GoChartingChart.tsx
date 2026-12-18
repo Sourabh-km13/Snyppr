@@ -14,7 +14,7 @@ import { persistErasedDrawings, personalDrawingState, preferenceKey, readPrefere
 import { createChartStartup } from './gocharting-startup';
 import { chartThemeOptions, chartToolbarFits } from './chart-workspace-policy';
 import { findMarket, formatPrice, resolveInterval, sdkInterval, sdkSymbol, type Market } from './market-domain';
-import { setupLevelPalette, setupLevels } from './setup-levels';
+import { setupLevelColor, setupLevelPalette, setupLevels, waitZoneColors } from './setup-levels';
 import { ChartSkeleton } from './ChartLoading';
 
 type Props = MarketChartProps & { onFailure: (message: string) => void; fullscreenRoot: RefObject<HTMLDivElement | null>; recovering: boolean };
@@ -28,7 +28,7 @@ function syncWebsiteTheme(widget: GoChartingWidget, theme: 'neo-dark' | 'neo-lig
 
 /** SDK lifecycle and data use the public API; a scoped adapter replaces only the theme and focus controls. */
 const GoChartingChart = memo(function GoChartingChart(props: Props) {
-  const { market, interval, archiveEnd, terms, termsKey, fullscreenRoot } = props;
+  const { market, interval, archiveEnd, terms, termsKey, waitZones, fullscreenRoot } = props;
   const theme = useUIStore(state => state.theme);
   const userId = useAuthStore(state => state.currentUser?.id);
   const mode = props.onIntervalChange ? 'chart' : 'admin';
@@ -109,7 +109,7 @@ const GoChartingChart = memo(function GoChartingChart(props: Props) {
       const precision = setupPricePrecision(current.terms?.tickSize, current.market.precision);
       const desired = new Map<string, ShapeInput>();
       for (const mark of setupLevels(current.terms, current.terms?.focus, current.terms?.trend)) {
-        const ink = palette[mark.kind];
+        const ink = setupLevelColor(palette, mark);
         const price = formatPrice(mark.price, { precision });
         desired.set(mark.key, {
           type: 'HORIZONTAL_LINE', name: 'Horizontal Line', chartId: setupDrawingPane, shape: { y: mark.price },
@@ -122,6 +122,16 @@ const GoChartingChart = memo(function GoChartingChart(props: Props) {
           },
         });
       }
+      current.waitZones?.forEach((zone, index) => {
+        const ink = waitZoneColors[latestTheme.current][zone.color];
+        for (const edge of ['low', 'high'] as const) {
+          desired.set(`wait:${index}:${edge}`, {
+            type: 'HORIZONTAL_LINE', name: 'Horizontal Line', chartId: setupDrawingPane, shape: { y: Number(zone[edge]) },
+            appearance: { strokeStyle: ink, labelStyle: ink, lineWidth: 1, lineDash: 'Solid', lock: true, edges: true,
+              text: edge === 'high' ? zone.name : '', fontSize: 13, fontWeight: 'bold', textPosition: 'Right', textYPosition: 'Top' },
+          });
+        }
+      });
       overlayWasRendered ||= desired.size > 0;
       reconcileOverlays(desired);
     };
@@ -333,7 +343,7 @@ const GoChartingChart = memo(function GoChartingChart(props: Props) {
           updateRef.current = syncContext; applyOverlaysRef.current = applyOverlays; eraseRef.current = eraseDrawings;
           appliedThemeRef.current = latestTheme.current;
           const initial = latest.current;
-          lastSyncPropsRef.current = `${initial.market.symbol}:${initial.interval}:${initial.termsKey ?? ''}:${initial.terms?.entryLow ?? ''}:${initial.terms?.entryHigh ?? ''}:${initial.terms?.targetOne ?? ''}:${initial.terms?.targetTwo ?? ''}:${initial.terms?.stop ?? ''}:${initial.terms?.tickSize ?? ''}:${initial.terms?.focus ?? ''}:${initial.terms?.trend ?? ''}`;
+          lastSyncPropsRef.current = `${initial.market.symbol}:${initial.interval}:${initial.termsKey ?? ''}:${initial.terms?.entryLow ?? ''}:${initial.terms?.entryHigh ?? ''}:${initial.terms?.targetOne ?? ''}:${initial.terms?.targetTwo ?? ''}:${initial.terms?.stop ?? ''}:${initial.terms?.tickSize ?? ''}:${initial.terms?.focus ?? ''}:${initial.terms?.trend ?? ''}:${JSON.stringify(initial.waitZones ?? [])}`;
           setReady(true);
           if (!latest.current.terms && readPreference(currentKey + ':layout') !== null) void restoreLayout(true);
           else scheduleHistoryCheck();
@@ -380,11 +390,11 @@ const GoChartingChart = memo(function GoChartingChart(props: Props) {
 
   useEffect(() => {
     if (!ready) return;
-    const signature = `${market.symbol}:${interval}:${termsKey ?? ''}:${terms?.entryLow ?? ''}:${terms?.entryHigh ?? ''}:${terms?.targetOne ?? ''}:${terms?.targetTwo ?? ''}:${terms?.stop ?? ''}:${terms?.tickSize ?? ''}:${terms?.focus ?? ''}:${terms?.trend ?? ''}`;
+    const signature = `${market.symbol}:${interval}:${termsKey ?? ''}:${terms?.entryLow ?? ''}:${terms?.entryHigh ?? ''}:${terms?.targetOne ?? ''}:${terms?.targetTwo ?? ''}:${terms?.stop ?? ''}:${terms?.tickSize ?? ''}:${terms?.focus ?? ''}:${terms?.trend ?? ''}:${JSON.stringify(waitZones ?? [])}`;
     if (signature === lastSyncPropsRef.current) return;
     lastSyncPropsRef.current = signature;
     updateRef.current?.();
-  }, [market.symbol, interval, termsKey, terms?.entryLow, terms?.entryHigh, terms?.targetOne, terms?.targetTwo, terms?.stop, terms?.tickSize, terms?.focus, terms?.trend, ready]);
+  }, [market.symbol, interval, termsKey, terms?.entryLow, terms?.entryHigh, terms?.targetOne, terms?.targetTwo, terms?.stop, terms?.tickSize, terms?.focus, terms?.trend, waitZones, ready]);
   // The evaluated SDK mounts its own header. Replace only its theme menu, with
   // a scoped React portal so toolkit menu redraws cannot orphan our controls.
   useEffect(() => {

@@ -2,9 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ChartApi, ShapeInput } from './gocharting-loader.ts';
 import { setupDrawingPane, syncSetupDrawings } from './gocharting-setup-drawings.ts';
-import { entryDistance, entryGauge, positionEstimate, recentMarketContext, rewardMultiple, setupLevels } from './setup-levels.ts';
+import { entryDistance, entryGauge, positionEstimate, recentMarketContext, rewardMultiple, setupLevelColor, setupLevelPalette, setupLevels } from './setup-levels.ts';
 
 const terms = { entryLow: '100', entryHigh: '102', targetOne: '105', targetTwo: '110', stop: '95' };
+
+test('both chart themes use purple entry and distinct green target levels', () => {
+  const levels = setupLevels(terms);
+  assert.deepEqual(levels.map(level => setupLevelColor(setupLevelPalette['neo-dark'], level)),
+    ['#B17CFE', '#B17CFE', '#38D39F', '#7CE3B5', '#FF666E']);
+  assert.deepEqual(levels.map(level => setupLevelColor(setupLevelPalette['neo-light'], level)),
+    ['#6936BC', '#6936BC', '#167965', '#356A46', '#BC2539']);
+});
 
 test('live marker stays on the correct side of the entry band, even for single-price entries', () => {
   assert.equal(entryGauge(terms), null);

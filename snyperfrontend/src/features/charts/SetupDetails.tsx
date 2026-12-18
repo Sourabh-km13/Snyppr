@@ -12,8 +12,8 @@ export function SetupDetails({ setup, market, performancePath = '/performance', 
   const price = (value: string) => formatPrice(value, { precision: setupPricePrecision(setup.tickSize, market.precision) });
   const levels = [
     ['Entry zone', price(setup.entryLow) + (setup.entryHigh === setup.entryLow ? '' : ' – ' + price(setup.entryHigh)), 'entry'],
-    ['TP1', price(setup.targetOne), 'target'],
-    ['TP2', price(setup.targetTwo), 'target'],
+    ['TP1', price(setup.targetOne), 'targetOne'],
+    ['TP2', price(setup.targetTwo), 'targetTwo'],
     ['Stop-loss', price(setup.stop), 'stop'],
   ] as const;
   const milestoneLabels: Record<string, string> = {
@@ -40,7 +40,7 @@ export function SetupDetails({ setup, market, performancePath = '/performance', 
       <summary>Setup details <ChevronDown size={16} aria-hidden="true" /></summary>
       <div className="setup-disclosure-content setup-reader-content">
         {setup.explanation && <section className="setup-reader-section">
-          <h3>AI-refined analysis</h3>
+          <h3>AI analysis</h3>
           <p>{setup.explanation.thesis}</p>
           <dl className="setup-reader-analysis">
             <div><dt>Market evidence</dt><dd>{setup.explanation.evidence}</dd></div>
@@ -69,7 +69,7 @@ export function SetupDetails({ setup, market, performancePath = '/performance', 
         {setup.events.length > 0 && <section className="setup-reader-section">
           <h3>Tracking history</h3>
           <ol className="setup-reader-events">
-            {setup.events.map(event => <li key={event.kind}>
+            {setup.events.map(event => <li key={event.kind} data-outcome={event.kind}>
               <strong>{milestoneLabels[event.kind] ?? setupLabels[setup.state]}</strong>
               <span>{readableDate(event.time)}{event.price && ' · ' + price(event.price)}</span>
               {event.reason && <p>{event.reason}</p>}

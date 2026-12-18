@@ -28,6 +28,7 @@ import { createSetupRouter } from './modules/trade-setups/setup.routes.ts';
 import { startSetupTracking } from './modules/trade-setups/setup-tracking.service.ts';
 
 import { startSetupAnalysis } from './modules/trade-setups/setup-analysis.service.ts';
+import { createSetupStatusFeed } from './modules/trade-setups/setup-status.ts';
 
 import { readSetupTelegram, startSetupTelegram } from './modules/trade-setups/setup-telegram.service.ts';
 
@@ -61,8 +62,9 @@ function start() {
   const newsRouter = news.enabled ? createNewsRouter(db, sessions, news.feeds) : undefined;
   const consultationRouters = createConsultationRouters(db, sessions, transport, authConfig.emailFrom,
     () => logger.warn('Consultation email delivery could not be confirmed'));
+  const statusFeed = createSetupStatusFeed(db, () => logger.warn('Setup status listener disconnected. Reconnecting.'));
   const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter, consultationRouters, newsRouter,
-    setupRouter: createSetupRouter(db, sessions, telegram), checkDatabase: () => pool.query('SELECT 1') });
+    setupRouter: createSetupRouter(db, sessions, telegram, statusFeed), checkDatabase: () => pool.query('SELECT 1') });
   let stopCalendar: (() => Promise<void>) | undefined;
   let stopNews: (() => Promise<void>) | undefined;
   let stopTelegram: (() => Promise<void>) | undefined;
@@ -71,6 +73,7 @@ function start() {
   let stopCleanup: (() => Promise<void>) | undefined;
   const server = app.listen(config.port, config.host);
   server.once('listening', () => {
+    statusFeed.start();
     stopCleanup = scheduleDatabaseMaintenance(db, logger);
     if (calendar.sync) stopCalendar = startCalendar(db, logger, calendar.sources, calendarReader(calendar.agent, calendar.fredApiKey));
     if (news.sync) stopNews = startNews(db, logger, news.feeds, newsReader(news.agent));
@@ -92,6 +95,7 @@ function start() {
   const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
+    statusFeed.stop();
     const cleanup = Promise.all([stopCleanup?.(), stopTracking?.(), stopAnalysis?.(), stopTelegram?.(), stopCalendar?.(), stopNews?.()]);
     server.close(() => {
       void Promise.resolve(cleanup).then(() => pool.end()).catch(() => {
