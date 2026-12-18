@@ -4,6 +4,20 @@ const binance = 'https://data-api.binance.vision';
 const tickCache = new Map<string, { tickSize: string; expiresAt: number }>();
 const tickPending = new Map<string, Promise<string>>();
 let blockedUntil = 0;
+export type BinanceTrade = { a: number; p: string; T: number };
+export const trackingFreshnessMs = 15_000;
+export type MarketFetcher = typeof fetchBinance;
+
+export function validTrade(value: unknown, nowMs = Date.now()): value is BinanceTrade {
+  const trade = value as BinanceTrade | null;
+  return !!trade && Number.isSafeInteger(trade.a) && trade.a >= 0 && Number.isSafeInteger(trade.T)
+    && trade.T > 0 && trade.T <= nowMs + 5000 && typeof trade.p === 'string'
+    && /^\d+(\.\d{1,8})?$/.test(trade.p) && units(trade.p) > 0n;
+}
+
+export function freshTrade(trade: unknown, nowMs: number): trade is BinanceTrade {
+  return validTrade(trade, nowMs) && nowMs - trade.T <= trackingFreshnessMs;
+}
 
 export async function fetchBinance(path: 'exchangeInfo' | 'klines' | 'aggTrades', params: Record<string, string>, signal?: AbortSignal) {
   if (Date.now() < blockedUntil) throw fail(503, 'MARKET_UNAVAILABLE', 'Binance Spot is rate limited. Try again shortly.');
@@ -18,6 +32,20 @@ export async function fetchBinance(path: 'exchangeInfo' | 'klines' | 'aggTrades'
   }
   if (!response.ok) throw fail(503, 'MARKET_UNAVAILABLE', 'Binance Spot is unavailable. Try again shortly.');
   return response.json() as Promise<unknown>;
+}
+
+export async function readLatestMarketTrade(symbol: string, market: MarketFetcher = fetchBinance, now = Date.now) {
+  const unavailable = () => fail(503, 'MARKET_UNAVAILABLE', 'Could not confirm a current Binance Spot price for this pair. Try again.');
+  const data = await market('aggTrades', { symbol, limit: '1' }).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'MARKET_UNAVAILABLE') throw error;
+    throw unavailable();
+  });
+  const trade = Array.isArray(data) ? data[0] : undefined;
+  const observedAt = now();
+  if (!freshTrade(trade, observedAt)) {
+    throw unavailable();
+  }
+  return trade;
 }
 
 export async function readMarketTick(symbol: string): Promise<string> {

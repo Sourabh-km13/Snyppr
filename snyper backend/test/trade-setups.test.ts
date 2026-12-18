@@ -10,7 +10,10 @@ import { setupTelegramAlerts, setupTelegramLinks } from '../src/db/schemas/setup
 import { users } from '../src/db/schemas/users.schema.ts';
 import { createSetupService } from '../src/modules/trade-setups/setup.service.ts';
 import { startSetupAnalysis } from '../src/modules/trade-setups/setup-analysis.service.ts';
-import { updateFromTrades } from '../src/modules/trade-setups/setup-tracking.service.ts';
+import { prepareSetupContext } from '../src/modules/trade-setups/setup-analysis.graph.ts';
+import { updateFromTrades, reconcileSetup } from '../src/modules/trade-setups/setup-tracking.service.ts';
+import { createWaitService } from '../src/modules/trade-setups/setup-wait.service.ts';
+import { createSetupStatusFeed, readSetupStatus } from '../src/modules/trade-setups/setup-status.ts';
 import { useTestDatabase } from './database-fixture.ts';
 import { developmentPaidEmails, seedDevelopmentPaidAccess } from '../src/db/seeds/development.seed.ts';
 
@@ -23,7 +26,7 @@ const terms = (symbol: string) => ({
   requestId: randomUUID(), symbol, direction: 'LONG', entryLow: '100', entryHigh: '102', targetOne: '105', targetTwo: '110', stop: '95',
 });
 
-test('free checks debit once, paid checks are included and archives respect unlocks', async () => {
+test('a free account pays once per actual unlock, paid checks are included and archives respect unlocks', async () => {
   const admin = await makeUser('admin', 'ADMIN');
   const free = await makeUser('free');
   const other = await makeUser('other');
@@ -34,7 +37,7 @@ test('free checks debit once, paid checks are included and archives respect unlo
   await db.insert(setupTelegramLinks).values([{ userId: paid, chatId: 21454 }, { userId: other, chatId: 31784 }]);
   const pending = randomUUID();
   const empty = await Promise.all([service.check(free, 'BTCUSDT', pending), service.check(free, 'BTCUSDT', pending)]);
-  assert.deepEqual(empty, [{ setupId: null, balance: 17, debit: 3 }, { setupId: null, balance: 17, debit: 3 }]);
+  assert.deepEqual(empty, [{ setupId: null, balance: 20, debit: 0 }, { setupId: null, balance: 20, debit: 0 }]);
   const draft = { ...terms('BTCUSDT'), adminAnalysis: 'Looking for a retest.', analysisInterval: '4h', invalidationNote: 'Reconsider if the prior range breaks.' };
   const [a, b] = await Promise.all([service.publish(admin, draft), service.publish(admin, draft)]);
   assert.equal(a.id, b.id);
@@ -48,8 +51,8 @@ test('free checks debit once, paid checks are included and archives respect unlo
   await assert.rejects(service.open(free, a.id), { code: 'SETUP_LOCKED' });
   await assert.rejects(service.open(paid, a.id), { code: 'SETUP_ANALYSIS_UNAVAILABLE' });
   const pendingCheck = randomUUID();
-  await assert.rejects(service.check(free, 'BTCUSDT', pendingCheck), { code: 'SETUP_ANALYSIS_UNAVAILABLE' });
-  assert.equal((await service.readAccess(free)).balance, 17);
+  assert.deepEqual(await service.check(free, 'BTCUSDT', pendingCheck), { setupId: null, balance: 20, debit: 0 });
+  assert.equal((await service.readAccess(free)).balance, 20);
   assert.equal((await service.readAccess(free, 'BTCUSDT')).unlockedSetupId, undefined);
   assert.equal((await service.adminList('BTCUSDT'))?.analysisStatus, 'PENDING');
   const jobs = () => db.select().from(setupAnalysisJobs).where(eq(setupAnalysisJobs.setupId, a.id));
@@ -66,8 +69,8 @@ test('free checks debit once, paid checks are included and archives respect unlo
   assert.equal(privateDraft?.releasedAt, null);
   assert.deepEqual(await alerts(), []);
   await assert.rejects(service.open(paid, a.id), { code: 'SETUP_AWAITING_APPROVAL' });
-  await assert.rejects(service.check(free, 'BTCUSDT', pendingCheck), { code: 'SETUP_AWAITING_APPROVAL' });
-  assert.equal((await service.readAccess(free)).balance, 17);
+  assert.deepEqual(await service.check(free, 'BTCUSDT', pendingCheck), { setupId: null, balance: 20, debit: 0 });
+  assert.equal((await service.readAccess(free)).balance, 20);
   const approve = randomUUID();
   await assert.rejects(service.manage(admin, a.id, 'release', undefined, approve, a.version), { code: 'SETUP_TRACKING_UNAVAILABLE' });
   const tracked = new Date();
@@ -85,9 +88,11 @@ test('free checks debit once, paid checks are included and archives respect unlo
   const paidRequest = randomUUID();
   const included = await service.check(paid, 'BTCUSDT', paidRequest);
   assert.deepEqual(included, { setupId: a.id, balance: 20, debit: 0 });
-  const receipt = await service.check(free, 'BTCUSDT', pendingCheck);
-  assert.deepEqual(receipt, { setupId: a.id, balance: 14, debit: 3 });
-  assert.deepEqual(await service.check(free, 'BTCUSDT', pendingCheck), receipt);
+  const unlockRequest = randomUUID();
+  const receipt = await service.check(free, 'BTCUSDT', unlockRequest);
+  assert.deepEqual(receipt, { setupId: a.id, balance: 17, debit: 3 });
+  assert.deepEqual(await service.check(free, 'BTCUSDT', unlockRequest), receipt);
+  assert.deepEqual(await service.check(free, 'BTCUSDT', randomUUID()), { setupId: a.id, balance: 17, debit: 0 });
   assert.equal((await service.readAccess(free, 'BTCUSDT')).unlockedSetupId, a.id);
   const [paidSetup, freeSetup] = await Promise.all([service.open(paid, a.id), service.open(free, a.id)]);
   assert.deepEqual(paidSetup, freeSetup);
@@ -111,7 +116,7 @@ test('free checks debit once, paid checks are included and archives respect unlo
   assert.equal((await service.manage(admin, a.id, 'cancel', undefined, cancelRequest, released.version)).state, 'CANCELLED');
   await assert.rejects(service.manage(admin, a.id, 'cancel', undefined, randomUUID(), released.version), { code: 'SETUP_CHANGED' });
   assert.equal((await service.open(free, a.id)).reference, '100.00000000');
-  assert.equal((await service.readAccess(free)).balance, 14);
+  assert.equal((await service.readAccess(free)).balance, 17);
   assert.equal((await service.readAccess(free, 'BTCUSDT')).unlockedSetupId, undefined);
   assert.equal((await service.check(paid, 'BTCUSDT', randomUUID())).setupId, null);
   const archive = await service.archive(other, 0);
@@ -125,15 +130,195 @@ test('free checks debit once, paid checks are included and archives respect unlo
   assert.equal('price' in archive.items[0]!.events[0]!, false);
   assert.equal((await service.archive(paid, 0)).items[0]?.canOpen, true);
   await db.update(subscriptions).set({ endsAt: new Date(now - 1000), terminationReason: 'fixture ended' }).where(eq(subscriptions.userId, paid));
-  assert.equal((await service.archive(paid, 0)).items[0]?.canOpen, false);
-  await assert.rejects(service.open(paid, a.id), { code: 'SETUP_LOCKED' });
-  await assert.rejects(service.check(paid, 'BTCUSDT', paidRequest), { code: 'SETUP_LOCKED' });
+  assert.equal((await service.archive(paid, 0)).items[0]?.canOpen, true);
+  assert.equal((await service.open(paid, a.id)).state, 'CANCELLED');
+  assert.deepEqual(await service.check(paid, 'BTCUSDT', paidRequest), included);
   assert.equal((await service.readAccess(paid)).balance, 20);
   assert.notEqual((await service.publish(admin, terms('BTCUSDT'))).id, a.id);
   for (let index = 0; index < 5; index++) await service.check(other, 'ETHUSDT', randomUUID());
   const concurrent = await Promise.allSettled([service.check(other, 'ETHUSDT', randomUUID()), service.check(other, 'ETHUSDT', randomUUID())]);
-  assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 1);
-  assert.equal((await service.readAccess(other)).balance, 2);
+  assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 2);
+  assert.equal((await service.readAccess(other)).balance, 20);
+});
+
+test('Wait unlocks are private, paid once per revision, and end when a replacement is published', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  const user = await makeUser('wait-reader');
+  const premium = await makeUser('wait-premium');
+  const endsAt = new Date(Date.now() + 60_000);
+  await db.insert(subscriptions).values({ userId: premium, planCode: 'PREMIUM', startsAt: new Date(Date.now() - 60_000), endsAt, scheduledEndsAt: endsAt });
+  const symbol = 'ADAUSDT';
+  const wait = createWaitService(db, async () => 'Watch for a sustained move beyond the marked range.');
+  const input = { requestId: randomUUID(), notes: 'Private review of yesterday’s limit orders.',
+    zones: [{ name: 'Sell Wall', low: '100', high: '105', color: 'red' }] };
+  assert.equal((await readSetupStatus(db, symbol)).kind, 'NONE');
+  await assert.rejects(wait.prepare(symbol, { ...input, zones: Array(5).fill(input.zones[0]) }), { code: 'INVALID_WAIT' });
+  await assert.rejects(wait.prepare(symbol, { ...input, zones: [{ ...input.zones[0], high: '90' }] }), { code: 'INVALID_WAIT_ZONE' });
+  await assert.rejects(wait.prepare(symbol, { ...input, notes: '  ' }), { code: 'INVALID_WAIT' });
+  const draft = await wait.prepare(symbol, input);
+  assert.equal((await readSetupStatus(db, symbol)).kind, 'NONE');
+  const feed = createSetupStatusFeed(db, () => {});
+  await feed.start();
+  try {
+    const pending = feed.wait(symbol, 'none', AbortSignal.timeout(3000));
+    await new Promise(resolve => setTimeout(resolve, 75));
+    await wait.manage(symbol, draft.id, 'publish');
+    const visible = await pending;
+    assert.equal(visible.kind, 'WAIT');
+    if (visible.kind !== 'WAIT') return;
+    assert.equal(visible.zones[0]?.name, 'Sell Wall');
+    assert.ok(!JSON.stringify(visible).includes(input.notes));
+    assert.deepEqual(await db.select().from(tradeSetups).where(eq(tradeSetups.id, draft.id)), []);
+    assert.deepEqual(await db.select().from(setupTelegramAlerts).where(eq(setupTelegramAlerts.setupId, draft.id)), []);
+    const locked = { kind: 'LOCKED', signalId: draft.id, revision: draft.id };
+    assert.deepEqual(await service.signalStatus(user, visible), locked);
+    assert.deepEqual(await service.signalStatus(premium, visible), locked);
+    await assert.rejects(service.check(user, symbol, randomUUID(), false, null), { code: 'SIGNAL_CHANGED' });
+    const requestId = randomUUID();
+    const first = await Promise.all([service.check(user, symbol, requestId, false, draft.id), service.check(user, symbol, requestId, false, draft.id)]);
+    assert.deepEqual(first[0], { setupId: null, waitId: draft.id, balance: 17, debit: 3 });
+    assert.deepEqual(first[1], first[0]);
+    assert.deepEqual(await service.check(user, symbol, randomUUID(), false, draft.id), { setupId: null, waitId: draft.id, balance: 17, debit: 0 });
+    assert.deepEqual(await service.signalStatus(user, visible), visible);
+    assert.deepEqual(await service.signalStatus(premium, visible), locked);
+    assert.deepEqual(await service.check(premium, symbol, randomUUID(), false, draft.id), { setupId: null, waitId: draft.id, balance: 20, debit: 0 });
+    assert.deepEqual(await service.signalStatus(premium, visible), visible);
+    const direction = await service.publish(admin.id, { ...terms(symbol), direction: 'SHORT', stop: '110', targetOne: '98', targetTwo: '95' });
+    assert.equal((await readSetupStatus(db, symbol)).kind, 'WAIT');
+    const tracked = new Date();
+    await db.update(tradeSetups).set({ trackingReadyAt: tracked, trackedThroughAt: tracked,
+      explanation: { thesis: 'Reviewed trade.', evidence: 'Reviewed range.', entry: 'Watch the zone.', invalidation: 'See stop.' } }).where(eq(tradeSetups.id, direction.id));
+    const nextStatus = feed.wait(symbol, visible.revision, AbortSignal.timeout(3000));
+    const released = await service.manage(admin.id, direction.id, 'release', undefined, randomUUID(), direction.version);
+    const status = await nextStatus;
+    assert.equal(status.kind, 'SETUP');
+    assert.equal(status.kind === 'SETUP' && status.direction, 'SHORT');
+    assert.equal(await wait.read(symbol), null);
+    assert.deepEqual(await service.signalStatus(user, status), { kind: 'LOCKED', signalId: direction.id, revision: status.revision });
+    await assert.rejects(service.open(premium, direction.id), { code: 'SETUP_LOCKED' });
+    await assert.rejects(service.check(user, symbol, randomUUID(), false, draft.id), { code: 'SIGNAL_CHANGED' });
+    assert.deepEqual(await service.check(user, symbol, requestId, false, draft.id), first[0]);
+    const requests = await Promise.all([service.check(user, symbol, randomUUID()), service.check(user, symbol, randomUUID())]);
+    assert.deepEqual(requests.map(result => result.debit).sort(), [0, 3]);
+    assert.ok(requests.every(result => result.setupId === direction.id && result.balance === 14));
+    await service.manage(admin.id, direction.id, 'cancel', undefined, randomUUID(), released.version);
+    assert.equal((await readSetupStatus(db, symbol)).kind, 'NONE');
+    const noZones = await wait.prepare(symbol, { ...input, requestId: randomUUID(), zones: [] });
+    await wait.manage(symbol, noZones.id, 'publish');
+    assert.equal((await service.check(user, symbol, randomUUID(), false, noZones.id)).debit, 3);
+    const replacement = await wait.prepare(symbol, { ...input, requestId: randomUUID() });
+    await wait.manage(symbol, replacement.id, 'discard');
+    const stillPublished = await readSetupStatus(db, symbol);
+    assert.equal(stillPublished.revision, noZones.id);
+    assert.deepEqual(stillPublished.kind === 'WAIT' && stillPublished.zones, []);
+    assert.deepEqual(await service.signalStatus(user, stillPublished), stillPublished);
+    const revision = await wait.prepare(symbol, { ...input, requestId: randomUUID() });
+    await wait.manage(symbol, revision.id, 'publish');
+    assert.deepEqual(await service.signalStatus(user, await readSetupStatus(db, symbol)), { kind: 'LOCKED', signalId: revision.id, revision: revision.id });
+    assert.equal((await service.check(user, symbol, randomUUID(), false, revision.id)).debit, 3);
+    await wait.manage(symbol, revision.id, 'clear');
+    assert.equal((await readSetupStatus(db, symbol)).kind, 'NONE');
+    assert.deepEqual(await service.check(user, symbol, randomUUID(), false, null), { setupId: null, balance: 8, debit: 0 });
+  } finally { feed.stop(); }
+});
+
+test('Wait stays live through recoverable analysis, then Long and Short replace it on approval', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  const customer = await makeUser('wait-recovery-reader');
+  const wait = createWaitService(db, async () => 'Watch for the market to hold the range before assigning a direction.');
+  let tradeId = 0;
+  const quoted = createSetupService(db, undefined, async () => ({ a: ++tradeId, p: '101.25', T: Date.now() }));
+  const modelCalls: string[] = [];
+  const completedDuringWork: number[] = [];
+  let jobId: string;
+  let currentDirection: 'LONG' | 'SHORT';
+  const modelTransport: typeof fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input.toString());
+    assert.equal(url.hostname, 'api.groq.com');
+    const { model, messages, response_format } = JSON.parse(String(init?.body));
+    const summaryOnly = response_format.json_schema.name === 'setup_summary_recovery';
+    modelCalls.push(summaryOnly ? `${model}:summary` : model);
+    const [job] = await db.select().from(setupAnalysisJobs).where(eq(setupAnalysisJobs.setupId, jobId));
+    completedDuringWork.push(job!.attemptCount);
+    if (model === 'openai/gpt-oss-120b' && !summaryOnly) {
+      return Response.json({ error: { message: 'Fixture could not produce the schema', code: 'json_validate_failed' } }, { status: 400 });
+    }
+    if (summaryOnly) {
+      assert.deepEqual(Object.keys(response_format.json_schema.schema.properties), ['summary']);
+      assert.equal(JSON.parse(messages[1].content).observations, undefined);
+    } else {
+      assert.match(messages[0].content, /prior result failed validation/);
+      if (currentDirection === 'LONG') {
+        return Response.json({ error: { message: 'Fixture fallback unavailable' } }, { status: 503 });
+      }
+    }
+    return Response.json({
+      id: 'mock-completion', created: 0, object: 'chat.completion', model,
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({
+        summary: 'Holding the published entry zone would support a move in the reviewed direction.',
+        ...(summaryOnly ? {} : { analysis: 'The hourly trend measures are close, giving limited confirmation.', evidenceIds: ['trend'] }),
+      }) } }],
+    });
+  };
+  const loadContext = async (setup: typeof tradeSetups.$inferSelect) => {
+    const hour = 3_600_000;
+    const end = Math.floor(+setup.publishedAt / hour) * hour;
+    return prepareSetupContext(setup, Array.from({ length: 120 }, (_, index) => {
+      const at = end - (120 - index) * hour;
+      return [at, '100', '105', '99', '103', '12', at + hour - 1];
+    }));
+  };
+
+  for (const [symbol, direction] of [['ADAUSDT', 'LONG'], ['ETHUSDT', 'SHORT']] as const) {
+    currentDirection = direction;
+    const watch = await wait.prepare(symbol, { requestId: randomUUID(), notes: 'Private range review.' });
+    await wait.manage(symbol, watch.id, 'publish');
+    assert.equal((await quoted.check(customer, symbol, randomUUID(), false, watch.id)).waitId, watch.id);
+    const draft = await quoted.publish(admin.id, { ...terms(symbol), direction,
+      ...(direction === 'SHORT' ? { stop: '110', targetOne: '98', targetTwo: '95' } : {}) });
+    jobId = draft.id;
+    const jobFilter = eq(setupAnalysisJobs.setupId, draft.id);
+    const stillWait = await readSetupStatus(db, symbol);
+    assert.equal(stillWait.revision, watch.id);
+    await assert.rejects(quoted.manage(admin.id, draft.id, 'release', null, randomUUID(), draft.version), { code: 'ANALYSIS_NOT_READY' });
+    await db.update(setupAnalysisJobs).set({ leaseId: randomUUID(), nextAttemptAt: new Date(Date.now() + 40_000) }).where(jobFilter);
+    await assert.rejects(quoted.manage(admin.id, draft.id, 'retry_analysis', null, randomUUID(), draft.version), { code: 'ANALYSIS_NOT_RETRYABLE' });
+    await db.update(setupAnalysisJobs).set({ nextAttemptAt: new Date(Date.now() - 20_000) }).where(jobFilter);
+    assert.equal((await quoted.adminList(symbol))?.analysisDelayed, true);
+    if (direction === 'LONG') {
+      await quoted.manage(admin.id, draft.id, 'retry_analysis', null, randomUUID(), draft.version);
+      assert.equal((await quoted.adminList(symbol))?.analysisDelayed, false);
+    }
+    await db.update(setupAnalysisJobs).set({ nextAttemptAt: new Date(Date.now() - 86_400_000),
+      ...(direction === 'SHORT' ? { promptVersion: 'setup-evidence-analysis-v2' } : {}) }).where(jobFilter);
+    const stop = startSetupAnalysis(db, pino({ level: 'silent' }), { GROQ_API_KEY: 'test-only' }, { loadContext, modelTransport });
+    await stop();
+    const review = await quoted.adminList(symbol);
+    const outcomes = await db.select({ outcome: setupAnalysisAttempts.outcome }).from(setupAnalysisAttempts)
+      .where(eq(setupAnalysisAttempts.setupId, draft.id));
+    assert.equal(review?.analysisStatus, 'READY', JSON.stringify(outcomes));
+    assert.equal(review?.analysisAttempts, 1);
+    if (direction === 'LONG') assert.equal(review?.explanation?.evidence, 'Market evidence is omitted from this summary.');
+    assert.equal((await readSetupStatus(db, symbol)).revision, watch.id);
+    const released = await quoted.manage(admin.id, draft.id, 'release', null, randomUUID(), review!.version);
+    assert.equal(released.state, 'ACTIVE');
+    assert.equal(released.events[0]?.price, '101.25');
+    assert.equal(released.events[0]?.time, released.releasedAt?.toISOString());
+    const status = await readSetupStatus(db, symbol);
+    assert.equal(status.kind, 'SETUP');
+    assert.equal((await quoted.signalStatus(customer, status)).kind, 'LOCKED');
+    await assert.rejects(quoted.check(customer, symbol, randomUUID(), false, watch.id), { code: 'SIGNAL_CHANGED' });
+    assert.equal((await quoted.check(customer, symbol, randomUUID(), false, draft.id)).debit, 3);
+    assert.equal((await quoted.open(customer, draft.id)).direction, direction);
+    assert.equal(await wait.read(symbol), null);
+    await quoted.manage(admin.id, draft.id, 'close', 'End the workflow fixture.', randomUUID(), released.version);
+    assert.equal((await quoted.open(customer, draft.id)).state, 'MANUALLY_CLOSED');
+  }
+  assert.deepEqual(modelCalls, ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b:summary',
+    'openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+  assert.deepEqual(completedDuringWork, [0, 0, 0, 0, 0]);
 });
 
 test('published setups remain findable through reconciliation, TP1 and review until a confirmed outcome', async () => {
@@ -301,4 +486,230 @@ test('misconfigured analysis fails visibly and admin retry requeues the same job
   assert.equal(attempts.length, 1);
   assert.equal(attempts[0]?.outcome, 'PROVIDER_CONFIGURATION');
   await assert.rejects(service.manage(admin.id, setup.id, 'retry_analysis', undefined, randomUUID(), retried.version), { code: 'ANALYSIS_NOT_RETRYABLE' });
+});
+
+test('a failed run waits for a manual retry with the same setup, context and published Wait', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  const symbol = 'AVAXUSDT';
+  const wait = createWaitService(db, async () => 'The range needs confirmation before choosing a direction.');
+  const watch = await wait.prepare(symbol, { requestId: randomUUID(), notes: 'Private review of the prior range.' });
+  await wait.manage(symbol, watch.id, 'publish');
+  const draft = await service.publish(admin.id, { ...terms(symbol), adminAnalysis: 'Watch for support around the published zone.' });
+  const jobFilter = eq(setupAnalysisJobs.setupId, draft.id);
+  const overdue = () => new Date(Date.now() - 86_400_000);
+  const logger = pino({ level: 'silent' });
+  const env = { GROQ_API_KEY: 'test-only' };
+  let contextLoads = 0;
+  let modelCalls = 0;
+  let providerLimited = true;
+  const loadContext = async (setup: typeof tradeSetups.$inferSelect) => {
+    assert.equal(setup.id, draft.id);
+    contextLoads++;
+    const hour = 3_600_000;
+    const end = Math.floor(+setup.publishedAt / hour) * hour;
+    return prepareSetupContext(setup, Array.from({ length: 120 }, (_, index) => {
+      const at = end - (120 - index) * hour;
+      return [at, '100', '105', '99', '103', '12', at + hour - 1];
+    }));
+  };
+  const modelTransport: typeof fetch = async (_input, init) => {
+    modelCalls++;
+    if (providerLimited) return Response.json({ error: { message: 'Fixture rate limit' } }, {
+      status: 429, headers: { 'Retry-After': '90' },
+    });
+    const { model } = JSON.parse(String(init?.body));
+    return Response.json({ id: 'mock-completion', created: 0, object: 'chat.completion', model,
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({
+        summary: 'A steady hold in the entry zone could favor a continuation.', analysis: '', evidenceIds: [],
+      }) } }],
+    });
+  };
+  const runWorker = async () => {
+    const stop = startSetupAnalysis(db, logger, env, { loadContext, modelTransport });
+    await stop();
+  };
+
+  await db.update(setupAnalysisJobs).set({ nextAttemptAt: overdue() }).where(jobFilter);
+  await runWorker();
+  const failed = await service.adminList(symbol);
+  assert.equal(failed?.analysisStatus, 'EXHAUSTED');
+  assert.ok(failed.analysisRetryAvailableAt && +failed.analysisRetryAvailableAt > Date.now());
+  await assert.rejects(service.manage(admin.id, draft.id, 'retry_analysis', null, randomUUID(), draft.version), { code: 'ANALYSIS_COOLDOWN' });
+  const [blockedJob] = await db.select().from(setupAnalysisJobs).where(jobFilter);
+  assert.equal(blockedJob?.attemptCount, 1);
+  assert.ok(blockedJob?.contextHash);
+
+  await db.update(setupAnalysisJobs).set({ nextAttemptAt: overdue() }).where(jobFilter);
+  await runWorker();
+  assert.equal(modelCalls, 1, 'Cooldown expiry must not start another run');
+  assert.equal((await service.adminList(symbol))?.analysisRetryAvailableAt, null);
+
+  // A saved automatic retry from an older server is also treated as waiting for the admin.
+  await db.update(setupAnalysisJobs).set({ state: 'PENDING' }).where(jobFilter);
+  assert.equal((await service.adminList(symbol))?.analysisStatus, 'EXHAUSTED');
+  await runWorker();
+  assert.equal(modelCalls, 1);
+  const [pausedJob] = await db.select().from(setupAnalysisJobs).where(jobFilter);
+  assert.equal(pausedJob?.state, 'EXHAUSTED');
+
+  const manual = await service.manage(admin.id, draft.id, 'retry_analysis', null, randomUUID(), draft.version);
+  assert.equal(manual.id, draft.id);
+  assert.equal(manual.analysisStatus, 'PENDING');
+  await db.update(setupAnalysisJobs).set({ nextAttemptAt: overdue() }).where(jobFilter);
+  providerLimited = false;
+  await runWorker();
+  const ready = await service.adminList(symbol);
+  const [readyJob] = await db.select().from(setupAnalysisJobs).where(jobFilter);
+  assert.equal(ready?.analysisStatus, 'READY');
+  assert.equal(ready?.releasedAt, null);
+  assert.equal(readyJob?.contextHash, blockedJob.contextHash);
+  assert.equal(contextLoads, 1);
+  assert.equal(modelCalls, 2);
+  assert.equal((await readSetupStatus(db, symbol)).revision, watch.id);
+  await service.manage(admin.id, draft.id, 'cancel', null, randomUUID(), ready!.version);
+  await wait.manage(symbol, watch.id, 'clear');
+});
+
+test('recovery after downtime checks the latest price directly and allows manual closure', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  const now = Date.now();
+  const staleAt = new Date(now - 3_600_000);
+  const [setup] = await db.insert(tradeSetups).values({
+    id: randomUUID(), publisherId: admin.id, symbol: 'ADAUSDT', direction: 'LONG',
+    entryLow: '1.00', entryHigh: '1.05', targetOne: '1.10', targetTwo: '1.20', stop: '0.90',
+    state: 'ACTIVE', publishedAt: staleAt, releasedAt: staleAt,
+    trackingReadyAt: staleAt, trackedThroughAt: staleAt, trackingIssue: 'UNAVAILABLE', lastTradeId: 100, version: 3,
+    events: [{ kind: 'ENTRY', time: staleAt.toISOString(), price: '1.02', tradeId: 50 }],
+    explanation: { thesis: 'Saved setup.', evidence: 'Saved evidence.', entry: 'Published entry.', invalidation: 'Published stop.' },
+  }).returning();
+  assert.ok(setup);
+
+  const calls: Array<{ path: string; params: Record<string, string> }> = [];
+  await reconcileSetup(db, setup, [], {
+    now: () => now,
+    market: async (path, params) => {
+      calls.push({ path, params });
+      return [{ a: 500_000, p: '1.0300', T: now - 500 }];
+    },
+  });
+  assert.deepEqual(calls, [{ path: 'aggTrades', params: { symbol: 'ADAUSDT', limit: '1' } }]);
+
+  const [recovered] = await db.select().from(tradeSetups).where(eq(tradeSetups.id, setup.id));
+  assert.ok(recovered);
+  assert.equal(recovered.lastTradeId, 500_000);
+  assert.equal(recovered.trackingIssue, null);
+  assert.equal(+recovered.trackedThroughAt!, now);
+
+  const closed = await service.manage(admin.id, setup.id, 'close', 'Closed after recovery', randomUUID(), recovered.version);
+  assert.equal(closed.state, 'MANUALLY_CLOSED');
+});
+
+test('recovery uses fresh live stream price without REST backfill and settles reached target', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  const now = Date.now();
+  const staleAt = new Date(now - 3_600_000);
+  const [setup] = await db.insert(tradeSetups).values({
+    id: randomUUID(), publisherId: admin.id, symbol: 'ETHUSDT', direction: 'LONG',
+    entryLow: '2000', entryHigh: '2050', targetOne: '2100', targetTwo: '2200', stop: '1900',
+    state: 'ACTIVE', publishedAt: staleAt, releasedAt: staleAt,
+    trackingReadyAt: staleAt, trackedThroughAt: staleAt, lastTradeId: 200, version: 2,
+    events: [{ kind: 'ENTRY', time: staleAt.toISOString(), price: '2020', tradeId: 150 }],
+    explanation: { thesis: 'Saved setup.', evidence: 'Saved evidence.', entry: 'Published entry.', invalidation: 'Published stop.' },
+  }).returning();
+  assert.ok(setup);
+
+  let restCalls = 0;
+  await reconcileSetup(db, setup, [
+    { a: 900_000, p: '2080.00', T: now - 2000 },
+    { a: 900_001, p: '2205.00', T: now - 1000 },
+  ], {
+    now: () => now,
+    market: async () => { restCalls++; return []; },
+  });
+  assert.equal(restCalls, 0);
+
+  const [settled] = await db.select().from(tradeSetups).where(eq(tradeSetups.id, setup.id));
+  assert.ok(settled);
+  assert.equal(settled.state, 'TP2');
+  assert.equal(settled.lastTradeId, 900_001);
+  assert.ok(settled.closedAt);
+});
+
+test('preparing an already triggered long or short uses the observed quote, including exact boundaries', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  const long = terms('XRPUSDT');
+  const short = { ...long, direction: 'SHORT', targetOne: '98', targetTwo: '95', stop: '105' };
+  const cases = [[long, '103.2500'], [long, '100.0000'], [short, '99.7500'], [short, '102.0000']] as const;
+
+  for (const [index, [levels, price]] of cases.entries()) {
+    const quoted = createSetupService(db, undefined, async () => ({ a: 30 + index, T: Date.now() - 50, p: price }));
+    const request = { ...levels, requestId: randomUUID() };
+    const setup = await quoted.publish(admin.id, request);
+    assert.equal(setup.state, 'ACTIVE');
+    assert.equal(setup.trackingState, 'CURRENT');
+    assert.equal(setup.events[0]?.price, price);
+    assert.equal(setup.events[0]?.time, setup.publishedAt.toISOString());
+    assert.deepEqual(setup.events.map(event => event.kind), ['ENTRY']);
+    assert.deepEqual((await quoted.publish(admin.id, request)).events, setup.events);
+    await quoted.manage(admin.id, setup.id, 'cancel', null, randomUUID(), setup.version);
+  }
+});
+
+test('approving a waiting draft can activate at the publication quote during recovery', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  let price = '99.0000';
+  let tradeId = 13;
+  const quoted = createSetupService(db, undefined, async () => ({ a: tradeId, T: Date.now() - 20, p: price }));
+  const setup = await quoted.publish(admin.id, terms('XRPUSDT'));
+  assert.equal(setup.state, 'WAITING');
+  const explanation = { thesis: 'Saved setup.', evidence: 'Saved evidence.', entry: 'Entry condition.', invalidation: 'Stop condition.' };
+  await db.update(tradeSetups).set({ explanation, trackingIssue: 'UNAVAILABLE' }).where(eq(tradeSetups.id, setup.id));
+  price = '104.1350';
+  tradeId = 30000;
+  const released = await quoted.manage(admin.id, setup.id, 'release', null, randomUUID(), setup.version);
+  assert.equal(released.state, 'ACTIVE');
+  assert.equal(released.trackingState, 'CURRENT');
+  assert.equal(released.events[0]?.time, released.releasedAt?.toISOString());
+  assert.equal(released.events[0]?.price, price);
+  assert.equal(released.events[0]?.tradeId, tradeId);
+
+  await quoted.manage(admin.id, setup.id, 'close', 'End fixture', randomUUID(), released.version);
+  const privateActive = await quoted.publish(admin.id, terms('XRPUSDT'));
+  price = '103.2300';
+  tradeId++;
+  await db.update(tradeSetups).set({ explanation }).where(eq(tradeSetups.id, privateActive.id));
+  const publicActive = await quoted.manage(admin.id, privateActive.id, 'release', null, randomUUID(), privateActive.version);
+  assert.equal(publicActive.state, 'ACTIVE');
+  assert.equal(publicActive.events.length, 1);
+  assert.equal(publicActive.events[0]?.price, price);
+  assert.equal(publicActive.events[0]?.time, publicActive.releasedAt?.toISOString());
+});
+
+test('an old restart quote cannot advance tracking or block cancellation or other pairs', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  const now = Date.now();
+  const staleAt = new Date(now - 60_000);
+  const [setup] = await db.insert(tradeSetups).values({
+    id: randomUUID(), publisherId: admin.id, symbol: 'ADAUSDT', direction: 'LONG',
+    entryLow: '1', entryHigh: '1.05', targetOne: '1.1', targetTwo: '1.2', stop: '0.9',
+    publishedAt: staleAt, releasedAt: staleAt, trackedThroughAt: staleAt, trackingReadyAt: staleAt, lastTradeId: 40,
+    explanation: { thesis: 'Saved setup.', evidence: 'Saved evidence.', entry: 'Entry condition.', invalidation: 'Stop condition.' },
+  }).returning();
+  assert.ok(setup);
+  await assert.rejects(reconcileSetup(db, setup, [], {
+    now: () => now, market: async () => [{ a: 41, p: '1.07', T: +staleAt }],
+  }), { code: 'MARKET_UNAVAILABLE' });
+  assert.equal((await service.adminList(setup.symbol))?.trackingState, 'STALE');
+  const otherPair = await createSetupService(db, undefined, async () => ({ a: 1, p: '99', T: Date.now() }))
+    .publish(admin.id, terms('ETHUSDT'));
+  assert.equal(otherPair.trackingState, 'CURRENT');
+  const cancelled = await service.manage(admin.id, setup.id, 'cancel', null, randomUUID(), setup.version);
+  assert.equal(cancelled.state, 'CANCELLED');
+  assert.deepEqual(cancelled.events.map(event => event.kind), ['CANCELLED']);
 });

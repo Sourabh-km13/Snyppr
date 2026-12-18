@@ -15,13 +15,14 @@ const milestones = {
 
 export default function TradeJourney({ setup, precision }: { setup: Setup; precision: number }) {
   const events: Setup['events'] = [{ kind: 'PUBLISHED', time: setup.publishedAt }, ...setup.events];
+  events.sort((left, right) => Date.parse(left.time) - Date.parse(right.time));
   return <section className="ticket-section">
     <h3>Trade journey</h3>
     <ol className="ticket-journey">
       {events.map((event) => {
         const milestone = milestones[event.kind as keyof typeof milestones];
         const Icon = milestone?.Icon ?? Check;
-        return <li key={event.kind + event.time}>
+        return <li key={event.kind + event.time} data-outcome={event.kind}>
           <span className="ticket-milestone" aria-hidden="true"><Icon size={14} /></span>
           <div>
             <strong>{milestone?.label ?? 'Setup updated'}</strong>

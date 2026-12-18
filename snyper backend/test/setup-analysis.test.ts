@@ -73,6 +73,33 @@ test('the graph uses the same evidence for both models and can recover without i
   assert.equal(invocations, 2);
 });
 
+test('a failed structured draft can recover with a validated thesis in the same run', async () => {
+  const calls: string[] = [];
+  let recoveredSummary = valid.summary;
+  const graph = createExplanationGraph({
+    primary: 'primary', fallback: 'fallback', loadContext: async () => context,
+    invokeModel: async (model, _context, mode) => {
+      calls.push(`${model}:${mode}`);
+      if (mode === 'summary') return { parsed: { summary: recoveredSummary } };
+      if (model === 'fallback') throw Object.assign(new Error('fixture outage'), { status: 503 });
+      return { parsed: { ...valid, analysis: 'The market reached 300 yesterday.' } };
+    },
+  });
+  const run = { setup, context, explanation: null, attempts: [], outcome: 'PENDING', retryAfterMs: 0 };
+  const result = await graph.invoke(run);
+  assert.deepEqual(calls, ['primary:full', 'fallback:repair', 'primary:summary']);
+  assert.deepEqual(result.attempts.map(attempt => attempt.outcome), ['INVALID_OUTPUT', 'MODEL_UNAVAILABLE', 'READY']);
+  assert.equal(result.explanation?.thesis, valid.summary);
+  assert.equal(result.explanation?.analysis, undefined);
+  assert.equal(result.explanation?.hourly, undefined);
+  assert.equal(result.explanation?.evidence, 'Market evidence is omitted from this summary.');
+
+  recoveredSummary = context.note!;
+  const unsafe = await graph.invoke(run);
+  assert.equal(unsafe.outcome, 'INVALID_OUTPUT');
+  assert.equal(unsafe.explanation, null);
+});
+
 test('the LangChain adapter sends strict JSON schema without tools to both Groq models', async () => {
   const numberedNote = 'A break above 102 could revisit $110.00. Watch 0.105k and the stop at 95.';
   for (const model of ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']) {
@@ -120,4 +147,19 @@ test('analysis respects provider rate limits and postpones the fallback', async 
   assert.deepEqual(attempted, ['primary']);
   assert.equal(result.outcome, 'THROTTLED');
   assert.equal(result.retryAfterMs, 90_000);
+});
+
+test('a rate-limited fallback stops the run before summary recovery', async () => {
+  const calls: string[] = [];
+  const graph = createExplanationGraph({
+    primary: 'primary', fallback: 'fallback', loadContext: async () => context,
+    invokeModel: async (model, _context, mode) => {
+      calls.push(`${model}:${mode}`);
+      if (model === 'fallback') throw Object.assign(new Error('fixture throttle'), { status: 429 });
+      return { parsed: null };
+    },
+  });
+  const result = await graph.invoke({ setup, context, explanation: null, attempts: [], outcome: 'PENDING', retryAfterMs: 0 });
+  assert.deepEqual(calls, ['primary:full', 'fallback:repair']);
+  assert.equal(result.outcome, 'THROTTLED');
 });

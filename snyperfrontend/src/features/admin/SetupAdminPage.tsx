@@ -11,9 +11,11 @@ import { SetupDetails } from '../charts/SetupDetails';
 import { SetupTicket } from '../charts/SetupTicket';
 import { SetupSkeleton } from '../charts/ChartLoading';
 import { ThinkingStatus } from '../charts/ThinkingStatus';
+import { AnimatedContent } from '@/components/motion/AnimatedContent';
 import { intervals, markets, useMarketFeed, type Market } from '../charts/market';
 import { recentMarketContext } from '../charts/setup-levels';
-import { readableDate, setupLabels, setupRequest, type Setup, type SetupTerms } from '../charts/setup-api';
+import { readableDate, setupLabels, setupReadRetry, setupRequest, type Setup, type SetupTerms, type WaitCall } from '../charts/setup-api';
+import { WaitSetupForm } from './WaitSetupForm';
 import { SetupDeadline } from './SetupDeadline';
 import { setupPriceFields as fields, validateSetupPrices, type SetupPriceField } from './setup-price-validation';
 
@@ -60,9 +62,11 @@ function errorProps(issue: Issue | undefined, field: string) {
   return issue?.field === field ? { 'aria-invalid': true, 'aria-describedby': 'setup-error-' + field } : {};
 }
 
-function PublicationForm({ market, publish, previewChange }: { market: Market; publish: (setup: Setup) => void; previewChange: (preview?: Preview) => void }) {
+function PublicationForm({ market, publish, previewChange, initialDirection = 'LONG' }: {
+  market: Market; publish: (setup: Setup) => void; previewChange: (preview?: Preview) => void; initialDirection?: Setup['direction'];
+}) {
   const [values, setValues] = useState<SetupTerms>(empty);
-  const [direction, setDirection] = useState<Setup['direction']>('LONG');
+  const [direction, setDirection] = useState(initialDirection);
   const [deadline, setDeadline] = useState('');
   const [analysis, setAnalysis] = useState('');
   const [analysisInterval, setAnalysisInterval] = useState('');
@@ -77,12 +81,14 @@ function PublicationForm({ market, publish, previewChange }: { market: Market; p
   const stayOnDraft = useRef<HTMLButtonElement>(null);
   const priceIssues = validateSetupPrices(values, direction);
   const invalidPrice = fields.find(field => priceIssues[field]);
-  const dirty = Object.values(values).some(value => value.trim()) || direction !== 'LONG'
+  const dirty = Object.values(values).some(value => value.trim()) || direction !== initialDirection
     || !!deadline || !!analysis.trim() || !!analysisInterval || !!invalidationNote.trim();
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
     if (!dirty || submitting.current) return false;
     const pair = (search: string) => new URLSearchParams(search).get('pair') ?? markets[0].symbol;
-    return currentLocation.pathname !== nextLocation.pathname || pair(currentLocation.search) !== pair(nextLocation.search);
+    const compose = (search: string) => new URLSearchParams(search).get('compose');
+    return currentLocation.pathname !== nextLocation.pathname || pair(currentLocation.search) !== pair(nextLocation.search)
+      || compose(currentLocation.search) !== compose(nextLocation.search);
   });
   useBeforeUnload(event => { if (dirty) event.preventDefault(); });
   useEffect(() => {
@@ -161,7 +167,7 @@ function PublicationForm({ market, publish, previewChange }: { market: Market; p
       <fieldset className="setup-form-group">
         <legend>Direction</legend>
         <div className="setup-direction">
-          {directions.map(([value, label]) => <label key={value}>
+          {directions.map(([value, label]) => <label key={value} data-direction={value}>
             <input className="sr-only" type="radio" name="direction" value={value} checked={direction === value} onChange={() => setDirection(value)} />
             <span>{label}</span>
           </label>)}
@@ -239,7 +245,7 @@ function PublicationForm({ market, publish, previewChange }: { market: Market; p
         }}>
           {preview ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />} {preview ? 'Hide preview' : 'Preview levels'}
         </Button>
-        <Button type="submit" className="min-h-11" disabled={busy}>{busy && <LoaderCircle className="motion-safe:animate-spin" size={14} aria-hidden="true" />} Generate analysis</Button>
+        <Button type="submit" className="min-h-11" disabled={busy} aria-busy={busy}>{busy && <LoaderCircle className="motion-safe:animate-spin" size={14} aria-hidden="true" />} Generate analysis</Button>
       </div>
       </>}
     </div>
@@ -258,7 +264,7 @@ function ManageSetup({ setup, updated, refresh }: { setup: Setup; updated: (setu
   const privateDraft = setup.releasedAt === null;
   const exitAction = waiting || privateDraft ? 'cancel' : 'close';
   const reviewAction = setup.releasedAt === null && !setup.closedAt
-    ? setup.explanation ? 'release' : setup.analysisStatus === 'EXHAUSTED' ? 'retry_analysis' : undefined
+    ? setup.explanation ? 'release' : (setup.analysisStatus === 'EXHAUSTED' || setup.analysisDelayed) ? 'retry_analysis' : undefined
     : undefined;
   const reviewIssue = issue && (issue.action === 'release' || issue.action === 'retry_analysis') ? issue : undefined;
   const exitLabel = privateDraft ? 'Discard draft' : waiting ? 'Cancel setup' : 'Close setup';
@@ -314,7 +320,8 @@ function ManageSetup({ setup, updated, refresh }: { setup: Setup; updated: (setu
   const onConfirm = confirming?.action === 'release' ? 'Publish setup' : exitLabel;
   return <>
     {reviewAction && <form onSubmit={event => manage(event, reviewAction)} className="setup-review-primary">
-      <Button type="submit" className="min-h-11 w-full" variant={reviewAction === 'release' ? 'default' : 'outline'} disabled={!!pendingAction || !!confirming}>
+      <Button type="submit" className="min-h-11 w-full" variant={reviewAction === 'release' ? 'default' : 'outline'}
+        disabled={!!pendingAction || !!confirming || (reviewAction === 'retry_analysis' && !!setup.analysisRetryAvailableAt)}>
         {pendingAction === reviewAction && <LoaderCircle className="motion-safe:animate-spin" size={14} aria-hidden="true" />}
         {reviewAction === 'release' ? 'Approve and publish' : 'Retry analysis'}
       </Button>
@@ -355,7 +362,7 @@ function ManageSetup({ setup, updated, refresh }: { setup: Setup; updated: (setu
           const trigger = confirming.form.querySelector<HTMLButtonElement>('button[type=submit]');
           window.requestAnimationFrame(() => trigger?.focus());
         }}>Go back</Button>
-        <Button type="button" variant={confirming.action === 'release' ? 'default' : 'destructive'} disabled={!!pendingAction}
+        <Button type="button" variant={confirming.action === 'release' ? 'default' : 'destructive'} disabled={!!pendingAction} aria-busy={pendingAction === confirming.action}
           onClick={() => { void save(confirming.action, confirming.value, confirming.form); }}>
           {pendingAction === confirming.action && <LoaderCircle className="motion-safe:animate-spin" size={14} aria-hidden="true" />}
           {onConfirm}
@@ -423,18 +430,23 @@ export default function SetupAdminPage() {
   }
   const key = ['setup-admin', userId, market.symbol];
   const result = useQuery({
-    queryKey: key, queryFn: ({ signal }) => setupRequest<{ setup: Setup | null }>('/admin/pairs/' + market.symbol, undefined, signal),
-    retry: false,
+    queryKey: key, queryFn: ({ signal }) => setupRequest<{ setup: Setup | null; wait?: WaitCall | null }>('/admin/pairs/' + market.symbol, undefined, signal),
+    ...setupReadRetry,
     refetchInterval: query => query.state.error ? 15_000 : 5000,
   });
   const accessDenied = result.error instanceof ApiError && [401, 403].includes(result.error.status);
+  const reconnecting = result.failureCount > 0 && !result.isError;
   useEffect(() => { if (accessDenied) void loadAccount().catch(() => undefined); }, [accessDenied]);
   const setup = !accessDenied ? result.data?.setup ?? (terminal?.symbol === market.symbol ? terminal : undefined) : undefined;
+  const wait = accessDenied ? null : result.data?.wait ?? null;
+  const compose = params.get('compose');
+  const waitMode = !setup && (compose === 'wait' || (!compose && !!(wait?.draft || wait?.published)));
+  const canSwitchToWait = !setup && !!result.data && !accessDenied;
   useEffect(() => {
     if (!focusSetupHeading.current) return;
     focusSetupHeading.current = false;
     setupHeading.current?.focus();
-  }, [setup?.id, setup?.closedAt, setup?.releasedAt, setup?.analysisStatus]);
+  }, [compose, setup?.id, setup?.closedAt, setup?.releasedAt, setup?.analysisStatus, setup?.analysisDelayed]);
   const terms = setup ? (!setup.closedAt ? setup : undefined) : preview?.symbol === market.symbol ? preview.terms : undefined;
   const feed = useMarketFeed(market, interval);
   const current = feed.stream?.price ?? feed.stream?.candle?.close ?? feed.history.data?.at(-1)?.close;
@@ -446,17 +458,18 @@ export default function SetupAdminPage() {
     ? recentMarketContext(bars, interval, candleTime) : null, [detailed, freshness, bars, interval, candleTime]);
   const refresh = () => { void result.refetch(); };
   const updated = (next: Setup) => {
-    if (!setup || next.closedAt || setup.releasedAt !== next.releasedAt || (setup.analysisStatus === 'EXHAUSTED' && next.analysisStatus === 'PENDING')) {
+    if (!setup || next.closedAt || setup.releasedAt !== next.releasedAt
+      || ((setup.analysisStatus === 'EXHAUSTED' || setup.analysisDelayed) && next.analysisStatus === 'PENDING')) {
       focusSetupHeading.current = true;
     }
     if (next.closedAt) setTerminal(next);
     void client.cancelQueries({ queryKey: key }).then(() => {
-      client.setQueryData(key, { setup: next.closedAt ? null : next });
+      client.setQueryData(key, { setup: next.closedAt ? null : next, wait: next.releasedAt ? null : wait });
       void client.invalidateQueries({ queryKey: ['setup-archive', userId] });
       refresh();
     });
   };
-  const selectMarket = useCallback((pair: Market['symbol']) => setParams(previous => { const next = new URLSearchParams(previous); next.set('pair', pair); next.delete('analysis'); next.delete('journey'); next.delete('levels'); return next; }, { preventScrollReset: true }), [setParams]);
+  const selectMarket = useCallback((pair: Market['symbol']) => setParams(previous => { const next = new URLSearchParams(previous); next.set('pair', pair); next.delete('analysis'); next.delete('journey'); next.delete('levels'); next.delete('compose'); return next; }, { preventScrollReset: true }), [setParams]);
   const selectInterval = useCallback((value: string) => setParams(previous => {
     const next = new URLSearchParams(previous);
     next.set('interval', value);
@@ -465,6 +478,9 @@ export default function SetupAdminPage() {
   const { retryStream, history: { refetch: refetchHistory } } = feed;
   const retryChart = useCallback(() => { retryStream(); void refetchHistory(); }, [retryStream, refetchHistory]);
   const showDraftActions = setup?.releasedAt === null && !setup.closedAt;
+  const analysisNeedsAttention = setup?.analysisStatus === 'EXHAUSTED' || setup?.analysisDelayed;
+  const analysisStage = setup?.closedAt ? 'closed' : setup?.explanation ? 'ready'
+    : analysisNeedsAttention ? 'error' : 'working';
   return <div className="analysis-workspace">
     <h1 className="sr-only">Admin Charts</h1>
     <div className="analysis-chart-grid">
@@ -472,6 +488,7 @@ export default function SetupAdminPage() {
         onMarketChange={selectMarket}
         onIntervalChange={selectInterval}
         bars={feed.history.data} tick={feed.stream?.candle} terms={terms} termsKey={setup && setup.id + ':' + setup.termsRevision}
+        waitZones={!terms ? (waitMode ? wait?.draft?.zones : undefined) ?? wait?.published?.zones : undefined}
         onLoadEarlier={feed.loadEarlier} loading={feed.history.isPending} error={feed.history.isError}
         onRetry={retryChart} />
       <a className="analysis-jump" href="#admin-setup">View trade setup <ArrowDown size={16} aria-hidden="true" /></a>
@@ -480,28 +497,46 @@ export default function SetupAdminPage() {
           <InstrumentQuote market={market} current={current} change={feed.stream?.change} freshness={freshness} at={at} />
         </section>
         <section className="analysis-panel analysis-setup-panel">
-          <header className="setup-panel-heading">
-            <h2 ref={setupHeading} tabIndex={-1}>{setup?.closedAt ? setup.releasedAt ? 'Closed setup' : 'Draft closed' : setup ? setup.releasedAt === null ? 'Setup review' : 'Published setup' : 'New trade setup'}</h2>
+          <header className={`setup-panel-heading${canSwitchToWait ? ' setup-compose-heading' : ''}`}>
+            <h2 ref={setupHeading} tabIndex={-1}>{setup?.closedAt ? setup.releasedAt ? 'Closed setup' : 'Draft closed' : setup ? setup.releasedAt === null ? 'Setup review' : 'Published setup' : waitMode ? 'Wait call' : compose === 'short' ? 'New Short setup' : compose === 'long' ? 'New Long setup' : 'New trade setup'}</h2>
+            {canSwitchToWait && (!waitMode || !wait?.published) && <Button type="button" variant="ghost" className="min-h-11"
+              onClick={() => { focusSetupHeading.current = true; setPanelOption('compose', waitMode ? 'trade' : 'wait'); }}>{waitMode ? 'Long or Short' : wait?.published ? 'Back to Wait' : 'Set Wait…'}</Button>}
           </header>
+          {result.data && !accessDenied && (reconnecting || result.isError) && <p className="setup-compose-note" role="status">
+            {reconnecting ? 'Reconnecting to the setup service. Showing the last saved status.'
+              : setupErrorMessage(result.error, 'Could not refresh this setup.')}
+          </p>}
           {!result.isPending && !accessDenied && result.data && !setup
-            ? <PublicationForm key={market.symbol} market={market} publish={updated} previewChange={setPreview} />
-            : <div className="setup-panel-body space-y-3.5">
-              {result.isPending ? <SetupSkeleton label="Loading setup workspace…" />
+            ? <>
+              {waitMode ? <WaitSetupForm key={market.symbol} market={market} wait={wait}
+                onTrade={direction => { focusSetupHeading.current = true; setPanelOption('compose', direction.toLowerCase()); }}
+                onChange={next => { client.setQueryData(key, { setup: null, wait: next }); refresh(); }} />
+              : <>
+                {wait?.published && <p className="setup-compose-note">Wait stays published until you approve a Long or Short.</p>}
+                <PublicationForm key={`${market.symbol}:${compose ?? ''}`} market={market} publish={updated} previewChange={setPreview}
+                  initialDirection={compose === 'short' ? 'SHORT' : 'LONG'} />
+              </>}
+            </>
+            : <div className="setup-panel-body" data-stage={setup ? analysisStage : undefined}>
+              <AnimatedContent className="setup-stage-content space-y-3.5" mode="fade"
+                transitionKey={setup ? `${setup.id}:${analysisStage}:${setup.releasedAt ?? ''}` : 'loading'} animateOnMount={!!setup}>
+              {result.isPending ? <SetupSkeleton label={reconnecting ? 'Reconnecting to the setup service…' : 'Loading setup workspace…'} />
               : accessDenied || !result.data ? <div role="status"><p>{setupErrorMessage(result.error, 'Could not load this pair’s setup.')}</p><Button variant="outline" className="mt-2 min-h-11" onClick={refresh}>Retry</Button></div>
                 : setup ? <>
-                  {result.isError && <p className="ticket-warning" role="status">{setupErrorMessage(result.error, 'Could not refresh this setup.')}</p>}
+                  {setup.releasedAt === null && !setup.closedAt && wait?.published && <p className="setup-description">Wait stays published until this setup is approved.</p>}
                   {setup.releasedAt === null && !setup.closedAt && <div role="status" className="space-y-1 text-sm">
                     {setup.explanation ? <div className="setup-review-intro">
                       <p>Customer preview <span>Private draft</span></p>
                       <p>Review the thesis and evidence before publishing.</p>
-                    </div> : setup.analysisStatus === 'EXHAUSTED' ? <>
+                    </div> : analysisNeedsAttention ? <>
                       <p className="font-semibold text-[var(--desk-down)]">Analysis needs attention</p>
                       <p className="text-muted-foreground">{setup.analysisConfigurationIssue
                         ? 'Check the Groq configuration, then retry the analysis.'
-                        : 'The AI workflow used all its retries. You can retry this setup.'}</p>
-                    </> : setup.analysisRetryAt ? <>
-                      <p className="font-semibold">Analysis retry scheduled</p>
-                      <p className="text-muted-foreground">Next attempt {readableDate(setup.analysisRetryAt)}.</p>
+                        : setup.analysisRetryAvailableAt
+                          ? `Groq is rate-limiting requests. You can retry after ${readableDate(setup.analysisRetryAvailableAt)}.`
+                          : setup.analysisDelayed
+                          ? 'Analysis is overdue. The private draft is saved and can be retried or discarded.'
+                          : 'The private draft is saved. Select Retry analysis to run it again.'}</p>
                     </> : null}
                   </div>}
                   {setup.explanation && !setup.closedAt ? <SetupTicket key={setup.id} setup={setup} market={market} quote={feed.stream?.price}
@@ -509,11 +544,12 @@ export default function SetupAdminPage() {
                     detailed={detailed} toggleDetails={() => setPanelOption('analysis', detailed ? undefined : 'details')}
                     journey={setup.releasedAt !== null && journey}
                     toggleJourney={setup.releasedAt !== null ? () => setPanelOption('journey', journey ? undefined : '1') : undefined} />
-                    : !setup.closedAt && setup.analysisStatus !== 'EXHAUSTED' && !setup.analysisRetryAt
-                      ? <ThinkingStatus mode="working" label="Preparing analysis…">The draft stays private until you publish it.</ThinkingStatus>
+                    : !setup.closedAt && !analysisNeedsAttention
+                      ? <ThinkingStatus key="analysis" mode="working" label="Drafting setup analysis…">Review the AI draft before publishing it to customers.</ThinkingStatus>
                       : <SetupDetails setup={setup} market={market} performancePath="/admin/performance" />}
                   {setup.closedAt && <Button variant="outline" onClick={() => setTerminal(undefined)}>New setup</Button>}
                 </> : null}
+              </AnimatedContent>
             </div>}
           {setup && !setup.closedAt && <footer className="setup-publication-footer setup-draft-actions">
             {showDraftActions ? <ManageSetup key={setup.id} setup={setup} updated={updated} refresh={refresh} /> :
