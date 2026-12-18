@@ -11,7 +11,8 @@ import { users } from '../../db/schemas/users.schema.ts';
 import { effectivePlanCode, effectiveSubscriptionJoin } from '../subscriptions/subscription.repository.ts';
 import { fail, fixtureTick, readDeadline, readPublication, setupPriceFields, units, validateSetupTick } from './setup-terms.ts';
 
-import { queueSetupAlert } from './setup-telegram.service.ts';
+import { queueSetupAlert } from './setup-telegram-delivery.ts';
+import { trackingFreshnessMs } from './setup-freshness.ts';
 import { analysisPromptVersion } from './setup-analysis.graph.ts';
 
 export const openStates = ['WAITING', 'ACTIVE'] as const;
@@ -19,7 +20,6 @@ export const openSetup = inArray(tradeSetups.state, [...openStates]);
 type Setup = typeof tradeSetups.$inferSelect;
 const startingCredits = 20;
 const priceOfCheck = 3;
-export const trackingFreshnessMs = 15_000;
 const payloadHash = (value: object) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const releasedSetup = isNotNull(tradeSetups.releasedAt);
 
@@ -74,7 +74,8 @@ type ManagementResult = ReturnType<typeof detail> & {
   analysisAttempts?: number;
 };
 
-export function createSetupService(db: Database, marketTick: (symbol: ReturnType<typeof readPublication>['symbol']) => Promise<string> = async symbol => fixtureTick(symbol)) {
+export function createSetupService(db: Database, marketTick: (symbol: ReturnType<typeof readPublication>['symbol']) => Promise<string> = async symbol => fixtureTick(symbol),
+  telegramBotId?: number) {
   async function readAccess(userId: string, symbol?: string, adminAccess = false) {
     const [unlocked] = symbol ? await db.select({ id: setupUnlocks.setupId }).from(setupUnlocks)
       .innerJoin(tradeSetups, eq(tradeSetups.id, setupUnlocks.setupId))
@@ -268,7 +269,7 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
         throw fail(409, 'SETUP_CHANGED', 'The setup changed. Reload its current status before trying again.');
       }
       const [updated] = await tx.update(tradeSetups).set(values).where(eq(tradeSetups.id, id)).returning();
-      if (action === 'release') await queueSetupAlert(tx, id);
+      if (action === 'release' && telegramBotId !== undefined) await queueSetupAlert(tx, id, telegramBotId);
       const result: ManagementResult = {
         ...detail(updated!),
         analysisStatus: action === 'retry_analysis' ? 'PENDING' : updated!.explanation ? 'READY' : undefined,

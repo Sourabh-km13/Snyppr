@@ -2,7 +2,8 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Database } from '../../db/client.ts';
 import { tradeSetups, type SetupEvent } from '../../db/schemas/trade-setups.schema.ts';
-import { openSetup, openStates, trackingFreshnessMs } from './setup.service.ts';
+import { openSetup, openStates } from './setup.service.ts';
+import { trackingFreshnessMs } from './setup-freshness.ts';
 import { fetchBinance } from './setup-market.service.ts';
 import { symbols, units } from './setup-terms.ts';
 

@@ -177,6 +177,8 @@ The frontmatter is the target palette. The new dark theme uses neutral blacks ra
 
 **The Data Means Something Rule.** `#38D39F` is the signature dark-theme positive/live signal green: rising markets, genuine live status, positive changes and verified success. Keep `light-up` as the darker accessible light-theme counterpart; bright mint on white is not readable as normal text. Complement with restrained coral for down/error, amber for warnings/stale and blue for genuine information. Green is not a competing primary brand CTA or proof of a profitable trade. Use labels, signs, line styles, shapes, icons or position alongside color (including chart legends and setup levels). A restrained same-hue translucent green area fill is appropriate for real positive trend charts; no glowing candles, rainbow charts or invented signals. Keep price precision, units, time, chronology and signed changes consistent with the data.
 
+Changes between economic prints are shown neutral with ▲/▼ and a signed value; direction is not a judgement.
+
 Contrast targets: WCAG AA 4.5:1 for ordinary text and 3:1 for large text and essential UI/focus boundaries. The proposed dark normal-text, action and semantic colors pass 4.5:1 against all five dark surface tokens; the lowest checked ratio is 5.52:1 (muted on interactive), and near-black text on primary purple is 7.14:1. Light-mode roles retain their accessible variants. Subtle separator hairlines are decorative, not the sole means of locating controls; use the strong boundary token or a similarly accessible affordance when necessary. Test both themes, actual computed states, and non-color cues.
 
 ## Typography
@@ -216,6 +218,8 @@ Use tonal surfacing: near-black canvas, `#0A0A0A` cards, slightly raised `#11111
 Use a warm, modern rounded geometry: 4px for tiny tags/keycaps, 10px controls, 16px chart panels and overlays, 20px standard cards, 24px large feature cards or product frames. Keep radius nested consistently; use 12–16px for compact inner panels only when necessary. Round cards deliberately, not every label or object into a pill. Pills are reserved for meaningful short statuses, toggles or segmentation. Fine neutral borders and immediate 2px focus rings with 2px offset keep the components refined and usable.
 
 ## Components
+
+- **Importance:** editorial importance uses a neutral three-bar signal with a text label (visible or screen-reader only), never semantic red/amber/green.
 
 - **Buttons:** a clear purple primary per action group, neutral secondary/outline, ghost for low-emphasis tools, destructive only for genuine destructive actions. Compact chart controls can be 32–36px; standard actions are 40px, prominent/form actions 44–48px; 44×44px touch hit areas. Comfortable 10px corners, clear verb labels, stable loading width, meaningful disabled states. Fine-pointer hover lightly changes fill/border and can step a primary button up 1px; press scales subtly to 0.98 without layout shift. Keep chart-toolbar geometry still and focus immediate. Use semantic elements and accessible names.
 - **Navigation/tabs:** clear current route and selected control via indicator + tone and ARIA state. Use `aria-current` where applicable. Stable geometry, no color glow or animated keyboard selection. Keep icon/text alignment, consistent labels and spacing.

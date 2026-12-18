@@ -7,6 +7,7 @@ import { startOfDay, type CalendarQuery } from './calendar.validator.ts';
 import { catalogue, measures, type Measure, type Release, type Source } from './catalogue.ts';
 import { isoDay, localDay, plusDays, scheduleWindow } from './dates.ts';
 import { type Figures, observation } from './figures.ts';
+import { trimMarketEvents } from './forexfactory.ts';
 
 export async function readSlice(db: Database, sources: Source[], query: CalendarQuery) {
   const { id, from, to, timeZone } = query;
@@ -164,5 +165,6 @@ export async function saveFigures(tx: Transaction, key: Measure, figures: Figure
 
 export async function trimHistory(tx: Transaction, now: Date) {
   await tx.delete(events).where(lt(events.sourceDate, plusDays(isoDay(now), -182)));
+  await trimMarketEvents(tx, new Date(now.getTime() - 182 * 86400000));
   return [];
 }

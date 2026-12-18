@@ -24,7 +24,7 @@ SELECT feed, last_success, next_due_at, failure, failures
 FROM news_feed_state ORDER BY feed;
 ```
 
-The worker checks due feeds at startup and every 30 seconds after each pass. Successful feeds become due after two minutes plus up to 15 seconds of jitter. Conditional requests use ETag and Last-Modified where provided. A 90-second lease prevents concurrent writers from committing the same feed. Failures preserve the prior snapshot and back off exponentially from 15 minutes up to six hours with jitter, respecting longer Retry-After directives. Access denials wait at least 24 hours. Daily retention removes headlines published more than 90 days ago.
+The worker checks due feeds at startup and every 30 seconds after each pass. Successful feeds become due after two minutes plus up to 15 seconds of jitter. Conditional requests use ETag and Last-Modified where provided. A 90-second lease prevents concurrent writers from committing the same feed. Failures preserve the prior snapshot and back off exponentially with jitter, respecting longer Retry-After directives. Transport failures (DNS, reset, timeout, rejected redirect) cap at one hour and record a sanitized code such as `network:ECONNRESET` in `failure` and the log. Publisher errors cap at six hours. Access denials wait at least 24 hours. Daily retention removes headlines published more than 90 days ago.
 
 ## API
 

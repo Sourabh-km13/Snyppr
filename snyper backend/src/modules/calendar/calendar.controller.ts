@@ -6,6 +6,9 @@ import { catalogue, measures, measureKeys, publishers, type EventRow, type Serie
 import { localDay } from './dates.ts';
 import { streamsFor } from './sync.service.ts';
 import { isReviewedSource, reviewedDecisions } from './central-banks.ts';
+import { eq } from 'drizzle-orm';
+import { calendarSyncState } from '../../db/schemas/calendar-sync-state.schema.ts';
+import { forexFactory, readMarketEvents } from './forexfactory.ts';
 
 function present(row: EventRow, zone: string, now: Date) {
   const series = catalogue[row.seriesKey as Series];
@@ -83,5 +86,42 @@ export function createCalendarController(db: Database, sources: Source[]): Reque
       return;
     }
     res.json(query.id ? { event: events[0], meta } : { events, meta });
+  };
+}
+
+export function createMarketEventsController(db: Database): RequestHandler {
+  return async (req, res) => {
+    const now = new Date();
+    const query = validateQuery(req.query, undefined, now);
+    if (!query) {
+      res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Invalid calendar range or time zone.' } });
+      return;
+    }
+    const [[state], rows] = await Promise.all([
+      db.select().from(calendarSyncState).where(eq(calendarSyncState.stream, forexFactory.stream)),
+      readMarketEvents(db, query),
+    ]);
+    if (!state?.lastSuccess) {
+      res.status(503).json({ error: { code: 'CALENDAR_UNAVAILABLE', message: 'No market forecast snapshot is available.' } });
+      return;
+    }
+    if (rows.length > 500) {
+      res.status(422).json({ error: { code: 'RANGE_TOO_DENSE', message: 'Request a smaller date range.' } });
+      return;
+    }
+    const { institution, url, licence, notice } = forexFactory;
+    res.json({
+      events: rows.map((row) => ({
+        id: row.id, title: row.title, currency: row.currency, impact: row.impact, scheduledAt: row.scheduledAt.toISOString(),
+        displayDate: localDay(row.scheduledAt, query.timeZone), forecast: row.forecast, previous: row.previous,
+      })),
+      meta: {
+        serverNow: now, timeZone: query.timeZone, supported: query.supported, range: { from: query.from, to: query.to },
+        source: {
+          institution, url, licence, notice, checkedAt: state.lastSuccess, degraded: !!state.failure,
+          freshness: now.getTime() - state.lastSuccess.getTime() >= 12 * 3600000 ? 'stale' : 'fresh',
+        },
+      },
+    });
   };
 }

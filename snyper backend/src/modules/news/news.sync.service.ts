@@ -1,6 +1,6 @@
 import type { Logger } from 'pino';
 import type { Database, Transaction } from '../../db/client.ts';
-import { UpstreamError } from '../calendar/reader.ts';
+import { transportDetail, UpstreamError } from '../calendar/reader.ts';
 import type { NewsFeed } from './news.catalogue.ts';
 import { parseFeed } from './news.parser.ts';
 import type { NewsReader, NewsValidators } from './news.reader.ts';
@@ -39,12 +39,17 @@ async function syncFeed(db: Database, logger: Logger, feed: NewsFeed | 'retentio
     else logger.warn({ feed, code: 'lease_superseded' }, 'News lease superseded');
     return saved;
   } catch (error) {
-    const code = error instanceof UpstreamError ? error.message : stage;
-    const wait = error instanceof UpstreamError ? error.retryMs : 0;
+    const upstream = error instanceof UpstreamError;
+    const code = upstream ? error.message : stage;
+    const wait = upstream ? error.retryMs : 0;
+    // Local or transient transport failures (DNS, reset, timeout) retry sooner than publisher refusals.
+    const transport = stage === 'network' && !upstream;
+    const detail = transport ? transportDetail(error) : undefined;
     const minimum = ['http_401', 'http_403'].includes(code) ? 24 * hour : 15 * minute;
-    const delay = Math.max(minimum, wait, Math.min(6 * hour, 15 * minute * 2 ** Math.min(lease.failures, 5)));
-    await finishFeed(db, lease, delay + Math.floor(Math.random() * minute), code);
-    logger.warn({ feed, code }, 'News update failed, retaining prior snapshot');
+    const delay = Math.max(minimum, wait, Math.min(transport ? hour : 6 * hour, 15 * minute * 2 ** Math.min(lease.failures, 5)));
+    await finishFeed(db, lease, delay + Math.floor(Math.random() * minute), detail ? code + ':' + detail : code);
+    logger.warn({ feed, code, detail, failures: lease.failures + 1, retryMinutes: Math.round(delay / 60000) },
+      'News update failed, retaining prior snapshot');
     return false;
   }
 }

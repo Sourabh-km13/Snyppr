@@ -1,0 +1,265 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { eq, sql } from 'drizzle-orm';
+import { pino } from 'pino';
+import { sessions } from '../src/db/schemas/sessions.schema.ts';
+import { setupTelegramAlerts, setupTelegramLinks } from '../src/db/schemas/setup-telegram.schema.ts';
+import { telegramLinkChallenges } from '../src/db/schemas/telegram-link-challenges.schema.ts';
+import { telegramBotState, telegramUpdates } from '../src/db/schemas/telegram-worker.schema.ts';
+import { tradeSetups } from '../src/db/schemas/trade-setups.schema.ts';
+import { users } from '../src/db/schemas/users.schema.ts';
+import { readSetupTelegram } from '../src/modules/trade-setups/setup-telegram.config.ts';
+import { createTelegramSender } from '../src/modules/trade-setups/setup-telegram-delivery.ts';
+import { createTelegramLinkService } from '../src/modules/trade-setups/setup-telegram.service.ts';
+import type { SendOutcome, TelegramTransport } from '../src/modules/trade-setups/setup-telegram.transport.ts';
+import { maintainTelegram } from '../src/modules/trade-setups/setup-telegram-worker.ts';
+import { createSetupService } from '../src/modules/trade-setups/setup.service.ts';
+import { useTestDatabase } from './database-fixture.ts';
+
+const { db } = useTestDatabase();
+const config = readSetupTelegram({
+  SETUP_TELEGRAM_ENABLED: 'true', SETUP_TELEGRAM_BOT_TOKEN: '12345:fixture-only',
+  SETUP_TELEGRAM_BOT_USERNAME: 'snyppr_test_bot', SETUP_TELEGRAM_LINK_ORIGIN: 'https://workspace.example.test',
+  SETUP_TELEGRAM_LINK_SECRET: 'a'.repeat(64),
+})!;
+const links = createTelegramLinkService(db, config);
+const ip = '127.0.0.1';
+
+async function addSession(userId: string) {
+  const sessionId = randomUUID();
+  await db.insert(sessions).values({
+    id: sessionId, userId, refreshHash: sessionId.replaceAll('-', '').repeat(2), createdAt: new Date(),
+    expiresAt: new Date(Date.now() + 60 * 60_000), lastRefreshedAt: new Date(),
+  });
+  return { userId, sessionId };
+}
+
+async function account(roleCode = 'USER') {
+  const [user] = await db.insert(users).values({
+    email: randomUUID() + '@example.test', fullName: 'Telegram fixture', roleCode,
+    phone: '+919876543210', passwordHash: '-', emailVerifiedAt: new Date(),
+  }).returning({ id: users.id });
+  return addSession(user!.id);
+}
+
+function start(update_id: number, chatId: number, startUrl: string) {
+  return { update_id, message: {
+    chat: { type: 'private', id: chatId }, from: { id: chatId, is_bot: false },
+    text: '/start ' + new URL(startUrl).searchParams.get('start'), date: Math.floor(Date.now() / 1000),
+  } };
+}
+
+test('a FREE user verifies in the original session, then opts in explicitly', async () => {
+  const owner = await account();
+  const otherSession = await addSession(owner.userId);
+  const initial = await links.status(owner);
+  assert.equal(initial.eligible, true);
+  const challenge = await links.issue(owner, ip, initial.context);
+  const update = start(100, 5100, challenge.startUrl);
+  const proof = await links.receive(update);
+  assert.match(proof?.code ?? '', /^\d{8}$/);
+  assert.equal(await links.receive(update), undefined);
+  assert.equal((await links.status(owner)).linked, false);
+  await assert.rejects(links.confirm(otherSession, ip, initial.context, challenge.challengeId, proof!.code), { code: 'STALE_CONTEXT' });
+  const otherContext = (await links.status(otherSession)).context;
+  await assert.rejects(links.confirm(otherSession, ip, otherContext, challenge.challengeId, proof!.code), { code: 'INVALID_INPUT' });
+  const confirmed = await links.confirm(owner, ip, initial.context, challenge.challengeId, proof!.code);
+  assert.equal(confirmed.linked, true);
+  assert.equal(confirmed.enabled, false);
+  assert.equal((await links.preferences(owner, initial.context, true)).effective, true);
+  await assert.rejects(links.confirm(owner, ip, initial.context, challenge.challengeId, proof!.code), { code: 'INVALID_INPUT' });
+  assert.deepEqual(await db.select().from(telegramLinkChallenges).where(eq(telegramLinkChallenges.userId, owner.userId)), []);
+  await links.unlink(owner, initial.context);
+});
+
+test('wrong attempts persist and the fifth attempt consumes the challenge', async () => {
+  const owner = await account();
+  const { context } = await links.status(owner);
+  const challenge = await links.issue(owner, ip, context);
+  const proof = (await links.receive(start(101, 5101, challenge.startUrl)))!;
+  const wrong = proof.code === '00000000' ? '00000001' : '00000000';
+  const afterRestart = createTelegramLinkService(db, config);
+  for (let index = 0; index < 5; index++) {
+    await assert.rejects(afterRestart.confirm(owner, ip, context, challenge.challengeId, wrong), { code: 'INVALID_INPUT' });
+    const rows = await db.select({ attempts: telegramLinkChallenges.attempts }).from(telegramLinkChallenges)
+      .where(eq(telegramLinkChallenges.userId, owner.userId));
+    assert.deepEqual(rows, index === 4 ? [] : [{ attempts: index + 1 }]);
+  }
+  await assert.rejects(links.confirm(owner, ip, context, challenge.challengeId, proof.code), { code: 'INVALID_INPUT' });
+});
+
+test('revoking the current session prevents a Telegram candidate from linking', async () => {
+  const owner = await account();
+  const { context } = await links.status(owner);
+  const challenge = await links.issue(owner, ip, context);
+  await db.update(sessions).set({ revokedAt: sql`statement_timestamp()` }).where(eq(sessions.id, owner.sessionId));
+  assert.equal(await links.receive(start(102, 5102, challenge.startUrl)), undefined);
+  await assert.rejects(links.confirm(owner, ip, context, challenge.challengeId, '00000000'), { code: 'INVALID_SESSION' });
+});
+
+test('a failed checkpoint rolls back both deduplication and the challenge mutation', async () => {
+  const ip = '127.0.0.2';
+  const owner = await account();
+  const { context } = await links.status(owner);
+  const challenge = await links.issue(owner, ip, context);
+  await db.insert(telegramBotState).values({ botId: config.botId }).onConflictDoNothing();
+  await db.execute(sql`alter table telegram_bot_state add constraint telegram_checkpoint_fixture check (last_update_id is distinct from 109)`);
+  const event = start(109, 5109, challenge.startUrl);
+  try {
+    await assert.rejects(links.receive(event));
+    assert.deepEqual(await db.select().from(telegramUpdates).where(eq(telegramUpdates.updateId, event.update_id)), []);
+    const [pending] = await db.select().from(telegramLinkChallenges).where(eq(telegramLinkChallenges.id, challenge.challengeId));
+    assert.ok(pending?.tokenDigest);
+    assert.equal(pending.codeMac, null);
+  } finally {
+    await db.execute(sql`alter table telegram_bot_state drop constraint telegram_checkpoint_fixture`);
+  }
+  assert.match((await links.receive(event))!.code, /^\d{8}$/);
+});
+
+test('concurrent verified claims of one chat have one owner, and /stop and block disable delivery', async () => {
+  const owners = await Promise.all([account(), account()]);
+  const requests = await Promise.all(owners.map(async (owner, index) => {
+    const { context } = await links.status(owner);
+    const challenge = await links.issue(owner, ip, context);
+    const proof = (await links.receive(start(103 + index, 5103, challenge.startUrl)))!;
+    return { owner, context, challenge, proof };
+  }));
+  const confirmations = await Promise.allSettled(requests.map(({ owner, context, challenge, proof }) =>
+    links.confirm(owner, ip, context, challenge.challengeId, proof.code)));
+  assert.equal(confirmations.filter(result => result.status === 'fulfilled').length, 1);
+  const denied = confirmations.find(result => result.status === 'rejected');
+  assert.equal(denied?.reason.code, 'TELEGRAM_LINK_UNAVAILABLE');
+  const winner = requests[confirmations.findIndex(result => result.status === 'fulfilled')]!;
+  await links.preferences(winner.owner, winner.context, true);
+  const date = Math.floor(Date.now() / 1000);
+  const chat = { id: 5103, type: 'private' };
+  const from = { id: 5103, is_bot: false };
+  const bot = { user: { id: config.botId, is_bot: true } };
+  await links.receive({ update_id: 105, message: { chat, from, date, text: '/stop' } });
+  assert.equal((await links.status(winner.owner)).enabled, false);
+  await links.preferences(winner.owner, winner.context, true);
+  await links.receive({ update_id: 105, message: { chat, from, date, text: '/stop' } });
+  assert.equal((await links.status(winner.owner)).enabled, true);
+  await links.receive({ update_id: 107, my_chat_member: { chat, from, date, old_chat_member: { ...bot, status: 'member' }, new_chat_member: { ...bot, status: 'kicked' } } });
+  await links.receive({ update_id: 106, my_chat_member: { chat, from, date, old_chat_member: { ...bot, status: 'kicked' }, new_chat_member: { ...bot, status: 'member' } } });
+  const blocked = await links.status(winner.owner);
+  assert.equal(blocked.state, 'blocked');
+  assert.equal(blocked.effective, false);
+  await assert.rejects(links.preferences(winner.owner, winner.context, true), { code: 'TELEGRAM_LINK_UNAVAILABLE' });
+  await links.unlink(winner.owner, winner.context);
+});
+
+async function destination(chatId: number, enabled = true) {
+  const owner = await account();
+  await db.insert(setupTelegramLinks).values({
+    userId: owner.userId, botId: config.botId, chatId, telegramUserId: chatId, generation: randomUUID(),
+    verifiedAt: new Date(), reachable: true, enabled,
+  });
+  return owner;
+}
+
+async function release(symbol: string) {
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  const adminId = existing?.id ?? (await account('ADMIN')).userId;
+  const setup = createSetupService(db, undefined, config.botId);
+  const draft = await setup.publish(adminId, {
+    requestId: randomUUID(), symbol, direction: 'LONG', entryLow: '100', entryHigh: '102', targetOne: '105', targetTwo: '110', stop: '95',
+  });
+  const trackedAt = new Date();
+  await db.update(tradeSetups).set({
+    explanation: { thesis: 'Fixture explanation.', evidence: 'Fixture evidence.', entry: 'Entry zone.', invalidation: 'Stop.' },
+    trackingReadyAt: trackedAt, trackedThroughAt: trackedAt,
+  }).where(eq(tradeSetups.id, draft.id));
+  await setup.manage(adminId, draft.id, 'release', undefined, randomUUID(), draft.version);
+  return draft.id;
+}
+
+function transport(outcomes: SendOutcome[]) {
+  const messages: Parameters<TelegramTransport['send']>[0][] = [];
+  const api: TelegramTransport = {
+    verify: async () => true,
+    poll: async () => [],
+    send: async message => { messages.push(message); return outcomes.shift() ?? { kind: 'sent' }; },
+  };
+  return { messages, api };
+}
+
+async function nextAttempt(sender: ReturnType<typeof createTelegramSender>) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const result = await sender.claim();
+    if (!('wait' in result)) return result;
+    if (result.wait > 100) return;
+    if (result.wait) await delay(result.wait + 1);
+  }
+}
+
+test('a release sends to two opted-in accounts once, including after a failed or uncertain send', async () => {
+  const recipients = await Promise.all([destination(5201), destination(5202)]);
+  const optedOut = await destination(5203, false);
+  const suppressed = await destination(5204);
+  const id = await release('ETHUSDT');
+  const { api, messages } = transport([{ kind: 'uncertain' }, { kind: 'failed' }]);
+  const sender = createTelegramSender(db, config, api);
+  const paused = createTelegramSender(db, { ...config, paused: true }, api);
+  assert.deepEqual(await paused.claim(), { wait: 1_000 });
+  const oldOptIn = (await links.status(suppressed)).context;
+  await links.preferences(suppressed, oldOptIn, false);
+  await links.preferences(suppressed, oldOptIn, true);
+  const firstWave = await Promise.all([sender.claim(), sender.claim()]);
+  const first = firstWave.find(result => !('wait' in result));
+  assert.equal(firstWave.filter(result => !('wait' in result)).length, 1);
+  assert.ok(first && !('wait' in first));
+  const signal = new AbortController().signal;
+  assert.equal((await sender.send(first, signal)).kind, 'uncertain');
+  const restarted = createTelegramSender(db, config, api);
+  const second = await nextAttempt(restarted);
+  assert.equal((await restarted.send(second!, signal)).kind, 'failed');
+  const jobs = await db.select().from(setupTelegramAlerts).where(eq(setupTelegramAlerts.setupId, id));
+  assert.deepEqual(jobs.map(job => job.state).sort(), ['FAILED', 'SUPPRESSED', 'UNCERTAIN']);
+  assert.deepEqual(jobs.map(job => job.attemptCount).sort(), [0, 1, 1]);
+  assert.ok(jobs.every(job => job.recipientChatId === null));
+  assert.deepEqual(messages.map(message => message.chat_id).sort(), [5201, 5202]);
+  for (const message of messages) {
+    assert.equal(message.text, 'A trade setup was published for ETH/USDT.');
+    assert.equal(message.reply_markup?.inline_keyboard[0]?.[0]?.url, 'https://workspace.example.test/dashboard?pair=ETHUSDT&source=telegram');
+    assert.equal('allow_paid_broadcast' in message, false);
+  }
+  for (const owner of [...recipients, optedOut, suppressed]) await links.unlink(owner, (await links.status(owner)).context);
+});
+
+test('sender defers stale tracking, records 429 without retrying and fences a lost send', async () => {
+  const owner = await destination(5205);
+  const old = await release('SOLUSDT');
+  const { api, messages } = transport([{ kind: 'throttled', retryMs: 150 }]);
+  const sender = createTelegramSender(db, config, api);
+  await db.update(tradeSetups).set({ trackedThroughAt: new Date(0) }).where(eq(tradeSetups.id, old));
+  await delay(60);
+  assert.deepEqual(await sender.claim(), { wait: 0 });
+  let [job] = await db.select().from(setupTelegramAlerts).where(eq(setupTelegramAlerts.setupId, old));
+  assert.equal(job?.attemptCount, 0);
+  assert.ok(job!.dueAt! > new Date());
+  await db.update(tradeSetups).set({ trackedThroughAt: sql`statement_timestamp()` }).where(eq(tradeSetups.id, old));
+  await db.update(setupTelegramAlerts).set({ dueAt: sql`statement_timestamp()` }).where(eq(setupTelegramAlerts.setupId, old));
+  const attempt = (await nextAttempt(sender))!;
+  await sender.send(attempt, new AbortController().signal);
+  [job] = await db.select().from(setupTelegramAlerts).where(eq(setupTelegramAlerts.setupId, old));
+  assert.equal(job?.state, 'FAILED');
+  assert.equal(job?.attemptCount, 1);
+  const pending = await release('BNBUSDT');
+  const newSender = createTelegramSender(db, config, api);
+  const cooldown = await newSender.claim();
+  assert.ok('wait' in cooldown && cooldown.wait > 0);
+  await delay(1_050);
+  const lost = (await nextAttempt(newSender))!;
+  assert.equal(lost.setupId, pending);
+  await db.update(setupTelegramAlerts).set({ leaseUntil: new Date(0) }).where(eq(setupTelegramAlerts.setupId, pending));
+  assert.equal(await newSender.complete(lost, { kind: 'sent' }), false);
+  await maintainTelegram(db, pino({ level: 'silent' }));
+  [job] = await db.select().from(setupTelegramAlerts).where(eq(setupTelegramAlerts.setupId, pending));
+  assert.equal(job?.state, 'UNCERTAIN');
+  assert.equal(messages.length, 1);
+  await links.unlink(owner, (await links.status(owner)).context);
+});

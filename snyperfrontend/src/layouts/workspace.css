@@ -150,7 +150,7 @@
 }
 
 /* Precision Signal Desk tokens from DESIGN.md, applied as each workspace adopts them. */
-.charts-shell, .results-shell, .calendar-shell, .workspace-topbar, .workspace-menu, .workspace-search-dialog, .analysis-workspace, .chart-workspace, .results-workspace, .landing-chat {
+.charts-shell, .results-shell, .calendar-shell, .news-shell, .workspace-topbar, .workspace-menu, .workspace-search-dialog, .analysis-workspace, .chart-workspace, .results-workspace, .landing-chat {
   --desk-bg: #F5F5F3;
   --desk-panel: #FFFFFF;
   --desk-canvas: #FFFFFF;
@@ -175,7 +175,7 @@
   min-width: 0;
   color: var(--desk-text);
 }
-:root[data-theme="neo-dark"] :is(.charts-shell, .results-shell, .calendar-shell, .workspace-topbar, .workspace-menu, .workspace-search-dialog, .analysis-workspace, .chart-workspace, .results-workspace, .landing-chat) {
+:root[data-theme="neo-dark"] :is(.charts-shell, .results-shell, .calendar-shell, .news-shell, .workspace-topbar, .workspace-menu, .workspace-search-dialog, .analysis-workspace, .chart-workspace, .results-workspace, .landing-chat) {
   --desk-bg: #010101;
   --desk-panel: #0A0A0A;
   --desk-canvas: #080808;

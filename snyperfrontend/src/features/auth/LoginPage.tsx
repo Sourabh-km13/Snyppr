@@ -51,7 +51,7 @@ export default function LoginPage() {
 
       {/* ── Heading — white text so it's visible over any video ── */}
       <div className="flex flex-col items-center mb-8 text-center">
-        <Logo className="w-16 h-16 object-contain mb-4" />
+        <Logo className="mb-4 aspect-3/1 w-36 object-contain sm:w-48" />
         <h1 className="text-2xl font-extrabold text-white drop-shadow">Welcome back</h1>
         <p className="text-sm text-white/70 mt-1">Sign in to your Snyprr.ai account</p>
       </div>

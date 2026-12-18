@@ -29,7 +29,8 @@ import { startSetupTracking } from './modules/trade-setups/setup-tracking.servic
 
 import { startSetupAnalysis } from './modules/trade-setups/setup-analysis.service.ts';
 
-import { readSetupTelegram, startSetupTelegram } from './modules/trade-setups/setup-telegram.service.ts';
+import { readSetupTelegram } from './modules/trade-setups/setup-telegram.config.ts';
+import { startSetupTelegram } from './modules/trade-setups/setup-telegram-worker.ts';
 
 loadEnvironment({ quiet: true });
 
@@ -57,12 +58,12 @@ function start() {
   const usersRouter = createUsersRouter(db, sessions);
   const adminRouter = developmentAdmin ? createAdminRouter(db, sessions) : undefined;
   const telegram = readSetupTelegram(process.env);
-  const calendarRouter = calendar.enabled ? createCalendarRouter(db, sessions, calendar.sources) : undefined;
+  const calendarRouter = calendar.enabled ? createCalendarRouter(db, sessions, calendar.sources, calendar.marketEvents) : undefined;
   const newsRouter = news.enabled ? createNewsRouter(db, sessions, news.feeds) : undefined;
   const consultationRouters = createConsultationRouters(db, sessions, transport, authConfig.emailFrom,
     () => logger.warn('Consultation email delivery could not be confirmed'));
   const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter, consultationRouters, newsRouter,
-    setupRouter: createSetupRouter(db, sessions, telegram), checkDatabase: () => pool.query('SELECT 1') });
+    setupRouter: createSetupRouter(db, sessions, telegram, authConfig.accessSecret), checkDatabase: () => pool.query('SELECT 1') });
   let stopCalendar: (() => Promise<void>) | undefined;
   let stopNews: (() => Promise<void>) | undefined;
   let stopTelegram: (() => Promise<void>) | undefined;
@@ -71,13 +72,13 @@ function start() {
   let stopCleanup: (() => Promise<void>) | undefined;
   const server = app.listen(config.port, config.host);
   server.once('listening', () => {
-    stopCleanup = scheduleDatabaseMaintenance(db, logger);
-    if (calendar.sync) stopCalendar = startCalendar(db, logger, calendar.sources, calendarReader(calendar.agent, calendar.fredApiKey));
+    stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram);
+    if (calendar.sync) stopCalendar = startCalendar(db, logger, calendar.sources, calendarReader(calendar.agent, calendar.fredApiKey), calendar.marketEvents);
     if (news.sync) stopNews = startNews(db, logger, news.feeds, newsReader(news.agent));
     if (process.env.SETUP_WORKERS_ENABLED !== 'false') {
       stopTracking = startSetupTracking(db, logger);
       stopAnalysis = startSetupAnalysis(db, logger, process.env);
-      stopTelegram = startSetupTelegram(db, logger, telegram);
+      stopTelegram = startSetupTelegram(db, pool, logger, telegram);
     }
     logger.info({ port: config.port, host: config.host }, 'Backend listening');
   });

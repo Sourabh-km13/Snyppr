@@ -2,9 +2,11 @@ import type { Logger } from 'pino';
 import { purgeActivity } from '../modules/activity/activity-retention.service.ts';
 import { purgeTemporaryCredentials } from '../modules/auth/services/credential-cleanup.service.ts';
 import { purgeSetupAnalysisDiagnostics } from '../modules/trade-setups/setup-analysis.service.ts';
+import type { TelegramConfig } from '../modules/trade-setups/setup-telegram.config.ts';
+import { maintainTelegram } from '../modules/trade-setups/setup-telegram-worker.ts';
 import type { Database } from './client.ts';
 
-export function scheduleDatabaseMaintenance(db: Database, logger: Logger) {
+export function scheduleDatabaseMaintenance(db: Database, logger: Logger, telegram?: TelegramConfig) {
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let pending: Promise<void>;
@@ -18,6 +20,7 @@ export function scheduleDatabaseMaintenance(db: Database, logger: Logger) {
     pending = Promise.all([
       purgeTemporaryCredentials(db, now).catch(() => { logger.error('Temporary credential cleanup failed'); }),
       purgeActivity(db, now).catch(() => { logger.error('Activity cleanup failed'); }),
+      maintainTelegram(db, logger, telegram).catch(() => { logger.error('Telegram retention cleanup failed'); }),
       analysisCleanup,
     ]).then(() => {
       if (!stopped) timer = setTimeout(sweep, 60_000).unref();

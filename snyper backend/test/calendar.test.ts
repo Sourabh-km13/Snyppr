@@ -9,8 +9,9 @@ import { startOfDay, validateQuery } from '../src/modules/calendar/calendar.vali
 import { eastern, plusDays, scheduleWindow, validDate } from '../src/modules/calendar/dates.ts';
 import { observation, parseFigures } from '../src/modules/calendar/figures.ts';
 import { parseFred, reviewedBlsDates, validateFredReferencePeriod } from '../src/modules/calendar/fred.ts';
-import { calendarReader, UpstreamError, type FredResponses } from '../src/modules/calendar/reader.ts';
+import { calendarReader, transportDetail, UpstreamError, type FredResponses } from '../src/modules/calendar/reader.ts';
 import { schedule, streamsFor } from '../src/modules/calendar/sync.service.ts';
+import { parseForexFactory } from '../src/modules/calendar/forexfactory.ts';
 
 const now = new Date('2026-12-12T00:00Z');
 function calendar(...events: string[]) {
@@ -196,6 +197,21 @@ test('FRED fetches each allowed release once and redacts transport errors', asyn
     && error.message === 'fred_request_failed' && !error.message.includes(testKey) && error.cause === undefined);
 });
 
+test('transport failure detail names the cause without echoing messages', () => {
+  const refused = new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+  assert.equal(transportDetail(refused), 'ECONNREFUSED');
+  assert.equal(transportDetail(new TypeError('fetch failed', { cause: { errors: [{ code: 'ETIMEDOUT' }] } })), 'ETIMEDOUT');
+  assert.equal(transportDetail(new TypeError('fetch failed', { cause: new Error('unexpected redirect') })), 'redirect');
+  assert.equal(transportDetail(new DOMException('timed out', 'TimeoutError')), 'TimeoutError');
+  assert.equal(transportDetail(null), 'unknown');
+  // A message or code carrying a secret or free text never becomes detail.
+  const testKey = randomBytes(16).toString('hex');
+  const leaky = new Error('GET https://api.example/?api_key=' + testKey, { cause: { code: 'api_key=' + testKey } });
+  assert.equal(transportDetail(leaky), 'unknown');
+  assert.equal(transportDetail(new Error('GET ?api_key=' + testKey)), 'Error');
+  assert.equal(transportDetail(Object.assign(new Error('x'), { name: 'bad name ' + testKey })), 'unknown');
+});
+
 test('Board minutes and strategy meetings cannot produce decisions', () => {
   const events = ['2027-09', '2027-10'].flatMap((month) => ['FOMC Meeting', 'FOMC Minutes', 'FOMC Press Conference']
     .map((title) => ({ title, type: 'FOMC', month, days: '15', time: '2:00 p.m.', description: 'Two-day meeting' })));
@@ -235,4 +251,20 @@ test('reader rejects upstream errors, oversized data and unexpected content type
   await assert.rejects(read, /format/);
   response = new Response('x'.repeat(1048577));
   await assert.rejects(read, /oversized/);
+});
+
+test('Forex Factory is opt-in and its weekly snapshot parses strictly', () => {
+  assert.equal(readCalendarConfig({}).marketEvents, false);
+  assert.equal(readCalendarConfig({ CALENDAR_FOREXFACTORY_ENABLED: 'true' }).marketEvents, true);
+  assert.throws(() => readCalendarConfig({ CALENDAR_FOREXFACTORY_ENABLED: 'yes' }));
+  const row = { title: 'Official Bank Rate', country: 'GBP', date: '2026-12-17T07:00:00-05:00', impact: 'High', forecast: '4.25%', previous: '' };
+  const [parsed] = parseForexFactory(JSON.stringify([row, { ...row }, { ...row, title: 'G20 Meetings', country: 'All', impact: 'Low' }]));
+  assert.deepEqual([parsed!.currency, parsed!.impact, parsed!.forecast, parsed!.previous, parsed!.scheduledAt.toISOString()],
+    ['GBP', 'high', '4.25%', null, '2026-12-17T12:00:00.000Z']);
+  assert.equal(parseForexFactory(JSON.stringify([row, { ...row, title: 'G20 Meetings', country: 'All' }]))[1]!.currency, 'ALL');
+  assert.equal(parseForexFactory(JSON.stringify([row, row])).length, 1);
+  for (const bad of [[], {}, [{ ...row, impact: 'Extreme' }], [{ ...row, date: '2026-12-17' }], [{ ...row, country: 'Britain' }],
+    [row, { ...row, forecast: '4.50%' }], [{ ...row, title: '' }]]) {
+    assert.throws(() => parseForexFactory(JSON.stringify(bad)));
+  }
 });

@@ -30,21 +30,25 @@ See [Consultation screens](docs/CONSULTATIONS.md) for customer and admin navigat
 
 ## Market calendar
 
-Enable calendar reads and import data using the [backend calendar guide](../snyper%20backend/docs/CALENDAR.md). The Calendar page and News calendar tab share the same checked API responses. A disabled or unavailable backend shows an availability message. Calendar preferences are stored on this device per account. Event links use the stable ID and resolve again after sign-in.
+Enable calendar reads and import data using the [backend calendar guide](../snyper%20backend/docs/CALENDAR.md). Market news uses the same calendar feed for the selected date and links to release details. A disabled or unavailable backend shows an availability message. Calendar preferences are stored on this device per account. Event links use the stable ID and resolve again after sign-in.
+
+### Telegram setup alerts
+
+Open **Telegram alerts** from the account menu. Verify a private chat with a code from the bot, then turn on **Setup alerts**. The message opens Charts on the published pair. Use the ordinary setup check and its credit or subscription rules. See the [backend Telegram guide](../snyper%20backend/docs/TRADE_SETUPS.md#telegram-setup-alerts) for configuration.
 
 When FRED is enabled on the backend, U.S. CPI and Employment Situation releases appear at 8:30 a.m. Eastern with FRED attribution. Published figures come from the BLS API.
 
-Use the arrow keys to move through dates and Enter to focus the selected agenda. The Simple and Detailed controls in the release list header switch between a list and a figures table when the range has published figures and the list has releases. Counts describe listed releases only. Source notes identify omitted US reports, limited dates and delayed updates.
+Use the arrow keys to move through dates and Enter to open the day dialog. The Simple and Detailed controls in the release list header switch between a list and a figures table when the range has published figures and the list has releases. Counts describe listed releases only. Expand **Sources and coverage** for details on omitted US reports, limited dates and delayed updates.
 
-The next-seven-days overview shows the highest-priority release with a confirmed time in the display timezone, independently of schedule filters. The selected-day list sits beside the grid on wide screens and below it on smaller screens. Opening a release replaces the desktop day panel or opens a dialog on phones.
+The next-seven-days overview shows the highest-priority release with a confirmed time, its previous figure when available, and markets to watch. It stays independent of schedule filters. Agenda is the default view for new preferences and lists the selected week in chronological order. Week and Month show a grid and the selected day's releases. The time zone appears under the range title and can be changed in Filters. On wide screens the detail and session clock stay in a sticky side panel. Phones open release details in a dialog.
 
-The session clock uses conventional local FX hours for Sydney, Tokyo, London and New York, clipped to the New York FX week. It accounts for daylight-saving changes. Publisher coverage and latest-vintage figure notes appear alongside releases. The frontend refreshes visible ranges from Snyper every five minutes and on stale focus. Publisher fetching follows the independent backend schedule.
+The session clock uses conventional local FX hours for Sydney, Tokyo, London and New York, clipped to the New York FX week. It accounts for daylight-saving changes. Source notes describe publisher coverage, and release details show published figures and neutral changes from previous values when available. The frontend refreshes visible ranges from Snyper every five minutes and on stale focus. Publisher fetching follows the independent backend schedule.
 
 Run `npm run test:calendar` with Node 24 for date, filter, status and session calculations.
 
 ## Market news
 
-The signed-in News page uses the [market news API](../snyper%20backend/docs/NEWS.md) for Fed, ECB and Bank of Canada headlines. Headlines link to the original publisher and are grouped in the calendar's display time zone. Source and type filters persist for each account on this device. The page refreshes every minute while open and holds newly fetched headlines until the reader chooses to show them. The Economic calendar tab uses the authenticated calendar feed.
+The signed-in Market news page uses the [market news API](../snyper%20backend/docs/NEWS.md) for Fed, ECB and Bank of Canada headlines. It features a recent policy release when available, with the remaining headlines grouped by day in the calendar's display time zone. Headlines link to the original publisher, and readers can load older headlines in groups of 40. Source and type filters persist for each account on this device. The page refreshes every minute while open and holds newly fetched headlines until the reader chooses to show them.
 
 Run `npm run test:news` with Node 24 for the response contract, local-day grouping and headline updates.
 
@@ -63,3 +67,4 @@ The [knowledge inventory](src/components/chatbot/landingChatbot.knowledge.ts) is
 To teach the chat a new phrasing or feature, add reviewed visitor wordings under the right label in [landingChatbot.examples.json](src/components/chatbot/landingChatbot.examples.json). Add new answers and routes to the knowledge inventory with their sources. Then run `npm run train:chatbot` with Node 24 and commit the regenerated model. Keep the examples distinct from every scored fixture; a test checks this, and another fails if the model is stale. Verify each action in the router. About and Subscriptions remain approved navigation. The About page’s trial copy and Subscriptions’ preview pricing and benefit copy need a separate product review. The chatbot omits those commercial claims.
 
 Run `npm run test:chatbot` with Node 24 for focused checks and the original [development regressions](test/landingChatbot.corpus.json). After freezing the matcher and copy, have the independent reviewer approve a fresh holdout. Score the approved fixture with `npm run test:chatbot:holdout -- <reviewed-json-path>`. The report includes category accuracy and case IDs for detected error types. Verify factual claims, links, browser behavior, and privacy separately.
+Calendar offers Agenda, Week, Month and Forecasts views. Forecasts needs the backend flag `CALENDAR_FOREXFACTORY_ENABLED`. Activate a date to open all listed releases for that day. News shows high-impact economic releases by default with a date selector and an All events option. Expand Central bank headlines for publisher filters and archived headlines. Unavailable figures are displayed as a dash.
