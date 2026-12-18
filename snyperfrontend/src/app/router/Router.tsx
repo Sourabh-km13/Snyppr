@@ -5,6 +5,8 @@ import { AuthLayout } from '../../layouts/AuthLayout';
 import { restoreSession, useAuthStore } from '../../state/useAuthStore';
 import { useQueryClient } from '@tanstack/react-query';
 import { calendarEventLink } from '../../features/calendar/calendar-link';
+import { AccountLayout } from '../../features/account/AccountLayout';
+import { isTelegramChartLink } from '../../features/settings/telegram-model';
 import { ChartsPageSkeleton } from '../../features/charts/ChartLoading';
 import { Button } from '@/components/workspace-ui/button';
 
@@ -119,7 +121,7 @@ const AppLayout = () => {
     if (!id || (id === state.currentUser?.id && previous.currentUser?.adminAccess === state.currentUser?.adminAccess
       && previous.currentUser?.developmentAdmin === state.currentUser?.developmentAdmin
       && previous.currentUser?.subscriptionTier === state.currentUser?.subscriptionTier)) return;
-    for (const resource of ['calendar', 'trade-setup', 'trade-setup-access', 'setup-admin', 'setup-archive', 'admin', 'consultations', 'admin-consultations', 'consultation-notifications']) {
+    for (const resource of ['calendar', 'trade-setup', 'trade-setup-access', 'setup-admin', 'setup-archive', 'admin', 'consultations', 'admin-consultations', 'consultation-notifications', 'telegram']) {
       client.removeQueries({ queryKey: [resource, id] });
     }
   }), [client]);
@@ -130,7 +132,8 @@ const AppLayout = () => {
       if (!returnTo) return;
       sessionStorage.removeItem(setupReturnKey);
       const url = new URL(returnTo, window.location.origin);
-      if (url.origin === window.location.origin && url.pathname === '/dashboard' && (url.searchParams.has('alert') || url.searchParams.has('setup'))) {
+      if (url.origin === window.location.origin && url.pathname === '/dashboard'
+        && (url.searchParams.has('alert') || url.searchParams.has('setup') || isTelegramChartLink(url.searchParams))) {
         void navigate(url.pathname + url.search, { replace: true });
       }
     } catch { /* A stale link does not block the workspace. */ }
@@ -142,7 +145,7 @@ const AppLayout = () => {
     if (location.pathname === '/calendar' && calendarEventLink(params.get('event'))) {
       return <Navigate to={'/login?event=' + params.get('event')} replace />;
     }
-    if (location.pathname === '/dashboard' && (params.has('alert') || params.has('setup'))) {
+    if (location.pathname === '/dashboard' && (params.has('alert') || params.has('setup') || isTelegramChartLink(params))) {
       return <SetupLoginRedirect returnTo={location.pathname + location.search} />;
     }
     return <Navigate to="/login" replace />;
@@ -163,7 +166,7 @@ function ChartsRoute() {
   const admin = useAuthStore(state => state.currentUser?.adminAccess);
   const { search } = useLocation();
   const params = new URLSearchParams(search);
-  if (admin && !params.has('setup') && !params.has('alert')) {
+  if (admin && !params.has('setup') && !params.has('alert') && !isTelegramChartLink(params)) {
     return <Navigate to={{ pathname: '/admin/charts', search }} replace />;
   }
   return <UserDashboardPage />;
@@ -276,11 +279,13 @@ const router = createBrowserRouter([
           { path: '/analytics', element: <Navigate to="/performance" replace /> },
           { path: '/performance', element: <PerformancePage /> },
           { path: '/calendar', element: <CalendarPage /> },
-          { path: '/subscriptions', element: <SubscriptionsPage /> },
           { path: '/consultations', element: <ConsultationsPage />, errorElement: <WorkspaceRouteError title="Consultations could not load" /> },
-          { path: '/profile', element: <ProfilePage /> },
-          { path: '/settings', element: <SettingsPage /> },
-          { path: '/settings/telegram', element: <TelegramSetupPage /> },
+          { element: <AccountLayout />, children: [
+            { path: '/profile', element: <ProfilePage /> },
+            { path: '/subscriptions', element: <SubscriptionsPage /> },
+            { path: '/settings/telegram', element: <TelegramSetupPage /> },
+            { path: '/settings', element: <SettingsPage /> },
+          ] },
           { path: '/contact', element: <ContactPage /> },
           { path: '/news', element: <NewsPage /> },
           { path: '/ai-copilot', element: <AICopilotPage /> },

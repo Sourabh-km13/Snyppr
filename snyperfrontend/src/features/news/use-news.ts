@@ -4,10 +4,10 @@ import { ApiError } from '../../api/http';
 import { authenticatedRequest } from '../../state/useAuthStore';
 import { newsPreferencesSchema, newsSchema, type NewsPreferences } from './news-model';
 
-export function useNews(userId: string, source: NewsPreferences['source']) {
-  const params = new URLSearchParams(source === 'all' ? undefined : { source });
+export function useNews(userId: string, source: NewsPreferences['source'], limit = 50) {
+  const params = new URLSearchParams({ limit: String(limit), ...(source === 'all' ? {} : { source }) });
   return useQuery({
-    queryKey: ['news', userId, source],
+    queryKey: ['news', userId, source, limit],
     queryFn: async ({ signal }) => newsSchema.parse(await authenticatedRequest<unknown>('/news?' + params, { signal })),
     enabled: Boolean(userId),
     staleTime: 30_000,

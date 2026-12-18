@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, CalendarDays, ChartNoAxesCombined, CandlestickChart, ChevronDown, CreditCard, LifeBuoy, LogOut, MessagesSquare, Moon, Newspaper, Search, Send, Settings2, ShieldCheck, Sun, UserRound, Video } from 'lucide-react';
+import { Bell, CalendarDays, ChartNoAxesCombined, CandlestickChart, ChevronDown, CreditCard, LifeBuoy, LogOut, MessagesSquare, Moon, Newspaper, Search, ShieldCheck, Sun, Video } from 'lucide-react';
 import { Logo } from '../components/ui/Logo';
 import { useAuthStore } from '../state/useAuthStore';
 import { useUIStore } from '../state/useUIStore';
+import { useNotifications } from '../hooks/useNotificationsQuery';
 import { Button } from '@/components/workspace-ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/workspace-ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/workspace-ui/dropdown-menu';
 
 const primaryLinks = [
   { label: 'Charts', compact: 'Charts', to: '/dashboard', icon: CandlestickChart },
@@ -13,14 +14,6 @@ const primaryLinks = [
   { label: 'AI Copilot', compact: 'Copilot', to: '/ai-copilot', icon: MessagesSquare },
   { label: 'News', compact: 'News', to: '/news', icon: Newspaper },
   { label: 'Calendar', compact: 'Calendar', to: '/calendar', icon: CalendarDays },
-] as const;
-const accountLinks = [
-  { label: 'Profile', to: '/profile', icon: UserRound },
-  { label: 'Settings', to: '/settings', icon: Settings2 },
-  { label: 'Notifications', to: '/notifications', icon: Bell },
-  { label: 'Subscription', to: '/subscriptions', icon: CreditCard },
-  { label: 'Telegram alerts', to: '/settings/telegram', icon: Send },
-  { label: 'Support', to: '/contact', icon: LifeBuoy },
 ] as const;
 const tabClass = ({ isActive }: { isActive: boolean }) =>
   'workspace-nav-link' + (isActive ? ' is-active' : '');
@@ -36,6 +29,7 @@ export function Topbar() {
   const admin = !!user?.adminAccess;
   const adminWorkspace = admin && (pathname === '/admin' || pathname.startsWith('/admin/'));
   const tier = admin ? 'Admin' : (user?.subscriptionTier ?? 'FREE').toLowerCase().replace(/^./, letter => letter.toUpperCase());
+  const unread = useNotifications().data?.unreadCount ?? 0;
   const name = user?.name?.trim() || 'Your account';
   const initial = name.slice(0, 1).toUpperCase();
 
@@ -86,9 +80,11 @@ export function Topbar() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={9} collisionPadding={12} className="workspace-menu workspace-account-menu">
-              <DropdownMenuLabel className="workspace-account-heading"><span className="workspace-account-avatar" aria-hidden="true">{initial}</span><span><strong>{name}</strong><small>{tier}{admin ? ' access' : ' plan'}</small></span></DropdownMenuLabel>
+              <DropdownMenuItem asChild className="workspace-account-heading"><NavLink to="/profile" end aria-label={`Your account, ${name}`}><span className="workspace-account-avatar" aria-hidden="true">{initial}</span><span><strong>{name}</strong><small>{user?.email ?? tier}</small></span></NavLink></DropdownMenuItem>
               <DropdownMenuSeparator />
-              {accountLinks.map(({ label, to, icon: Icon }) => <DropdownMenuItem asChild key={to}><NavLink to={to} end><Icon size={17} strokeWidth={1.7} aria-hidden="true" />{label}</NavLink></DropdownMenuItem>)}
+              {!admin && <DropdownMenuItem asChild><NavLink to="/subscriptions" end><CreditCard size={17} strokeWidth={1.7} aria-hidden="true" />Subscription<small className="workspace-menu-meta">{tier}</small></NavLink></DropdownMenuItem>}
+              <DropdownMenuItem asChild><NavLink to="/notifications" end><Bell size={17} strokeWidth={1.7} aria-hidden="true" />Notifications{unread > 0 && <small className="workspace-menu-meta workspace-menu-count">{unread > 99 ? '99+' : unread}<span className="sr-only"> unread</span></small>}</NavLink></DropdownMenuItem>
+              <DropdownMenuItem asChild><NavLink to="/contact" end><LifeBuoy size={17} strokeWidth={1.7} aria-hidden="true" />Support</NavLink></DropdownMenuItem>
               {admin && <DropdownMenuItem asChild><NavLink to="/admin" end><ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />Administration</NavLink></DropdownMenuItem>}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => { void logout().then(() => navigate('/login')); }}><LogOut size={17} strokeWidth={1.7} aria-hidden="true" />Sign out</DropdownMenuItem>

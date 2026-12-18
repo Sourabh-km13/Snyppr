@@ -4,15 +4,77 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { readCalendarConfig } from '../src/modules/calendar/calendar.config.ts';
 import { parseReviewed, reviewedDecisions, zonedInstant } from '../src/modules/calendar/central-banks.ts';
-import { publishers, type BankSource } from '../src/modules/calendar/catalogue.ts';
+import { cpiBatchIds, publishers, type BankSource, type EventRow } from '../src/modules/calendar/catalogue.ts';
 import { startOfDay, validateQuery } from '../src/modules/calendar/calendar.validator.ts';
 import { eastern, plusDays, scheduleWindow, validDate } from '../src/modules/calendar/dates.ts';
-import { observation, parseFigures } from '../src/modules/calendar/figures.ts';
+import { observation, parseCpiBatch, parseFigures } from '../src/modules/calendar/figures.ts';
 import { parseFred, reviewedBlsDates, validateFredReferencePeriod } from '../src/modules/calendar/fred.ts';
-import { calendarReader, UpstreamError, type FredResponses } from '../src/modules/calendar/reader.ts';
+import { calendarReader, transportDetail, UpstreamError, type FredResponses } from '../src/modules/calendar/reader.ts';
 import { schedule, streamsFor } from '../src/modules/calendar/sync.service.ts';
+import { parseForexFactory } from '../src/modules/calendar/forexfactory.ts';
+import { enrichMarketEvents, forecastSurprise } from '../src/modules/calendar/market-enrichment.ts';
 
 const now = new Date('2026-12-12T00:00Z');
+
+test('CPI batch uses one BLS request and computes comparable seasonal monthly and unadjusted annual changes', async t => {
+  const sample = cpiBatchIds.map(seriesID => ({ seriesID, data: [
+    { year: '2025', period: 'M11', value: '100', footnotes: [] },
+    { year: '2026', period: 'M10', value: '102', footnotes: [] },
+    { year: '2026', period: 'M11', value: '103', footnotes: [] },
+  ] }));
+  const body = JSON.stringify({ status: 'REQUEST_SUCCEEDED', Results: { series: sample } });
+  t.mock.method(globalThis, 'fetch', async (input: URL | string, init: RequestInit) => {
+    assert.equal(String(input), 'https://api.bls.gov/publicAPI/v1/timeseries/data/');
+    assert.equal(init.method, 'POST');
+    assert.deepEqual(JSON.parse(String(init.body)), { seriesid: cpiBatchIds });
+    return new Response(body, { headers: { 'content-type': 'application/json' } });
+  });
+  const result = await calendarReader('test')('CUUR0000SA0', new AbortController().signal);
+  assert.equal(typeof result, 'string');
+  const batch = parseCpiBatch(result as string);
+  assert.deepEqual(batch.map(({ key, figures }) => [key, observation(key, figures, '2026-11', '2026-12-10')?.actual]), [
+    ['CUUR0000SA0', '103'], ['usCpiAnnual', '3.0'], ['usCpiMonthly', '1.0'], ['usCoreCpiAnnual', '3.0'], ['usCoreCpiMonthly', '1.0'],
+  ]);
+  assert.equal(observation('usCpiAnnual', batch[1]!.figures, '2026-10', '2026-11-10'), undefined);
+  assert.throws(() => parseCpiBatch(JSON.stringify({ status: 'REQUEST_SUCCEEDED', Results: { series: sample.slice(1) } })));
+});
+
+test('market enrichment matches currency, indicator and exact official occurrence, with unit-safe surprises', () => {
+  const scheduledAt = new Date('2026-12-10T13:30:00Z');
+  const row = { title: ' CPI y/y ', currency: 'USD', scheduledAt, forecast: '2.7%' };
+  const official: EventRow = {
+    id: 'official', source: 'fred', occurrenceKey: 'usCpi/2026-11', seriesKey: 'usCpi', referencePeriod: '2026-11',
+    sequence: null, sourceDate: '2026-12-10', scheduledAt, status: 'scheduled', revision: 1,
+    lastSeenAt: now, createdAt: now, updatedAt: now, observations: {
+      CUUR0000SA0: { actual: '320', previous: '310', revisedPrevious: null, preliminary: false, asOf: now.toISOString() },
+      usCpiAnnual: { actual: '3.0', previous: '2.9', revisedPrevious: '2.8', preliminary: false, asOf: now.toISOString() },
+    },
+  };
+  const read = (input = row, records = [official], sources: ['fred'] | [] = ['fred'], clock = now) =>
+    enrichMarketEvents([input], records, sources, clock)[0]!.enrichment;
+  const value = read();
+  assert.equal(value.status, 'released');
+  assert.equal(value.actual, '3.0%');
+  assert.equal(value.officialPrevious, '2.9%');
+  assert.equal(value.revisedPrevious, '2.8%');
+  assert.equal(value.surprise, '+0.3 pp');
+  assert.equal(value.source?.institution, 'U.S. Bureau of Labor Statistics');
+  assert.equal(read({ ...row, title: 'CPI m/m' }).actual, null);
+  assert.equal(read({ ...row, currency: 'GBP' }).actual, null);
+  assert.equal(read({ ...row, scheduledAt: new Date('2026-12-10T14:30Z') }).actual, null);
+  assert.equal(read(row, [official, { ...official, id: 'ambiguous' }]).actual, null);
+  assert.equal(read(row, [{ ...official, status: 'cancelled' }]).actual, null);
+  assert.equal(read(row, [official], []).actual, null);
+  assert.equal(read(row, [official], ['fred'], new Date('2026-12-09')).status, 'pending');
+  assert.equal(read({ ...row, title: 'Mystery index' }).status, 'unmapped');
+  assert.equal(read({ ...row, title: 'Federal Funds Rate' }).status, 'source_only');
+  assert.equal(read({ ...row, title: 'FOMC Member New Member Speaks' }).source?.institution, 'Federal Reserve System');
+  assert.equal(read({ ...row, title: 'German Flash Manufacturing PMI', currency: 'EUR' }).source?.institution, 'S&P Global PMI');
+  assert.equal(forecastSurprise('125', '0.12M', 'thousand jobs'), '+5K');
+  assert.equal(forecastSurprise('125', '120%', 'thousand jobs'), null);
+  assert.equal(forecastSurprise('2.4', '<2.50%', '%'), null);
+  assert.equal(forecastSurprise('0.0', '0%', '%'), '0 pp');
+});
 function calendar(...events: string[]) {
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', ...events.map((body) => 'BEGIN:VEVENT\n' + body + '\nEND:VEVENT'), 'END:VCALENDAR'].join('\n');
 }
@@ -196,6 +258,21 @@ test('FRED fetches each allowed release once and redacts transport errors', asyn
     && error.message === 'fred_request_failed' && !error.message.includes(testKey) && error.cause === undefined);
 });
 
+test('transport failure detail names the cause without echoing messages', () => {
+  const refused = new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+  assert.equal(transportDetail(refused), 'ECONNREFUSED');
+  assert.equal(transportDetail(new TypeError('fetch failed', { cause: { errors: [{ code: 'ETIMEDOUT' }] } })), 'ETIMEDOUT');
+  assert.equal(transportDetail(new TypeError('fetch failed', { cause: new Error('unexpected redirect') })), 'redirect');
+  assert.equal(transportDetail(new DOMException('timed out', 'TimeoutError')), 'TimeoutError');
+  assert.equal(transportDetail(null), 'unknown');
+  // A message or code carrying a secret or free text never becomes detail.
+  const testKey = randomBytes(16).toString('hex');
+  const leaky = new Error('GET https://api.example/?api_key=' + testKey, { cause: { code: 'api_key=' + testKey } });
+  assert.equal(transportDetail(leaky), 'unknown');
+  assert.equal(transportDetail(new Error('GET ?api_key=' + testKey)), 'Error');
+  assert.equal(transportDetail(Object.assign(new Error('x'), { name: 'bad name ' + testKey })), 'unknown');
+});
+
 test('Board minutes and strategy meetings cannot produce decisions', () => {
   const events = ['2027-09', '2027-10'].flatMap((month) => ['FOMC Meeting', 'FOMC Minutes', 'FOMC Press Conference']
     .map((title) => ({ title, type: 'FOMC', month, days: '15', time: '2:00 p.m.', description: 'Two-day meeting' })));
@@ -212,6 +289,11 @@ test('figures require exact series, publication and periods, payroll differences
   assert.equal(observation('D7G7', cpi, '2026-11', '2026-12-16')?.actual, '0.0');
   assert.equal(observation('D7G7', cpi, '2026-11', '2026-12-17'), undefined);
   assert.throws(() => parseFigures('D7G7', csv.replace('MM23', 'other')));
+  const monthly = csv.replace('CPI ANNUAL RATE', 'CPI MONTHLY RATE').replace('D7G7', 'D7OE');
+  const core = csv.replace('CPI ANNUAL RATE 00: ALL ITEMS', 'CPI 12mth: Excluding Energy, food, alcoholic beverages & tobacco').replace('D7G7', 'DKO8');
+  assert.equal(observation('D7OE', parseFigures('D7OE', monthly), '2026-11', '2026-12-16')?.actual, '0.0');
+  assert.equal(observation('DKO8', parseFigures('DKO8', core), '2026-11', '2026-12-16')?.actual, '0.0');
+  assert.throws(() => parseFigures('D7OE', core));
   const key = 'CES0000000001';
   const data = ['100', '110', '105'].map((value, index) => ({
     year: '2026', period: 'M' + (10 + index), value, footnotes: index === 2 ? [{ code: 'P' }] : [{}],
@@ -235,4 +317,20 @@ test('reader rejects upstream errors, oversized data and unexpected content type
   await assert.rejects(read, /format/);
   response = new Response('x'.repeat(1048577));
   await assert.rejects(read, /oversized/);
+});
+
+test('Forex Factory is opt-in and its weekly snapshot parses strictly', () => {
+  assert.equal(readCalendarConfig({}).marketEvents, false);
+  assert.equal(readCalendarConfig({ CALENDAR_FOREXFACTORY_ENABLED: 'true' }).marketEvents, true);
+  assert.throws(() => readCalendarConfig({ CALENDAR_FOREXFACTORY_ENABLED: 'yes' }));
+  const row = { title: 'Official Bank Rate', country: 'GBP', date: '2026-12-17T07:00:00-05:00', impact: 'High', forecast: '4.25%', previous: '' };
+  const [parsed] = parseForexFactory(JSON.stringify([row, { ...row }, { ...row, title: 'G20 Meetings', country: 'All', impact: 'Low' }]));
+  assert.deepEqual([parsed!.currency, parsed!.impact, parsed!.forecast, parsed!.previous, parsed!.scheduledAt.toISOString()],
+    ['GBP', 'high', '4.25%', null, '2026-12-17T12:00:00.000Z']);
+  assert.equal(parseForexFactory(JSON.stringify([row, { ...row, title: 'G20 Meetings', country: 'All' }]))[1]!.currency, 'ALL');
+  assert.equal(parseForexFactory(JSON.stringify([row, row])).length, 1);
+  for (const bad of [[], {}, [{ ...row, impact: 'Extreme' }], [{ ...row, date: '2026-12-17' }], [{ ...row, country: 'Britain' }],
+    [row, { ...row, forecast: '4.50%' }], [{ ...row, title: '' }]]) {
+    assert.throws(() => parseForexFactory(JSON.stringify(bad)));
+  }
 });

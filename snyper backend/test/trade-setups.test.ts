@@ -18,7 +18,8 @@ import { useTestDatabase } from './database-fixture.ts';
 import { developmentPaidEmails, seedDevelopmentPaidAccess } from '../src/db/seeds/development.seed.ts';
 
 const { db } = useTestDatabase();
-const service = createSetupService(db);
+const telegramBotId = 12345;
+const service = createSetupService(db, undefined, undefined, telegramBotId);
 const makeUser = async (email: string, roleCode = 'USER') => (await db.insert(users)
   .values({ email: email + '@example.test', roleCode, fullName: 'Setup Tester', phone: '+919876543210', passwordHash: '-', emailVerifiedAt: new Date() })
   .returning({ id: users.id }))[0]!.id;
@@ -34,7 +35,11 @@ test('a free account pays once per actual unlock, paid checks are included and a
   const now = Date.now();
   const expiry = new Date(now + 3600000);
   await db.insert(subscriptions).values({ userId: paid, planCode: 'PREMIUM', startsAt: new Date(now - 3600000), endsAt: expiry, scheduledEndsAt: expiry });
-  await db.insert(setupTelegramLinks).values([{ userId: paid, chatId: 21454 }, { userId: other, chatId: 31784 }]);
+  await db.insert(setupTelegramLinks).values([
+    { userId: paid, chatId: 21454, telegramUserId: 21454, botId: telegramBotId, generation: randomUUID(), verifiedAt: new Date(), reachable: true, enabled: true },
+    { userId: free, chatId: 21455, telegramUserId: 21455, botId: telegramBotId, generation: randomUUID(), verifiedAt: new Date(), reachable: true, enabled: true },
+    { userId: other, chatId: 31784 },
+  ]);
   const pending = randomUUID();
   const empty = await Promise.all([service.check(free, 'BTCUSDT', pending), service.check(free, 'BTCUSDT', pending)]);
   assert.deepEqual(empty, [{ setupId: null, balance: 20, debit: 0 }, { setupId: null, balance: 20, debit: 0 }]);
@@ -81,7 +86,7 @@ test('a free account pays once per actual unlock, paid checks are included and a
   ]);
   assert.ok(released.releasedAt);
   assert.deepEqual(JSON.parse(JSON.stringify(released)), JSON.parse(JSON.stringify(replayed)));
-  assert.deepEqual(await alerts(), [{ userId: paid }]);
+  assert.deepEqual((await alerts()).map(row => row.userId).sort(), [free, paid].sort());
   await assert.rejects(service.manage(admin, a.id, 'release', undefined, randomUUID(), released.version), { code: 'SETUP_CHANGED' });
   const lastConfirmed = new Date(Date.now() - 60_000);
   await db.update(tradeSetups).set({ trackedThroughAt: lastConfirmed }).where(eq(tradeSetups.id, a.id));

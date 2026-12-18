@@ -37,9 +37,9 @@ const samples = {
   'ecb-press': ['ECB selects design for new euro banknotes', '2026-12-14T16:40:00.000Z'],
   'boc-press': ['Bank of Canada raises the policy rate by 25 basis points to 2¾%', '2026-12-09T09:47:11.000Z'],
   'boc-speeches': ['Media Availability: Greater Vancouver Board of Trade', '2026-12-15T16:00:09.000Z'],
-} as const satisfies Record<NewsFeed, readonly [string, string]>;
+} as const satisfies Partial<Record<NewsFeed, readonly [string, string]>>;
 
-for (const feed of Object.keys(samples) as NewsFeed[]) {
+for (const feed of Object.keys(samples) as (keyof typeof samples)[]) {
   test('parses the official ' + feed + ' sample', () => {
     const xml = readFileSync(new URL('./fixtures/news/' + feed + '.xml', import.meta.url), 'utf8');
     const parsed = parseFeed(feed, xml, now);
@@ -64,6 +64,39 @@ function item(title = 'A release', url = link, published = date, guid = '') {
   return '<item><title>' + title + '</title><link>' + url + '</link><guid>' + guid
     + '</guid><pubDate>' + published + '</pubDate></item>';
 }
+
+test('Atom economic bulletins preserve publication time and use the alternate publisher link', () => {
+  const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title type="xhtml"><div>Consumer prices, <span>November 2026</span></div></title>
+    <link rel="self" href="https://www.statcan.gc.ca/feed"/><link href="https://www.statcan.gc.ca/daily-quotidien/release.htm"/>
+    <id>release-one</id><published>2026-12-15T08:30:00-05:00</published><updated>2026-12-15T09:15:00-05:00</updated></entry></feed>`;
+  const result = parseFeed('statcan-prices', xml, now)[0]!;
+  assert.equal(result.title, 'Consumer prices, November 2026');
+  assert.equal(result.url, 'https://www.statcan.gc.ca/daily-quotidien/release.htm');
+  assert.equal(result.publishedAt.toISOString(), '2026-12-15T13:30:00.000Z');
+  assert.equal(result.guid, 'release-one');
+  assert.throws(() => parseFeed('bls-cpi', xml, now), /format/);
+  assert.throws(() => parseFeed('statcan-prices', xml.replace('https://www.statcan.gc.ca/daily-quotidien/release.htm', 'https://evil.example.test/'), now), /format/);
+});
+
+test('ONS GOV.UK feed admits economic publications and skips unrelated or scheduled entries', () => {
+  const entry = (id: string, title: string) => `<entry><title>${title}</title><id>${id}</id><link href="https://www.gov.uk/government/statistics/${id}"/><updated>2026-12-15T09:30:00Z</updated></entry>`;
+  const xml = `<feed xmlns="http://www.w3.org/2005/Atom">${entry('retail-sales', 'Retail sales, November 2026')}${entry('retail-series', 'Retail sales, November 2026 time series')}${entry('population', 'Population estimates')}${entry('announcements/gdp', 'GDP monthly estimate')}</feed>`;
+  const rows = parseFeed('ons-statistics', xml, now);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.title, 'Retail sales, November 2026');
+  assert.equal(rows[0]?.currency, 'GBP');
+});
+
+test('recurring Census releases retain separate identities and publisher-specific link rules stay narrow', () => {
+  const census = 'https://www.census.gov/construction/nrc/index.html';
+  const first = parseFeed('census-indicators', rss(item('New Residential Construction', census, 'Tue, 15 Dec 2026 13:30:00 GMT', 'housing_starts')), now)[0]!;
+  const second = parseFeed('census-indicators', rss(item('New Residential Construction', census, 'Tue, 15 Nov 2026 13:30:00 GMT', 'housing_starts')), now)[0]!;
+  assert.notEqual(first.guid, second.guid);
+  assert.equal(parseFeed('eia-press', rss(item('Energy report', '/pressroom/releases/press595.php')), now)[0]?.url, 'https://www.eia.gov/pressroom/releases/press595.php');
+  assert.throws(() => parseFeed('eia-press', rss(item('Energy report', '//example.test/press')), now), /format/);
+  assert.equal(parseFeed('fed-production', rss(item('Industrial production', 'http://www.federalreserve.gov/feeds/G17.html#3993')), now)[0]?.url, 'https://www.federalreserve.gov/feeds/G17.html#3993');
+  assert.throws(() => parseFeed('fed-policy', rss(item('Policy', 'http://www.federalreserve.gov/example')), now), /format/);
+});
 
 test('unwraps CDATA, decodes entities and strips embedded tags from headlines', () => {
   const xml = rss(item('<![CDATA[  A &amp; B <b>policy</b> &lt;i&gt;move&lt;/i&gt; &quot;yes&quot; &apos;okay&apos; &#49; &#x32;  ]]>'));

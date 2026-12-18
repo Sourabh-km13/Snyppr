@@ -36,6 +36,8 @@ Calendar reads and polling default to disabled. After migration and seed, config
 
 Market news reads and polling also default to disabled. See [News configuration, attribution and API](docs/NEWS.md) before enabling them.
 
+Telegram setup alerts default to disabled. Apply the migrations and follow the [Telegram setup and operations guide](docs/TRADE_SETUPS.md#telegram-setup-alerts) to configure a bot. Keep Telegram secrets on the backend.
+
 ## Local admin account
 
 After applying migrations, run `npm run db:seed:dev` with the development settings from `.env.example`. This inserts the shared `admin@snyper.test` account in the local Compose database. Use password `SnyperDev-Admin-2026!` with the normal `POST /api/v1/auth/signin` endpoint. Admin API routes are available in the loopback development environment. [Admin API contracts](docs/AUTH.md#development-admin-api)

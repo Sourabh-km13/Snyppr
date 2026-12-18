@@ -37,6 +37,29 @@ const metaSchema = z.object({
 });
 export const listSchema = z.object({ events: z.array(eventSchema), meta: metaSchema });
 export const detailSchema = z.object({ event: eventSchema, meta: metaSchema });
+export const marketEventSchema = z.object({
+  id: z.uuid(), title: z.string(), currency: z.string(), impact: z.enum(['low', 'medium', 'high', 'holiday']),
+  scheduledAt: instant, displayDate: daySchema, forecast: z.string().nullable(), previous: z.string().nullable(),
+  enrichment: z.object({
+    source: z.object({ institution: z.string(), url: https, notice: z.string() }).nullable(),
+    status: z.enum(['unmapped', 'source_only', 'pending', 'unavailable', 'released']),
+    actual: z.string().nullable(), officialPrevious: z.string().nullable(), revisedPrevious: z.string().nullable(),
+    surprise: z.string().nullable(), referencePeriod: z.string().nullable(), asOf: instant.nullable(),
+    preliminary: z.boolean().nullable(), figureUrl: https.nullable(), calculated: z.boolean(),
+  }).optional(),
+});
+export const marketListSchema = z.object({
+  events: z.array(marketEventSchema),
+  meta: z.object({
+    serverNow: instant, timeZone: z.string(), supported: rangeSchema, range: rangeSchema,
+    source: z.object({
+      institution: z.string(), url: https, licence: https, notice: z.string(), checkedAt: instant,
+      degraded: z.boolean(), freshness: z.enum(['fresh', 'stale']),
+    }),
+  }),
+});
+export type MarketEvent = z.infer<typeof marketEventSchema>;
+export type MarketList = z.infer<typeof marketListSchema>;
 export type CalendarEvent = z.infer<typeof eventSchema>;
 export type CalendarMeta = z.infer<typeof metaSchema>;
 export type CalendarList = z.infer<typeof listSchema>;
@@ -94,12 +117,12 @@ export const statuses: Record<CalendarEvent['status'], string> = {
 };
 
 export const preferencesSchema = z.object({
-  zone: z.string().refine(validZone).nullable(), view: z.enum(['month', 'week', 'agenda']),
+  zone: z.string().refine(validZone).nullable(), view: z.enum(['month', 'week', 'agenda', 'forecasts']),
   mode: z.enum(['simple', 'detailed']), minimum: importanceSchema, currencies: z.array(z.string()),
   categories: z.array(z.string()), statuses: z.array(statusSchema),
 });
 export type CalendarPreferences = z.infer<typeof preferencesSchema>;
-export const defaultFilters = { minimum: 'medium', currencies: [], categories: [], statuses: [] } satisfies
+export const defaultFilters = { minimum: 'low', currencies: [], categories: [], statuses: [] } satisfies
   Pick<CalendarPreferences, 'minimum' | 'currencies' | 'categories' | 'statuses'>;
 
 export const isActive = (event: CalendarEvent) => event.status !== 'cancelled' && event.status !== 'postponed';
@@ -132,6 +155,18 @@ export function matches(event: CalendarEvent, filters: CalendarPreferences, sear
   const aliases: Record<string, string> = { jobs: 'NFP jobs', pce: 'PCE inflation', petroleum: 'EIA oil', fomc: 'Fed rates', hicp: 'CPI HICP', hicpFlash: 'CPI HICP' };
   const text = [event.title, event.institution, event.seriesKey, aliases[event.seriesKey], ...markets(event)].join(' ').toLowerCase();
   return search.trim().toLowerCase().split(/\s+/).every(word => text.includes(word));
+}
+
+// Holidays bypass the importance filter because they change liquidity for the whole currency.
+export function matchesMarket(event: MarketEvent, filters: CalendarPreferences, search: string) {
+  if (event.impact !== 'holiday' && importance[event.impact] < importance[filters.minimum]) return false;
+  if (filters.currencies.length && !filters.currencies.includes(event.currency)) return false;
+  const text = (event.title + ' ' + event.currency).toLowerCase();
+  return search.trim().toLowerCase().split(/\s+/).every(word => text.includes(word));
+}
+
+export function forecastJumpDay(events: readonly Pick<MarketEvent, 'displayDate'>[], today: string) {
+  return events.map(event => event.displayDate).filter(day => day >= today).sort()[0];
 }
 
 export function referenceLabel(period: string) {
@@ -194,4 +229,25 @@ export function countdown(instant: string, now: number) {
   if (days) return 'In ' + days + 'd ' + hours + 'h';
   if (hours) return 'In ' + hours + 'h ' + minutes % 60 + 'm';
   return 'In ' + minutes + 'm';
+}
+
+export function firstUpcoming(events: CalendarEvent[], now: number) {
+  return events.findIndex(event => event.scheduledAt !== null && Date.parse(event.scheduledAt) > now);
+}
+
+const plainNumber = /^-?\d+(\.\d+)?$/;
+const places = (value: string) => value.split('.')[1]?.length ?? 0;
+
+export function figureChange(actual: string | null, base: string | null, unit: string) {
+  if (actual === null || base === null) return null;
+  const a = actual.replace(/,/g, '').trim();
+  const b = base.replace(/,/g, '').trim();
+  if (!plainNumber.test(a) || !plainNumber.test(b)) return null;
+  const digits = Math.max(places(a), places(b));
+  const difference = Number(a) - Number(b);
+  if (digits > 100 || !Number.isFinite(difference)) return null;
+  const diff = Number(difference.toFixed(digits));
+  if (diff === 0) return { direction: 'flat', text: 'Unchanged' } as const;
+  const suffix = unit === '%' ? ' pp' : unit ? ' ' + unit : '';
+  return { direction: diff > 0 ? 'up' : 'down', text: (diff > 0 ? '+' : '−') + Math.abs(diff).toFixed(digits) + suffix } as const;
 }

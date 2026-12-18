@@ -14,6 +14,7 @@ import { SetupTicket } from '../charts/SetupTicket';
 import { SetupSkeleton } from '../charts/ChartLoading';
 import { ThinkingStatus } from '../charts/ThinkingStatus';
 import { recentMarketContext } from '../charts/setup-levels';
+import { isTelegramChartLink } from '../settings/telegram-model';
 import { WaitCard } from '../charts/WaitCard';
 
 const accessKey = (id: string | undefined) => ['trade-setup-access', id];
@@ -67,6 +68,7 @@ export default function UserDashboardPage() {
     }, { preventScrollReset: true });
   }, [setParams]);
   const alertId = params.get('alert');
+  const fromTelegram = isTelegramChartLink(params);
   const activeChecks = useRef(new Set<Market['symbol']>());
   const mounted = useRef(false);
   const checkButton = useRef<HTMLButtonElement>(null);
@@ -98,15 +100,16 @@ export default function UserDashboardPage() {
     if (setupId) void client.invalidateQueries({ queryKey: ['trade-setup', userId, setupId, market.symbol] });
   }, [client, market.symbol, setupId, statusRevision, userId]);
   const unlocked = access.isSuccess ? access.data.unlockedSetupId : undefined;
+  const openableSetup = fromTelegram && !alertId ? unlocked : undefined;
   useEffect(() => {
-    if (!unlocked || unlocked === dismissedSetup || setupId || alertId || check?.state === 'busy' || selected.current !== market.symbol) return;
+    if (!unlocked || unlocked === dismissedSetup || setupId || alertId || fromTelegram || check?.state === 'busy' || selected.current !== market.symbol) return;
     setParams(previous => {
       const next = new URLSearchParams(previous);
       next.set('pair', market.symbol);
       next.set('setup', unlocked);
       return next;
     }, { replace: true, preventScrollReset: true });
-  }, [alertId, check?.state, dismissedSetup, market.symbol, setParams, setupId, unlocked]);
+  }, [alertId, check?.state, dismissedSetup, fromTelegram, market.symbol, setParams, setupId, unlocked]);
   const definition = useQuery({
     queryKey: ['trade-setup', userId, setupId, market.symbol],
     queryFn: ({ signal }) => setupRequest<Setup>('/' + encodeURIComponent(setupId!), undefined, signal),
@@ -158,7 +161,13 @@ export default function UserDashboardPage() {
 
   const selectMarket = useCallback((symbol: Market['symbol']) => {
     if (symbol === selected.current) return;
-    setParams(previous => { const next = new URLSearchParams(previous); next.set('pair', symbol); next.delete('setup'); next.delete('alert'); next.delete('archive'); next.delete('analysis'); next.delete('levels'); next.delete('journey'); return next; }, { preventScrollReset: true });
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (isTelegramChartLink(previous)) next.delete('source');
+      next.set('pair', symbol);
+      for (const key of ['setup', 'alert', 'archive', 'analysis', 'levels', 'journey']) next.delete(key);
+      return next;
+    }, { preventScrollReset: true });
   }, [setParams]);
   const selectInterval = useCallback((value: Interval) => {
     setParams(previous => { const next = new URLSearchParams(previous); next.set('interval', value); return next; }, { preventScrollReset: true });
@@ -178,7 +187,16 @@ export default function UserDashboardPage() {
   }
   async function runCheck() {
     const symbol = market.symbol;
-    if (!userId || (!status && !alertId) || activeChecks.current.has(symbol)) return;
+    if (!userId || activeChecks.current.has(symbol)) return;
+    if (openableSetup) {
+      setParams(previous => {
+        const next = new URLSearchParams(previous);
+        next.set('setup', openableSetup);
+        return next;
+      }, { replace: true, preventScrollReset: true });
+      return;
+    }
+    if (!status && !alertId) return;
     const signalId = alertId ?? (status?.kind === 'LOCKED' ? status.signalId : status?.kind === 'SETUP' ? status.id : null);
     const key = statusKey(userId, symbol);
     async function refreshSignal(signal?: AbortSignal) {
@@ -316,10 +334,11 @@ export default function UserDashboardPage() {
             </AnimatedContent>
           </div>
           {!wait && !setup && !setupId && <footer className="setup-panel-footer">
-            <Button ref={checkButton} className="setup-check-button h-11 w-full justify-between px-4" aria-busy={check?.state === 'busy'} disabled={check?.state === 'busy' || !access.data || (!status && !alertId) || (offerLocked && !access.data.included && access.data.balance < 3 && check?.state !== 'error')} onClick={() => { void runCheck(); }}>
-                    {offerLocked ? 'Unlock signal' : alertId || status?.kind === 'SETUP' ? 'Open setup' : 'Find setup'} {check?.state === 'busy' ? <LoaderCircle size={16} className="setup-check-spinner motion-safe:animate-spin" aria-hidden="true" /> : alertId ? <ArrowUpRight size={16} aria-hidden="true" /> : <ScanSearch size={17} aria-hidden="true" />}
+            <Button ref={checkButton} className="setup-check-button h-11 w-full justify-between px-4" aria-busy={check?.state === 'busy'} disabled={check?.state === 'busy' || !access.data || (!openableSetup && !status && !alertId) || (!openableSetup && offerLocked && !access.data.included && access.data.balance < 3 && check?.state !== 'error')} onClick={() => { void runCheck(); }}>
+                    {openableSetup ? 'Open setup' : offerLocked ? 'Unlock signal' : alertId || status?.kind === 'SETUP' ? 'Open setup' : 'Find setup'} {check?.state === 'busy' ? <LoaderCircle size={16} className="setup-check-spinner motion-safe:animate-spin" aria-hidden="true" /> : openableSetup || alertId ? <ArrowUpRight size={16} aria-hidden="true" /> : <ScanSearch size={17} aria-hidden="true" />}
                   </Button>
             {access.isError ? <Button variant="outline" onClick={() => { void access.refetch(); }}>Retry loading access</Button>
+              : fromTelegram && unlocked ? <span>You’ve already unlocked this setup.</span>
               : access.data?.included ? <span>Signal unlocks included with your plan</span>
               : access.data ? <>
                 <p className="flex items-center justify-between gap-2"><span className="inline-flex items-center gap-1.5"><Coins size={14} aria-hidden="true" /> {access.data.balance} credits available</span><span className="tabular-nums">3 per new unlock</span></p>

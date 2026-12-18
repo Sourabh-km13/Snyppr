@@ -1,11 +1,12 @@
 import { fail, units } from './setup-terms.ts';
+import { trackingFreshnessMs } from './setup-freshness.ts';
 
 const binance = 'https://data-api.binance.vision';
 const tickCache = new Map<string, { tickSize: string; expiresAt: number }>();
 const tickPending = new Map<string, Promise<string>>();
 let blockedUntil = 0;
 export type BinanceTrade = { a: number; p: string; T: number };
-export const trackingFreshnessMs = 15_000;
+export { trackingFreshnessMs };
 export type MarketFetcher = typeof fetchBinance;
 
 export function validTrade(value: unknown, nowMs = Date.now()): value is BinanceTrade {

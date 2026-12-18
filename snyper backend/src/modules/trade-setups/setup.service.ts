@@ -12,7 +12,7 @@ import { effectivePlanCode, effectiveSubscriptionJoin } from '../subscriptions/s
 import { entryReached, fail, fixtureTick, readDeadline, readPublication, setupPriceFields, units, validateSetupTick } from './setup-terms.ts';
 import { freshTrade, trackingFreshnessMs, type BinanceTrade } from './setup-market.service.ts';
 
-import { queueSetupAlert } from './setup-telegram.service.ts';
+import { queueSetupAlert } from './setup-telegram-delivery.ts';
 import { analysisPromptVersion } from './setup-analysis.graph.ts';
 import { analysisOverdueBefore, isLegacyScheduledAnalysis, readLastAnalysisFailure } from './setup-analysis.service.ts';
 import { lockSetupPair, notifySetupPair, removeWaitForRelease } from './setup-wait.service.ts';
@@ -85,7 +85,7 @@ function priceCheckpoint(terms: Pick<Setup, 'direction' | 'entryLow' | 'entryHig
 }
 
 export function createSetupService(db: Database, marketTick: (symbol: ReturnType<typeof readPublication>['symbol']) => Promise<string> = async symbol => fixtureTick(symbol),
-  marketTrade?: (symbol: string) => Promise<BinanceTrade>) {
+  marketTrade?: (symbol: string) => Promise<BinanceTrade>, telegramBotId?: number) {
   async function readAccess(userId: string, symbol?: string, adminAccess = false) {
     const [unlocked] = symbol ? await db.select({ id: setupUnlocks.setupId }).from(setupUnlocks)
       .innerJoin(tradeSetups, eq(tradeSetups.id, setupUnlocks.setupId))
@@ -326,7 +326,7 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
       const [updated] = await tx.update(tradeSetups).set(values).where(eq(tradeSetups.id, id)).returning();
       if (action === 'release') {
         await removeWaitForRelease(tx, row.symbol);
-        await queueSetupAlert(tx, id);
+        if (telegramBotId !== undefined) await queueSetupAlert(tx, id, telegramBotId);
       }
       if (updated!.releasedAt) await notifySetupPair(tx, row.symbol);
       const result: ManagementResult = {

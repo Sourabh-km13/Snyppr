@@ -46,19 +46,23 @@ test('compares plan access and qualifies preview prices', () => {
   assert.deepEqual(free.links, ['signup']);
 });
 
-test('varies the typing pause between 600 and 1,200 ms', () => {
-  const delays = [0, 0.25, 0.5, 0.999].map(sample => createChatbotPlayback('Hello', sample).delay);
-  assert.deepEqual(delays, [600, 900, 1100, 1200]);
+test('finishes every reply 1.5 s after sending', () => {
+  for (const text of ['Hello there', 'A longer reply. '.repeat(80)]) {
+    const { delay, duration, reveal } = createChatbotPlayback(text);
+    assert.equal(delay + duration, 1500);
+    assert.notEqual(reveal(duration - 1), text);
+    assert.equal(reveal(duration), text);
+  }
 });
 
 test('reveals whole Unicode characters and preserves the completed reply', () => {
   const text = '👩🏽‍💻e\u0301\n\nA reply with two paragraphs.';
-  const { reveal } = createChatbotPlayback(text, 0);
+  const { reveal } = createChatbotPlayback(text);
   assert.equal(reveal(0), '👩🏽‍💻');
 
   const validPrefixes = new Set(Array.from(new Intl.Segmenter().segment(text), item => text.slice(0, item.index + item.segment.length)));
   let previous = '';
-  for (let elapsed = 0; elapsed <= 3400; elapsed += 17) {
+  for (let elapsed = 0; elapsed <= 1100; elapsed += 20) {
     const visible = reveal(elapsed);
     assert.ok(validPrefixes.has(visible) && visible.startsWith(previous));
     previous = visible;
@@ -187,7 +191,7 @@ test('returns deterministic, closed result data across repeated calls', () => {
 test('curated content has approved actions, current source paths, and consistent branding', () => {
   const router = readFileSync(new URL('../src/app/router/Router.tsx', import.meta.url), 'utf8');
   const routes = new Set(Array.from(router.matchAll(/\bpath: '([^']+)'/gu), ([, path]) => path));
-  const approvedPaths = ['/about', '/ai-copilot', '/dashboard', '/forgot-password', '/login', '/profile', '/reset-password', '/signup', '/subscriptions', '/watchlist'];
+  const approvedPaths = ['/about', '/ai-copilot', '/calendar', '/dashboard', '/forgot-password', '/login', '/news', '/profile', '/reset-password', '/signup', '/subscriptions', '/watchlist'];
   assert.deepEqual(Object.values(CHATBOT_LINKS).map(({ to }) => to).sort(), approvedPaths);
 
   const replies = [CHATBOT_WELCOME, CHATBOT_FALLBACK, ...Object.values(CHATBOT_KNOWLEDGE), ...Object.values(CHATBOT_UNSUPPORTED)];

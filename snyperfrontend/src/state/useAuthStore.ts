@@ -93,27 +93,44 @@ export const useAuthStore = create<AuthState>((set) => ({
   clearError: () => set({ authError: null }),
 }));
 
-function refresh() {
+function refresh(validate?: (token: string) => void) {
+  const previous = useAuthStore.getState().accessToken;
   refreshing ??= post<{ accessToken: string }>('/auth/refresh').then(({ accessToken }) => {
+    validate?.(accessToken);
     useAuthStore.setState({ accessToken });
     return accessToken;
   }).catch((error) => {
-    if (error instanceof ApiError && error.status === 401) useAuthStore.setState({ currentUser: null, accessToken: null });
+    if (error instanceof ApiError && error.status === 401
+      && (!validate || previous === useAuthStore.getState().accessToken)) {
+      useAuthStore.setState({ currentUser: null, accessToken: null });
+    }
     throw error;
   }).finally(() => { refreshing = undefined; });
   return refreshing;
 }
 
-export async function authenticatedRequest<T>(path: string, init?: RequestInit): Promise<T> {
+export async function authenticatedRequest<T>(path: string, init?: RequestInit, acceptsToken?: (token: string) => boolean): Promise<T> {
   const token = useAuthStore.getState().accessToken;
   if (signingOut) throw new Error('Signing out.');
+  function checkScope(accessToken: string) {
+    if (!acceptsToken) return;
+    init?.signal?.throwIfAborted();
+    if (signingOut || !acceptsToken(accessToken)) throw new Error('Your sign-in changed. Open Telegram settings again.');
+  }
+  async function send(accessToken: string) {
+    checkScope(accessToken);
+    const result = await request<T>(path, init, accessToken);
+    checkScope(accessToken);
+    return result;
+  }
   try {
-    return await request<T>(path, init, token ?? await refresh());
+    return await send(token ?? await refresh(acceptsToken ? checkScope : undefined));
   } catch (error) {
     if (!token || signingOut || !(error instanceof ApiError) || error.status !== 401) throw error;
     const latest = useAuthStore.getState().accessToken;
     if (!latest) throw error;
-    return request<T>(path, init, latest && latest !== token ? latest : await refresh());
+    if (acceptsToken) checkScope(latest);
+    return send(latest !== token ? latest : await refresh(acceptsToken ? checkScope : undefined));
   }
 }
 

@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import express from 'express';
 import { test } from 'node:test';
 import { and, eq } from 'drizzle-orm';
 import { pino } from 'pino';
 import { createApp } from '../src/app.ts';
 import { calendarSyncState as state } from '../src/db/schemas/calendar-sync-state.schema.ts';
 import { economicEvents as events } from '../src/db/schemas/economic-events.schema.ts';
+import { marketEvents } from '../src/db/schemas/market-events.schema.ts';
 import { planFeatures } from '../src/db/schemas/plan-features.schema.ts';
 import { subscriptions } from '../src/db/schemas/subscriptions.schema.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
 import { createSessionService } from '../src/modules/auth/services/session.service.ts';
 import { hashPassword } from '../src/modules/auth/utils/credential.util.ts';
 import { claimStream, finishStream, saveFigures, saveSchedule, trimHistory } from '../src/modules/calendar/calendar.repository.ts';
+import { createMarketEventsController } from '../src/modules/calendar/calendar.controller.ts';
 import { createCalendarRouter } from '../src/modules/calendar/calendar.routes.ts';
 import type { Release } from '../src/modules/calendar/catalogue.ts';
 import { isoDay, plusDays } from '../src/modules/calendar/dates.ts';
@@ -116,7 +119,7 @@ test('calendar reads use current session and plan, report outages and share one 
   // Advance the persisted due time instead of sleeping through repeated worker restarts.
   const lastSuccess = new Date(Date.now() - 7 * 86400000);
   await db.update(state).set({ lastSuccess }).where(eq(state.stream, 'bea'));
-  for (const [index, minutes] of [15, 30, 60, 120, 240, 360, 360, 1440].entries()) {
+  for (const [index, minutes] of [15, 30, 60, 60, 60, 60, 60, 1440].entries()) {
     await db.update(state).set({ nextDueAt: new Date(0) }).where(eq(state.stream, 'bea'));
     const before = Date.now();
     const failed = await syncDue(db, logger, ['bea'], async () => {
@@ -127,6 +130,7 @@ test('calendar reads use current session and plan, report outages and share one 
     const [retry] = await db.select().from(state).where(eq(state.stream, 'bea'));
     assert.ok(retry);
     assert.equal(retry.failures, index + 1);
+    assert.equal(retry.failure, minutes === 1440 ? 'http_403' : 'network:Error');
     assert.deepEqual(retry.lastSuccess, lastSuccess);
     assert.ok(retry.nextDueAt.getTime() >= before + minutes * 60000);
     assert.ok(retry.nextDueAt.getTime() <= Date.now() + (minutes + 1) * 60000);
@@ -270,4 +274,88 @@ test('a FRED schedule adopts the BLS occurrence and waits 24 hours after the Eas
   assert.deepEqual((await find())?.observations, {});
   await update('2026-12-06T05:00:00Z');
   assert.equal((await find())?.observations.LNS14000000?.actual, '4.2');
+});
+
+test('Forex Factory snapshots upsert forecasts, drop rows the feed removed, keep last good data and serve a week', async (t) => {
+  await db.insert(marketEvents).values({ occurrenceKey: 'USD|Old|x', title: 'Old', currency: 'USD', impact: 'low',
+    scheduledAt: new Date(Date.now() - 200 * 86400000) });
+  const item = (title: string, hour: number, forecast: string) => ({ title, country: 'GBP', impact: 'High', previous: '4.00%', forecast,
+    date: today + 'T' + String(hour).padStart(2, '0') + ':00:00+00:00' });
+  let body = JSON.stringify([item('Official Bank Rate', 9, '4.25%'), item('MPC Votes', 10, '5-0-4')]);
+  const run = async () => {
+    await db.update(state).set({ nextDueAt: new Date(0) }).where(eq(state.stream, 'forexfactory'));
+    return syncDue(db, logger, [], async () => body, signal, true);
+  };
+  await db.update(state).set({ nextDueAt: new Date(0) }).where(eq(state.stream, 'retention')); // An earlier test leaves it waiting.
+  assert.equal(await syncDue(db, logger, [], async () => body, signal, true), true);
+  assert.equal((await db.select().from(marketEvents)).length, 2);
+
+  body = JSON.stringify([item('Official Bank Rate', 9, '4.50%'), item('Pound Speech', 11, '')]);
+  assert.equal(await run(), true);
+  const rows = await db.select().from(marketEvents).orderBy(marketEvents.scheduledAt);
+  assert.deepEqual(rows.map((row) => [row.title, row.forecast, row.impact]), [['Official Bank Rate', '4.50%', 'high'], ['Pound Speech', null, 'high']]);
+
+  body = '[{"title":"Broken"}]';
+  assert.equal(await run(), false);
+  assert.equal((await db.select().from(marketEvents)).length, 2);
+  assert.equal((await db.select().from(state).where(eq(state.stream, 'forexfactory')))[0]?.failure, 'format');
+
+  const app = express();
+  app.get('/m', createMarketEventsController(db));
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  await once(server, 'listening');
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  const url = 'http://127.0.0.1:' + addr.port + '/m?from=' + today + '&to=' + tomorrow + '&timeZone=UTC';
+  const response = await fetch(url);
+  assert.equal(response.status, 200);
+  const json = await response.json() as { events: { title: string; displayDate: string; forecast: string | null }[]; meta: { source: { degraded: boolean } } };
+  assert.deepEqual(json.events.map((e) => [e.title, e.displayDate, e.forecast]), [['Official Bank Rate', today, '4.50%'], ['Pound Speech', today, null]]);
+  assert.equal(json.meta.source.degraded, true);
+  assert.equal((await fetch(url.replace('timeZone=UTC', 'timeZone=Nope'))).status, 400);
+  await db.delete(state).where(eq(state.stream, 'forexfactory'));
+  assert.equal((await fetch(url)).status, 503);
+});
+
+test('market forecasts acquire official values and revisions after the import without reimporting forecasts', async (t) => {
+  const day = plusDays(today, -3);
+  const scheduledAt = new Date(day + 'T07:01:00Z');
+  const period = plusDays(day.slice(0, 7) + '-01', -1).slice(0, 7);
+  const previousPeriod = plusDays(period + '-01', -1).slice(0, 7);
+  await db.insert(events).values({ source: 'ons', occurrenceKey: 'enrichment-cpi-' + day, seriesKey: 'ukCpi',
+    referencePeriod: period, sourceDate: day, scheduledAt, status: 'scheduled' });
+  const body = JSON.stringify([{ title: 'CPI y/y', country: 'GBP', impact: 'High', date: scheduledAt.toISOString().replace('.000Z', 'Z'), forecast: '2.1%', previous: '2.0%' }]);
+  assert.equal(await syncDue(db, logger, [], async () => body, signal, true), true);
+  const app = express();
+  app.get('/m', createMarketEventsController(db, ['ons']));
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  await once(server, 'listening');
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  const url = `http://127.0.0.1:${addr.port}/m?from=${day}&to=${plusDays(day, 1)}&timeZone=UTC`;
+  const read = async () => {
+    const response = await fetch(url);
+    assert.equal(response.status, 200);
+    const json = await response.json();
+    return json.events.find((event: { title: string }) => event.title === 'CPI y/y');
+  };
+  const initial = await read();
+  assert.equal(initial.enrichment.source.institution, 'Office for National Statistics');
+  assert.equal(initial.enrichment.actual, null);
+  const update = (actual: string, previous: string) => db.transaction(tx => saveFigures(tx, 'D7G7', {
+    publicationDate: day, values: new Map([[period, { value: actual, preliminary: false }], [previousPeriod, { value: previous, preliminary: false }]]),
+  }, new Date()));
+  await update('2.3', '2.0');
+  const released = await read();
+  assert.equal(released.id, initial.id);
+  assert.equal(released.enrichment.actual, '2.3%');
+  assert.equal(released.enrichment.surprise, '+0.2 pp');
+  assert.equal(released.enrichment.officialPrevious, '2.0%');
+  await update('2.4', '1.9');
+  const revised = await read();
+  assert.equal(revised.previous, '2.0%');
+  assert.equal(revised.enrichment.revisedPrevious, '1.9%');
+  assert.equal(revised.enrichment.actual, '2.4%');
 });

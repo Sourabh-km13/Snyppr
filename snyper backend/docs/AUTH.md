@@ -144,6 +144,10 @@ The account endpoint scopes its query to the authenticated user ID. When adding 
 
 The [calendar](CALENDAR.md) is the first registered product feature. After migration `0008`, run the reference seed to register `economic_calendar` and enable it for all three customer plans. Existing disabled mappings survive reseeding. Both list and detail routes require a current session followed by the feature guard, including on cached data. The event catalogue is shared across authorised accounts. No per-user data, credits or new token claims are involved.
 
+## Telegram setup alerts
+
+The authenticated Telegram settings API uses the live account and session. Every active account can verify a private chat and separately opt in. The challenge is bound to the originating session, and verification ceases when that session expires or is revoked. Telegram requests export neither chat IDs nor raw session IDs. An opaque session context prevents a stale browser action from applying to another sign-in. Chart links from the bot follow the existing setup check and access policy. [Telegram contracts and operations](TRADE_SETUPS.md#telegram-setup-alerts)
+
 ## Implementation and verification log
 
 The backend uses domain modules under `src/modules/`. Auth endpoint registration is in `modules/auth/auth.routes.ts`, HTTP handlers are in `modules/auth/controllers/`, and logic and persistence are in `modules/auth/services/` and `modules/auth/repositories/`. The email module provides the Gmail and Resend transports, while auth owns OTP formatting. `modules/subscriptions/subscription.repository.ts` provides the effective-plan query. Table definitions live in `src/db/schemas/` and seeders live in `src/db/seeds/`.

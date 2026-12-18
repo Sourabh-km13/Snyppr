@@ -22,5 +22,7 @@ export function readCalendarConfig(env: NodeJS.ProcessEnv) {
   if (sync && !isPublicContactUrl(contact)) {
     throw new Error('Calendar sync requires a public HTTPS CALENDAR_CONTACT_URL');
   }
-  return { enabled, sync, sources, fredApiKey, agent: 'SnyperCalendar/1.0 (+' + contact + ')' };
+  // Forex Factory grants no redistribution rights, so it stays off unless an operator opts in.
+  const marketEvents = flag(env.CALENDAR_FOREXFACTORY_ENABLED, 'CALENDAR_FOREXFACTORY_ENABLED');
+  return { enabled, sync, sources, marketEvents, fredApiKey, agent: 'SnyperCalendar/1.0 (+' + contact + ')' };
 }

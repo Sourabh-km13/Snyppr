@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   calendarOutlook, canCountDown, countdown, referenceLabel, statusText, coverageOf, defaultFilters, eventSchema, formatTime, localDay, matches, monthRange, plusDays, shiftMonth, weekStart,
-  type CalendarEvent, type CalendarMeta, type CalendarPreferences,
+  figureChange, firstUpcoming, forecastJumpDay, marketListSchema, matchesMarket, type CalendarEvent, type CalendarMeta, type CalendarPreferences,
 } from '../src/features/calendar/calendar-model.ts';
 import { fxOpen, sessionDay, weekendReopen } from '../src/features/calendar/sessions.ts';
 
@@ -124,4 +124,58 @@ test('floating dates expire in the display zone without inferring publication', 
   assert.equal(referenceLabel('2026-11'), 'November 2026');
   assert.equal(referenceLabel('2026-Q3'), 'Q3 2026');
   assert.equal(weekendReopen(Date.parse('2026-12-12T15:00Z')), Date.parse('2026-12-13T22:00Z'));
+});
+
+test('figure changes retain the precision and units of the reported values', () => {
+  assert.deepEqual(figureChange('2.9', '2.7', '%'), { direction: 'up', text: '+0.2 pp' });
+  assert.deepEqual(figureChange('0.3', '0.1', '%'), { direction: 'up', text: '+0.2 pp' });
+  assert.deepEqual(figureChange('256', '227', 'thousand'), { direction: 'up', text: '+29 thousand' });
+  assert.deepEqual(figureChange('1,234.5', '1,200', ''), { direction: 'up', text: '+34.5' });
+  assert.deepEqual(figureChange('4.1', '4.3', '%'), { direction: 'down', text: '−0.2 pp' });
+  assert.deepEqual(figureChange('2.7', '2.70', '%'), { direction: 'flat', text: 'Unchanged' });
+  assert.equal(figureChange(null, '2.7', '%'), null);
+  assert.equal(figureChange('n/a', '2.7', '%'), null);
+  assert.equal(figureChange('2.7', null, '%'), null);
+});
+
+test('the now line finds the first timed release strictly after now', () => {
+  const now = Date.parse(meta.serverNow);
+  const past: CalendarEvent = { ...event, scheduledAt: '2026-12-08T13:30:00Z' };
+  const floating: CalendarEvent = { ...event, scheduledAt: null, precision: 'date_only' };
+  assert.equal(firstUpcoming([past, floating, event], now), 2);
+  assert.equal(firstUpcoming([past, { ...event, scheduledAt: meta.serverNow }], now), -1);
+  assert.equal(firstUpcoming([floating], now), -1);
+});
+
+test('market forecasts parse strictly and use the shared importance and currency filters', () => {
+  const row = { id: '11111111-1111-4111-8111-111111111111', title: 'Official Bank Rate', currency: 'GBP', impact: 'high' as const,
+    scheduledAt: '2026-12-17T12:00:00.000Z', displayDate: '2026-12-17', forecast: '4.25%', previous: null };
+  const source = { institution: 'Forex Factory', url: 'https://www.forexfactory.com/calendar', licence: 'https://www.forexfactory.com/notices',
+    notice: 'n', checkedAt: '2026-12-17T12:00:00.000Z', degraded: false, freshness: 'fresh' };
+  const range = { from: '2026-12-14', to: '2026-12-21' };
+  const meta = { serverNow: '2026-12-17T12:00:00.000Z', timeZone: 'UTC', supported: range, range, source };
+  assert.equal(marketListSchema.safeParse({ events: [row], meta }).success, true);
+  const enriched = { ...row, enrichment: { status: 'released', source: { institution: 'Example official publisher', url: 'https://example.test/release', notice: 'Source notice' },
+    actual: '4.25%', officialPrevious: '4.0%', revisedPrevious: null, surprise: '0 pp', referencePeriod: '2026-11', asOf: meta.serverNow,
+    preliminary: false, figureUrl: 'https://example.test/series', calculated: false } };
+  const parsed = marketListSchema.parse({ events: [enriched], meta });
+  assert.equal(parsed.events[0]?.enrichment?.actual, '4.25%');
+  assert.equal(marketListSchema.safeParse({ events: [{ ...enriched, enrichment: { ...enriched.enrichment, figureUrl: 'http://example.test' } }], meta }).success, false);
+  assert.equal(marketListSchema.safeParse({ events: [{ ...row, impact: 'extreme' }], meta }).success, false);
+  const filters: CalendarPreferences = { ...defaultFilters, minimum: 'medium', mode: 'simple', view: 'forecasts', zone: null };
+  assert.equal(matchesMarket(row, filters, ''), true);
+  assert.equal(matchesMarket({ ...row, impact: 'low' }, { ...filters, minimum: defaultFilters.minimum }, ''), true);
+  assert.equal(matchesMarket({ ...row, impact: 'low' }, filters, ''), false);
+  assert.equal(matchesMarket({ ...row, impact: 'holiday' }, filters, ''), true);
+  assert.equal(matchesMarket(row, { ...filters, currencies: ['USD'] }, ''), false);
+  assert.equal(matchesMarket(row, filters, 'bank gbp'), true);
+  assert.equal(matchesMarket(row, filters, 'cpi'), false);
+});
+
+test('forecast jump selects today or the next available day in the filtered range', () => {
+  const events = [{ displayDate: '2026-12-18' }, { displayDate: '2026-12-14' }, { displayDate: '2026-12-16' }];
+  assert.equal(forecastJumpDay(events, '2026-12-16'), '2026-12-16');
+  assert.equal(forecastJumpDay(events, '2026-12-17'), '2026-12-18');
+  assert.equal(forecastJumpDay(events, '2026-12-19'), undefined);
+  assert.equal(forecastJumpDay([], '2026-12-16'), undefined);
 });

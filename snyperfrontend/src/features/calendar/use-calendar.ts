@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
 import { authenticatedRequest, useAuthStore } from '../../state/useAuthStore';
-import { dayMs, defaultFilters, detailSchema, listSchema, plusDays, preferencesSchema, type CalendarPreferences, type CalendarRange, type CalendarList } from './calendar-model';
+import { dayMs, defaultFilters, detailSchema, listSchema, marketListSchema, plusDays, preferencesSchema, type CalendarPreferences, type CalendarRange, type CalendarList } from './calendar-model';
 
 const base = '/calendar/events';
 const queryOptions = {
@@ -38,6 +38,25 @@ export function useCalendarRange(range: CalendarRange, zone: string, enabled = t
   });
 }
 
+export function useMarketEvents(range: CalendarRange, zone: string, enabled: boolean) {
+  const userId = useAuthStore(state => state.currentUser?.id);
+  return useQuery({
+    ...queryOptions, queryKey: ['calendar', userId, zone, 'market', range.from, range.to], enabled: Boolean(userId) && enabled,
+    queryFn: async ({ signal }) => {
+      try {
+        return marketListSchema.parse(await authenticatedRequest<unknown>(
+          '/calendar/market-events?' + new URLSearchParams({ ...range, timeZone: zone }), { signal }));
+      } catch (error) { signal.throwIfAborted(); throw error; }
+    },
+  });
+}
+
+export function marketError(error: unknown) {
+  if (error instanceof ApiError && error.status === 404) return 'Market forecasts are not enabled on this server.';
+  if (error instanceof ApiError && error.status === 503) return 'Forecast data is not available yet.';
+  return calendarError(error);
+}
+
 export function useCalendarDetail(id: string | undefined, zone: string) {
   const userId = useAuthStore(state => state.currentUser?.id);
   return useQuery({
@@ -59,7 +78,7 @@ function readPreferences(userId: string): CalendarPreferences {
     const result = preferencesSchema.safeParse(JSON.parse(localStorage.getItem('snyper:calendar:' + userId) ?? 'null'));
     if (result.success) return result.data;
   } catch { /* A blocked or invalid store falls back to defaults. */ }
-  return { ...defaultFilters, zone: null, mode: 'simple', view: matchMedia('(max-width: 760px)').matches ? 'agenda' : 'month' };
+  return { ...defaultFilters, zone: null, mode: 'simple', view: 'forecasts' };
 }
 
 // The calendar page is keyed by account. Compact surfaces read the same per-account preferences.

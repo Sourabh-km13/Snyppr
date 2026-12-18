@@ -4,9 +4,10 @@ import type { Database, Transaction } from '../../db/client.ts';
 import { calendarSyncState as state, type Coverage } from '../../db/schemas/calendar-sync-state.schema.ts';
 import { economicEvents as events } from '../../db/schemas/economic-events.schema.ts';
 import { startOfDay, type CalendarQuery } from './calendar.validator.ts';
-import { catalogue, measures, type Measure, type Release, type Source } from './catalogue.ts';
+import { catalogue, measures, onsFigureTitles, type Measure, type Release, type Source } from './catalogue.ts';
 import { isoDay, localDay, plusDays, scheduleWindow } from './dates.ts';
 import { type Figures, observation } from './figures.ts';
+import { trimMarketEvents } from './forexfactory.ts';
 
 export async function readSlice(db: Database, sources: Source[], query: CalendarQuery) {
   const { id, from, to, timeZone } = query;
@@ -139,9 +140,10 @@ export async function saveSchedule(tx: Transaction, source: Source, rows: Releas
 
 export async function saveFigures(tx: Transaction, key: Measure, figures: Figures, now: Date) {
   const series = measures[key].series;
-  const cutoff = new Date(now.getTime() - (key === 'D7G7' ? 15 * 60000 : 86400000));
+  const ons = Object.hasOwn(onsFigureTitles, key);
+  const cutoff = new Date(now.getTime() - (ons ? 15 * 60000 : 86400000));
   // For a date-only FRED event, wait 24 hours after the entire Eastern release day.
-  const fredEligible = key === 'D7G7' ? undefined : and(eq(events.source, 'fred'), isNull(events.scheduledAt),
+  const fredEligible = ons ? undefined : and(eq(events.source, 'fred'), isNull(events.scheduledAt),
     lt(events.sourceDate, localDay(cutoff, 'America/New_York')));
   const rows = await tx.select().from(events).where(and(eq(events.seriesKey, series),
     eq(events.status, 'scheduled'), or(lte(events.scheduledAt, cutoff), fredEligible))).orderBy(events.id).for('update');
@@ -164,5 +166,6 @@ export async function saveFigures(tx: Transaction, key: Measure, figures: Figure
 
 export async function trimHistory(tx: Transaction, now: Date) {
   await tx.delete(events).where(lt(events.sourceDate, plusDays(isoDay(now), -182)));
+  await trimMarketEvents(tx, new Date(now.getTime() - 182 * 86400000));
   return [];
 }

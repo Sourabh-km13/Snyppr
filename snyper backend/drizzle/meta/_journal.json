@@ -134,6 +134,20 @@
       "when": 1797579852839,
       "tag": "0018_setup_signal_unlocks",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797597770023,
+      "tag": "0019_setup_telegram_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797597771023,
+      "tag": "0020_market_forecasts",
+      "breakpoints": true
     }
   ]
 }
