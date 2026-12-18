@@ -5,6 +5,8 @@ export const CHATBOT_LINKS = {
   dashboard: { label: 'Open dashboard', to: '/dashboard' },
   copilot: { label: 'Open AI Copilot', to: '/ai-copilot' },
   watchlist: { label: 'Open Watchlist', to: '/watchlist' },
+  news: { label: 'Open News', to: '/news' },
+  calendar: { label: 'Open Calendar', to: '/calendar' },
   signup: { label: 'Create an account', to: '/signup' },
   sign_in: { label: 'Sign in', to: '/login' },
   password_reset: { label: 'Forgot password', to: '/forgot-password' },
@@ -107,17 +109,22 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     sources: [ABOUT, 'snyperfrontend/src/features/landing/LandingPage.tsx', DASHBOARD_SOURCE, ROUTES],
   },
   features: {
-    question: 'What can I explore in the previews?',
-    text: 'Start with the Dashboard to see chart examples and how marked zones are explained.',
-    details: ['Use Watchlist to revisit example setups you want to review. AI Copilot has sample conversations so you can see how that experience is laid out.', 'These three areas show preview material, and each is available from the signed-in workspace.'],
-    links: ['dashboard', 'copilot', 'watchlist'],
-    suggestions: ['workflow', 'execution_limits'],
+    question: 'What features does Snyperr have?',
+    text: 'Snyperr brings chart study, market context and alerts together in one workspace.',
+    details: [
+      'Charts and Performance: open trade setups to see their marked zones and reasoning, then review how closed setups played out.',
+      'News and Calendar: follow headlines from the Fed, ECB and Bank of Canada, and check the economic calendar with forecasts and FX session hours.',
+      'AI Copilot, Watchlist and Telegram alerts: explore sample Copilot conversations, keep setups to review, and get a Telegram message when a new setup is published. Premium also includes private consultations.',
+      'Everything is available from the signed-in workspace.',
+    ],
+    links: ['dashboard', 'news', 'calendar', 'copilot'],
+    suggestions: ['workflow', 'plans', 'execution_limits'],
     topic: 'product',
     refines: ['about'],
     aliases: ['snyperr features', 'product features', 'what features are available', 'what tools are available'],
-    phrases: ['explore in the current version', 'what can i explore', 'features does snyperr', 'features are on offer'],
+    phrases: ['explore in the current version', 'what can i explore', 'features does snyperr', 'features are on offer', 'what can i do in snyperr'],
     tokenGroups: [['snyperr', 'features'], ['snyperr', 'tools']],
-    sources: [ROUTES, PREVIEWS, DASHBOARD_SOURCE, 'snyperfrontend/src/preview/copilot.ts', 'snyperfrontend/src/features/watchlist/WatchlistPage.tsx'],
+    sources: [ROUTES, PREVIEWS, DASHBOARD_SOURCE, 'snyperfrontend/src/layouts/Topbar.tsx', 'snyperfrontend/src/features/news/NewsPage.tsx', 'snyperfrontend/src/features/calendar/CalendarPage.tsx', 'snyperfrontend/src/features/settings/TelegramSetupPage.tsx', 'snyperfrontend/src/features/consultations/ConsultationsPage.tsx'],
   },
   execution_limits: {
     question: 'Can Snyperr execute trades?',
@@ -362,7 +369,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
 };
 
 export const CHATBOT_WELCOME: ChatbotReply = {
-  text: 'Ask about chart tools, plans, or getting started with your account.',
+  text: 'Ask about features, plans, or getting started with your account.',
   suggestions: ['about', 'features', 'plans'],
 };
 

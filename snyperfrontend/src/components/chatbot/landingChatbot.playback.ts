@@ -1,10 +1,11 @@
-const TYPING_DELAYS = [600, 900, 1100, 1200] as const;
+// Every answer lands 1.5 s after sending: a short typing pause, then an even stream.
+export const CHATBOT_REPLY_MS = 1500;
+const TYPING_DELAY_MS = 400;
 const graphemeSegmenter = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
   : undefined;
 
-export function createChatbotPlayback(text: string, random = Math.random()) {
-  const delay = TYPING_DELAYS[Math.floor(random * TYPING_DELAYS.length)];
+export function createChatbotPlayback(text: string) {
   const characters = graphemeSegmenter
     ? Array.from(graphemeSegmenter.segment(text), ({ segment }) => segment)
     : Array.from(text);
@@ -14,10 +15,11 @@ export function createChatbotPlayback(text: string, random = Math.random()) {
     end += character.length;
     return end;
   });
-  const duration = Math.min(3400, Math.max(180, characterEnds.length * 8));
+  const duration = CHATBOT_REPLY_MS - TYPING_DELAY_MS;
 
   return {
-    delay,
+    delay: TYPING_DELAY_MS,
+    duration,
     text,
     reveal(elapsed: number) {
       if (elapsed >= duration || characterEnds.length <= 1) return text;

@@ -18,7 +18,7 @@ import './landing-chatbot.css';
 const CHAT_NAME = `Ask ${CHATBOT_BRAND}`;
 const STARTERS: Partial<Record<ChatbotIntentId, { label: string; detail: string }>> = {
   about: { label: 'What is Snyperr?', detail: 'What it does and who it’s for' },
-  features: { label: 'Explore the chart tools', detail: 'Dashboard, Copilot, and Watchlist' },
+  features: { label: 'What can Snyperr do?', detail: 'Charts, news, calendar, alerts and more' },
   plans: { label: 'Compare plans', detail: 'Free, Standard, and Premium' },
 };
 
@@ -104,8 +104,9 @@ function ChatbotSession({ identity }: { identity: string }) {
   const replies = useMemo(() => turns.map(turn => replyFor(turn.match)), [turns]);
   const lastTurn = turns.at(-1);
   const isReplying = pendingReply !== null;
-  const suggestions = lastTurn ? lastTurn.match.clarification?.options : CHATBOT_WELCOME.suggestions;
-  const choices = isReplying ? [] : suggestions ?? [];
+  // Follow-ups stay on screen after every reply so the next question is one tap away.
+  const latestSuggestions = replies.at(-1)?.suggestions;
+  const followUps = latestSuggestions?.length ? latestSuggestions : CHATBOT_WELCOME.suggestions ?? [];
 
   function updateSession(next: ChatSession) {
     saveChatSession(next);
@@ -354,7 +355,7 @@ function ChatbotSession({ identity }: { identity: string }) {
                 </div>
                 <div role="group" aria-labelledby={startersId} className="landing-chat__starters">
                   <p id={startersId} className="landing-chat__starters-label">Suggested questions</p>
-                  {choices.map(intent => {
+                  {CHATBOT_WELCOME.suggestions?.map(intent => {
                     const starter = STARTERS[intent];
                     return (
                       <button key={intent} type="button" onClick={() => selectSuggestion(intent)}>
@@ -414,18 +415,6 @@ function ChatbotSession({ identity }: { identity: string }) {
                 })}
               </ol>
             )}
-            {lastTurn && choices.length > 0 && (
-              <div role="group" aria-label="Clarification choices" className="landing-chat__choices">
-                {choices.map(intent => {
-                  const topic = CHATBOT_KNOWLEDGE[intent];
-                  return (
-                    <button key={intent} type="button" onClick={() => selectSuggestion(intent)}>
-                      {topic.choice ?? topic.question}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
           {canJump && (
             <button type="button" className="landing-chat__jump" onClick={jumpToLatest}>
@@ -433,6 +422,20 @@ function ChatbotSession({ identity }: { identity: string }) {
             </button>
           )}
         </div>
+
+        {lastTurn && (
+          <div key={lastTurn.id} role="group" aria-label="Suggested follow-ups" className="landing-chat__chips">
+            {followUps.map(intent => {
+              const topic = CHATBOT_KNOWLEDGE[intent];
+              const label = topic.choice ?? topic.question;
+              return (
+                <button key={intent} type="button" title={label} disabled={isReplying} onClick={() => selectSuggestion(intent)}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div role="status" className="sr-only">{announcement}</div>
 
