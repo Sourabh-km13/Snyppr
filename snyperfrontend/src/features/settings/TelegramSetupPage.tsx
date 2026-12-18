@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Check } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Switch } from 'radix-ui';
 import { ApiError } from '@/api/http';
@@ -14,7 +15,7 @@ export default function TelegramSetupPage() {
   const userId = useAuthStore(state => state.currentUser?.id);
   const token = useAuthStore(state => state.accessToken);
   const sessionId = telegramSession(token, userId);
-  if (!userId || !sessionId) return <p role="status">Loading Telegram settings…</p>;
+  if (!userId || !sessionId) return <p role="status" className="profile-note">Loading Telegram settings…</p>;
   return <TelegramSettings key={userId + ':' + sessionId} userId={userId} sessionId={sessionId} />;
 }
 
@@ -115,40 +116,41 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
 
   const isConnection = status?.linked || status?.state === 'reverify';
   const disabled = !!pending;
-  return <div className="mx-auto max-w-2xl space-y-6">
-    <header className="space-y-1">
-      <h1 className="text-2xl font-semibold tracking-tight md:text-[2rem]">Telegram alerts</h1>
-      <p className="text-sm text-muted-foreground">Get a private message when a trade setup is published.</p>
+  return <div className="profile">
+    <header>
+      <h1 className="account-title">Telegram alerts</h1>
+      <p className="account-lede">Get a private message when a trade setup is published.</p>
     </header>
-    <section aria-labelledby="telegram-connection" className="rounded-xl border border-border bg-popover p-4 sm:p-5">
-      <div className="space-y-4">
-        <h2 id="telegram-connection" ref={heading} tabIndex={-1} className="text-base font-semibold">Telegram connection</h2>
-        {result.isPending && <p className="text-sm text-muted-foreground" role="status">Loading Telegram status…</p>}
-        {!status && result.isError && <Button variant="outline" onClick={() => void result.refetch()}>Retry loading status</Button>}
-        {status?.state === 'blocked' && <p className="text-sm text-muted-foreground">
+    <section aria-labelledby="telegram-connection" className="profile-panel">
+      <h2 id="telegram-connection" ref={heading} tabIndex={-1}>Telegram connection</h2>
+      <div className="profile-body">
+        {result.isPending && <p className="profile-note" role="status">Loading Telegram status…</p>}
+        {!status && result.isError && <Button variant="outline" className="min-h-11 justify-self-start" onClick={() => void result.refetch()}>Retry loading status</Button>}
+        {status?.state === 'blocked' && <p className="profile-note">
           The bot can’t reach this chat. Unblock it in Telegram, then disconnect and verify the chat again.
         </p>}
-        {status?.state === 'reverify' && <p className="text-sm text-muted-foreground">Disconnect this saved chat to verify a new connection.</p>}
-        {status && !isConnection && !status.available && <p className="text-sm text-muted-foreground">Telegram is temporarily unavailable.</p>}
-        {isConnection && <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm" role="status">{status?.state === 'linked' ? 'Connected' : status?.state === 'blocked' ? 'Chat unreachable' : 'Verification needed'}</p>
+        {status?.state === 'reverify' && <p className="profile-note">Disconnect this saved chat to verify a new connection.</p>}
+        {status && !isConnection && !status.available && <p className="profile-note">Telegram is temporarily unavailable.</p>}
+        {isConnection && <div className="profile-split">
+          {status?.state === 'linked'
+            ? <p className="profile-verified" role="status"><Check size={14} strokeWidth={2.25} aria-hidden="true" />Connected</p>
+            : <p className="profile-status" role="status">{status?.state === 'blocked' ? 'Chat unreachable' : 'Verification needed'}</p>}
           <Button ref={disconnectButton} variant="outline" className="min-h-11" disabled={disabled}
             onClick={() => setDisconnect(true)}>Disconnect Telegram</Button>
         </div>}
-        {status?.available && !isConnection && !challenge && <Button className="min-h-11" loading={pending === 'issue'}
+        {status?.available && !isConnection && !challenge && <Button className="min-h-11 justify-self-start" loading={pending === 'issue'}
           loadingText="Creating link…" onClick={() => void update('issue')}>{status.state === 'pending' ? 'Start again' : 'Connect Telegram'}</Button>}
-        {challenge && !isConnection && <form className="space-y-4" onSubmit={verify}>
-          <p className="text-sm text-muted-foreground">Open the bot and tap Start. Enter the eight-digit code it sends to your chat.</p>
-          <Button variant="outline" className="min-h-11" asChild>
+        {challenge && !isConnection && <form className="profile-form" onSubmit={verify}>
+          <p className="profile-note">Open the bot and tap Start. Enter the eight-digit code it sends to your chat.</p>
+          <Button variant="outline" className="min-h-11 justify-self-start" asChild>
             <a href={challenge.startUrl} target="_blank" rel="noreferrer" onClick={() => codeInput.current?.focus()}>Open Telegram</a>
           </Button>
-          <div className="space-y-1">
-            <label className="block text-sm font-medium" htmlFor="telegram-code">Verification code</label>
+          <div className="profile-field">
+            <label htmlFor="telegram-code">Verification code</label>
             <input id="telegram-code" ref={codeInput} value={code} onChange={event => setCode(telegramCode(event.target.value))}
               type="text" inputMode="numeric" autoComplete="one-time-code" aria-describedby="telegram-code-help"
-              className="h-11 w-40 max-w-full rounded-lg border border-muted-foreground/70 bg-background px-3 font-mono text-base tabular-nums text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              readOnly={disabled} />
-            <p id="telegram-code-help" className="text-xs text-muted-foreground">Use this code within 10 minutes of creating the link.</p>
+              className="account-input" readOnly={disabled} />
+            <p id="telegram-code-help" className="profile-hint">Use this code within 10 minutes of creating the link.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" className="min-h-11" loading={pending === 'confirm'} disabled={code.length !== 8 || disabled}
@@ -158,10 +160,10 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
           </div>
         </form>}
       </div>
-      {status?.linked && <div className="mt-5 flex items-center justify-between gap-4 border-t border-border pt-5">
-        <div className="space-y-1">
-          <label htmlFor="telegram-alerts-enabled" className="text-sm font-medium">Setup alerts</label>
-          <p id="telegram-alerts-status" className="text-sm text-muted-foreground" role="status">
+      {status?.linked && <div className="profile-body profile-split">
+        <div>
+          <label htmlFor="telegram-alerts-enabled" className="profile-label">Setup alerts</label>
+          <p id="telegram-alerts-status" className="profile-note" role="status">
             {status.effective ? 'On. You can also send /stop to the bot to turn alerts off.'
               : status.enabled ? 'On. Delivery is temporarily paused.' : 'Off'}
           </p>
@@ -169,12 +171,12 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
         <Switch.Root id="telegram-alerts-enabled" checked={status.enabled} aria-describedby="telegram-alerts-status"
           disabled={disabled || (!status.enabled && (!status.available || status.state === 'blocked'))}
           onCheckedChange={enabled => void update('preferences', enabled)}
-          className="relative flex h-11 w-12 shrink-0 cursor-pointer items-center rounded-lg outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60">
-          <span aria-hidden="true" className="pointer-events-none absolute h-6 w-12 rounded-full border border-muted-foreground bg-muted" />
-          <Switch.Thumb className="pointer-events-none relative ms-1 block size-4 rounded-full bg-muted-foreground data-[state=checked]:translate-x-6 data-[state=checked]:bg-primary" />
+          className="account-switch group">
+          <span aria-hidden="true" className="account-switch-track" />
+          <Switch.Thumb className="account-switch-thumb" />
         </Switch.Root>
       </div>}
-      {feedback && <p role={feedback.error ? 'alert' : 'status'} className={'mt-4 text-sm ' + (feedback.error ? 'text-[var(--desk-down)]' : 'text-muted-foreground')}>
+      {feedback && <p role={feedback.error ? 'alert' : 'status'} className={'profile-body profile-note' + (feedback.error ? ' profile-error' : '')}>
         {feedback.text}
       </p>}
     </section>

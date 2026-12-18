@@ -150,7 +150,7 @@
 }
 
 /* Precision Signal Desk tokens from DESIGN.md, applied as each workspace adopts them. */
-.charts-shell, .results-shell, .calendar-shell, .news-shell, .workspace-topbar, .workspace-menu, .workspace-search-dialog, .analysis-workspace, .chart-workspace, .results-workspace, .landing-chat {
+.charts-shell, .results-shell, .calendar-shell, .news-shell, .account-shell, .workspace-topbar, .workspace-menu, .workspace-search-dialog, .analysis-workspace, .chart-workspace, .results-workspace, .landing-chat {
   --desk-bg: #F5F5F3;
   --desk-panel: #FFFFFF;
   --desk-canvas: #FFFFFF;
@@ -175,7 +175,7 @@
   min-width: 0;
   color: var(--desk-text);
 }
-:root[data-theme="neo-dark"] :is(.charts-shell, .results-shell, .calendar-shell, .news-shell, .workspace-topbar, .workspace-menu, .workspace-search-dialog, .analysis-workspace, .chart-workspace, .results-workspace, .landing-chat) {
+:root[data-theme="neo-dark"] :is(.charts-shell, .results-shell, .calendar-shell, .news-shell, .account-shell, .workspace-topbar, .workspace-menu, .workspace-search-dialog, .analysis-workspace, .chart-workspace, .results-workspace, .landing-chat) {
   --desk-bg: #010101;
   --desk-panel: #0A0A0A;
   --desk-canvas: #080808;
@@ -460,6 +460,7 @@
 .workspace-account-avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--desk-border); background: var(--desk-subtle); color: var(--desk-text); font-size: 13px; font-weight: 600; }
 .workspace-account-tier { font-size: 13px; font-weight: 500; }
 .workspace-account-chevron { color: var(--desk-muted); }
+@media (max-width: 480px) { .account-tabs .motion-tab-icon { display: none; } }
 @media (hover: hover) and (pointer: fine) {
   .workspace-nav-link:hover, .workspace-topbar-actions button:hover { background: var(--desk-subtle); color: var(--desk-text); }
 }
@@ -507,6 +508,8 @@
 .workspace-menu [data-slot="dropdown-menu-item"]:is([data-highlighted], :focus-visible) { background: var(--desk-subtle); color: var(--desk-text); }
 .workspace-menu [data-slot="dropdown-menu-item"][aria-current="page"] { font-weight: 600; color: var(--desk-purple); }
 .workspace-menu [data-slot="dropdown-menu-item"][aria-current="page"] svg { color: var(--desk-purple); }
+.workspace-menu .workspace-menu-meta { margin-inline-start: auto; font-size: 12px; line-height: 18px; color: var(--desk-muted); }
+.workspace-menu .workspace-menu-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--desk-purple-bg); color: var(--desk-purple); font-weight: 600; text-align: center; }
 .workspace-menu [data-slot="dropdown-menu-separator"] { margin: 4px 2px; background: var(--desk-border); }
 .workspace-menu[data-state="open"] { animation: workspace-menu-enter 150ms var(--chart-ease); }
 .workspace-menu[data-state="closed"] { animation: workspace-menu-exit 100ms var(--chart-ease); }

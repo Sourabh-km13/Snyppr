@@ -1,0 +1,92 @@
+/* Account pages: open identity header over two quiet panels. Tokens come from the account shell (DESIGN.md dark/light). */
+.profile { display: grid; gap: 32px; }
+
+.profile-identity { display: flex; align-items: center; gap: 20px; min-width: 0; }
+.profile-identity > div { min-width: 0; }
+.profile-identity h1 { font-size: 2rem; font-weight: 600; line-height: 2.5rem; letter-spacing: -0.03em; color: var(--desk-text); overflow-wrap: anywhere; }
+.profile-identity p { margin-top: 2px; font-size: 1rem; line-height: 1.5rem; color: var(--desk-muted); overflow-wrap: anywhere; }
+.profile-avatar { display: grid; place-items: center; flex: none; width: 64px; height: 64px; border: 1px solid var(--desk-border); border-radius: 50%; background: var(--chart-elevated, var(--desk-subtle)); color: var(--desk-text); font-size: 1.5rem; font-weight: 600; }
+
+.profile-grid { display: grid; gap: 24px; align-items: start; }
+.profile-panel { border: 1px solid var(--desk-border); border-radius: 20px; background: var(--desk-panel); color: var(--desk-text); }
+.profile-panel > h2 { padding: 20px 24px; font-size: 1rem; font-weight: 600; line-height: 1.5rem; letter-spacing: -0.01em; }
+
+.profile-panel dl > div { display: grid; gap: 2px; padding: 16px 24px; border-top: 1px solid var(--desk-border); }
+.profile-panel dt { font-size: 0.8125rem; font-weight: 500; line-height: 1.125rem; color: var(--desk-muted); }
+.profile-panel dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; font-size: 1rem; line-height: 1.5rem; overflow-wrap: anywhere; }
+.profile-figure { font-variant-numeric: tabular-nums; }
+.profile-verified { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8125rem; font-weight: 500; line-height: 1.125rem; color: var(--desk-up); }
+
+.profile-plan { display: grid; gap: 4px; padding-bottom: 24px; }
+.profile-plan > h2 { padding: 20px 24px 0; font-size: 0.8125rem; font-weight: 500; line-height: 1.125rem; letter-spacing: 0; color: var(--desk-muted); }
+.profile-plan > p { padding-inline: 24px; font-size: 0.875rem; line-height: 1.25rem; color: var(--chart-secondary); }
+.profile-plan > .profile-plan-name { font-size: 2rem; font-weight: 500; line-height: 2.5rem; letter-spacing: -0.02em; color: var(--desk-text); }
+.profile-link { display: inline-flex; align-items: center; gap: 4px; justify-self: start; min-height: 40px; margin: 16px 24px 0; padding: 0 14px; border: 1px solid var(--desk-border); border-radius: 10px; color: var(--desk-text); font-size: 0.875rem; font-weight: 500; }
+.profile-link:focus-visible, .profile-help a:focus-visible { outline: 2px solid var(--desk-purple); outline-offset: 2px; }
+
+.account-title { font-size: 2rem; font-weight: 600; line-height: 2.5rem; letter-spacing: -0.03em; color: var(--desk-text); }
+.account-lede { margin-top: 2px; font-size: 1rem; line-height: 1.5rem; color: var(--desk-muted); }
+.profile-actions > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 24px; border-top: 1px solid var(--desk-border); }
+.profile-actions strong { display: block; font-size: 1rem; font-weight: 500; line-height: 1.5rem; }
+.profile-actions p { max-width: 52ch; font-size: 0.875rem; line-height: 1.25rem; color: var(--desk-muted); }
+.profile-actions .profile-link { margin: 0; }
+.account-inline-link { color: var(--desk-text); text-decoration: underline; text-underline-offset: 3px; }
+.account-inline-link:focus-visible { outline: 2px solid var(--desk-purple); outline-offset: 2px; }
+
+/* Plans */
+.plan-grid { display: grid; gap: 24px; }
+.plan-card { display: flex; flex-direction: column; gap: 16px; padding: 24px; }
+.plan-card[data-current="true"] { border-color: var(--desk-purple); }
+.plan-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.plan-head h2 { font-size: 1.25rem; font-weight: 600; line-height: 1.75rem; letter-spacing: -0.01em; }
+.plan-current { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8125rem; font-weight: 500; line-height: 1.125rem; color: var(--desk-purple); }
+.plan-desc { margin-top: -8px; font-size: 0.875rem; line-height: 1.25rem; color: var(--chart-secondary); }
+.plan-price { font-size: 0.875rem; line-height: 1.25rem; color: var(--desk-muted); }
+.plan-price strong { font-size: 2rem; font-weight: 500; line-height: 2.5rem; letter-spacing: -0.02em; color: var(--desk-text); font-variant-numeric: tabular-nums; }
+.plan-features { display: grid; gap: 12px; padding-top: 20px; border-top: 1px solid var(--desk-border); }
+.plan-features li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; font-size: 0.875rem; line-height: 1.25rem; color: var(--chart-secondary); }
+.plan-features svg { margin-top: 2px; color: var(--desk-muted); }
+
+/* Forms and status inside account panels */
+.profile-body { display: grid; gap: 16px; padding: 16px 24px 20px; border-top: 1px solid var(--desk-border); }
+.profile-split { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.profile-note { font-size: 0.875rem; line-height: 1.25rem; color: var(--desk-muted); }
+.profile-error { color: var(--desk-down); }
+.profile-status { font-size: 0.875rem; font-weight: 500; line-height: 1.25rem; color: var(--desk-warning); }
+.profile-label { display: block; font-size: 1rem; font-weight: 500; line-height: 1.5rem; }
+.profile-form { display: grid; gap: 16px; }
+.profile-field { display: grid; gap: 4px; }
+.profile-field label { font-size: 0.8125rem; font-weight: 500; line-height: 1.125rem; color: var(--chart-secondary); }
+.profile-hint { font-size: 0.75rem; line-height: 1rem; color: var(--desk-muted); }
+.account-input { width: 10rem; max-width: 100%; height: 44px; padding-inline: 12px; border: 1px solid var(--chart-border-strong); border-radius: 10px; background: var(--chart-elevated); color: var(--desk-text); font-size: 1rem; font-variant-numeric: tabular-nums; letter-spacing: 0.08em; }
+.account-input:focus-visible { outline: 2px solid var(--desk-purple); outline-offset: 2px; }
+
+/* Switch: 48x24 track inside a 44px hit area; purple when on. */
+.account-switch { position: relative; display: flex; flex: none; align-items: center; width: 48px; height: 44px; border-radius: 10px; cursor: pointer; }
+.account-switch:disabled { cursor: not-allowed; opacity: 0.6; }
+.account-switch:focus-visible { outline: 2px solid var(--desk-purple); outline-offset: 2px; }
+.account-switch-track { position: absolute; inset-inline: 0; height: 24px; border: 1px solid var(--chart-border-strong); border-radius: 999px; background: var(--chart-elevated); }
+.account-switch[data-state="checked"] .account-switch-track { border-color: var(--desk-purple); background: var(--desk-purple); }
+.account-switch-thumb { position: relative; display: block; width: 16px; height: 16px; margin-inline-start: 4px; border-radius: 50%; background: var(--desk-muted); pointer-events: none; }
+.account-switch-thumb[data-state="checked"] { transform: translateX(24px); background: var(--desk-action-text); }
+
+.profile-help { font-size: 0.875rem; line-height: 1.25rem; color: var(--desk-muted); }
+.profile-help a { color: var(--desk-text); text-decoration: underline; text-underline-offset: 3px; }
+
+@media (min-width: 640px) { .account-tabs { margin-inline: -16px; } }
+/* Side by side, a fixed price block keeps the feature dividers level across plans. */
+@media (min-width: 1024px) { .plan-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .plan-price { min-height: 5rem; } }
+@media (min-width: 900px) { .profile-grid { grid-template-columns: minmax(0, 1fr) 320px; } }
+@media (max-width: 639px) {
+  .profile { gap: 24px; }
+  .profile-identity { gap: 16px; }
+  .profile-identity h1, .account-title { font-size: 1.75rem; line-height: 2.25rem; }
+  .profile-avatar { width: 52px; height: 52px; font-size: 1.25rem; }
+  .profile-panel > h2, .profile-panel dl > div, .profile-actions > li, .profile-plan > p, .profile-plan > h2 { padding-inline: 16px; }
+  .profile-link { margin-inline: 16px; }
+  .plan-card { padding: 20px 16px; }
+  .profile-body { padding-inline: 16px; }
+}
+@media (hover: hover) and (pointer: fine) { .profile-link:hover { background: var(--desk-subtle); } }
+@media (pointer: coarse) { .profile-link { min-height: 44px; } }
+@media (prefers-reduced-motion: no-preference) { .account-switch-thumb { transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms cubic-bezier(0.23, 1, 0.32, 1); } .account-switch-track { transition: background-color 160ms cubic-bezier(0.23, 1, 0.32, 1), border-color 160ms cubic-bezier(0.23, 1, 0.32, 1); } .profile-link { transition: background-color 160ms cubic-bezier(0.23, 1, 0.32, 1); } }

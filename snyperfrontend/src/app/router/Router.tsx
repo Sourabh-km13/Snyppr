@@ -5,6 +5,7 @@ import { AuthLayout } from '../../layouts/AuthLayout';
 import { restoreSession, useAuthStore } from '../../state/useAuthStore';
 import { useQueryClient } from '@tanstack/react-query';
 import { calendarEventLink } from '../../features/calendar/calendar-link';
+import { AccountLayout } from '../../features/account/AccountLayout';
 import { isTelegramChartLink } from '../../features/settings/telegram-model';
 import { ChartsPageSkeleton } from '../../features/charts/ChartLoading';
 import { Button } from '@/components/workspace-ui/button';
@@ -278,11 +279,13 @@ const router = createBrowserRouter([
           { path: '/analytics', element: <Navigate to="/performance" replace /> },
           { path: '/performance', element: <PerformancePage /> },
           { path: '/calendar', element: <CalendarPage /> },
-          { path: '/subscriptions', element: <SubscriptionsPage /> },
           { path: '/consultations', element: <ConsultationsPage />, errorElement: <WorkspaceRouteError title="Consultations could not load" /> },
-          { path: '/profile', element: <ProfilePage /> },
-          { path: '/settings', element: <SettingsPage /> },
-          { path: '/settings/telegram', element: <TelegramSetupPage /> },
+          { element: <AccountLayout />, children: [
+            { path: '/profile', element: <ProfilePage /> },
+            { path: '/subscriptions', element: <SubscriptionsPage /> },
+            { path: '/settings/telegram', element: <TelegramSetupPage /> },
+            { path: '/settings', element: <SettingsPage /> },
+          ] },
           { path: '/contact', element: <ContactPage /> },
           { path: '/news', element: <NewsPage /> },
           { path: '/ai-copilot', element: <AICopilotPage /> },
