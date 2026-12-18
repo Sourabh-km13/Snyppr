@@ -124,6 +124,13 @@ export async function loadAccount() {
   return currentUser;
 }
 
+export async function completeSignup(input: { fullName: string; phone: string; password: string }) {
+  await restoring;
+  const { accessToken } = await post<{ id: string; accessToken: string; expiresIn: number }>('/auth/complete-signup', input);
+  useAuthStore.setState({ accessToken, currentUser: null, authError: null });
+  await restoreSession();
+}
+
 export function restoreSession() {
   if (restoring) return restoring;
   useAuthStore.setState({ restoring: true, restoreError: null });

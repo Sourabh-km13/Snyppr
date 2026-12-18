@@ -49,7 +49,7 @@ Email/password authentication, first-time email OTP verification, mandatory full
 
 1. Accept the email address and send a signup OTP through the configured mail provider. A resend invalidates the previous code and preserves broader abuse limits.
 2. Verify and consume the OTP once. Return a cryptographically random, opaque grant in an HttpOnly cookie. Store the grant hash in PostgreSQL with its verified email, signup purpose, and 10-minute expiry. The grant is valid only for signup completion.
-3. Accept the full name, Indian mobile number, and password. Enforce the agreed CSRF checks, validate the grant, and take the email from the grant record. Consume the grant, create the verified user, and assign the default FREE subscription in one transaction. A rollback leaves these changes unapplied. Clear the grant cookie after commit. Normal signin starts after account creation.
+3. Accept the full name, Indian mobile number, and password. Enforce the agreed CSRF checks, validate the grant, and take the email from the grant record. Consume the grant, create the verified USER account, assign the default FREE subscription, and create its standard session in one transaction. A rollback leaves these changes unapplied. After commit, clear the grant cookie and return the access JWT and refresh cookie. The frontend loads the new account and opens the dashboard.
 
 ### Sign-in and session restoration
 
@@ -84,7 +84,7 @@ Paths below are relative to `/api/v1`. The signup and recovery forms use the sam
 | --- | --- | --- |
 | `POST /auth/signup` | Public, `{ email }` | `202` with a generic acknowledgement |
 | `POST /auth/verify-email` | CSRF checks and `{ email, code }` | `204` and a signup grant cookie |
-| `POST /auth/complete-signup` | Signup grant cookie, CSRF checks, and `{ fullName, phone, password }` | `201` with the new user's ID and a cleared grant cookie |
+| `POST /auth/complete-signup` | Signup grant cookie, CSRF checks, and `{ fullName, phone, password }` | `201` with `{ id, accessToken, expiresIn: 900 }`, a refresh cookie, and a cleared grant cookie |
 | `POST /auth/forgot-password` | Public, `{ email }` | `202` with a generic acknowledgement |
 | `POST /auth/reset-password` | Public, `{ email, code, newPassword }` | `204` after consuming the code and revoking all sessions |
 | `POST /auth/signin` | CSRF checks and `{ email, password }` | `200` with `{ accessToken, expiresIn: 900 }` and a refresh cookie |

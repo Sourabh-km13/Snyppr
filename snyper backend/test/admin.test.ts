@@ -26,8 +26,8 @@ const userPassword = 'Customer test password 26';
 async function listen(t: TestContext, enableAdmin = true) {
   const sent: string[] = [];
   const rateSecret = Buffer.alloc(32, 51);
-  const auth = createAuthService({ db, logger, secret: rateSecret, mailer: { async send({ code }) { sent.push(code); } } });
   const sessions = createSessionService({ db, rateSecret, accessSecret: Buffer.alloc(32, 52), issuer: origin, adminPolicy: { development: true } });
+  const auth = createAuthService({ db, logger, secret: rateSecret, sessions, mailer: { async send({ code }) { sent.push(code); } } });
   const app = createApp({
     logger, checkDatabase: () => pool.query('select 1'),
     authRouter: createAuthRouter(auth, sessions, { allowedOrigins: [origin], secureCookies: false }),

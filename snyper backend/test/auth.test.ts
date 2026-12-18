@@ -13,10 +13,12 @@ import { createAuthRouter } from '../src/modules/auth/auth.routes.ts';
 import { otpChallenges } from '../src/db/schemas/otp-challenges.schema.ts';
 import { otpRateEvents } from '../src/db/schemas/otp-rate-events.schema.ts';
 import { signupGrants } from '../src/db/schemas/signup-grants.schema.ts';
+import { sessions as sessionRows } from '../src/db/schemas/sessions.schema.ts';
 import { createAuthService } from '../src/modules/auth/services/auth.service.ts';
 import { createSessionService } from '../src/modules/auth/services/session.service.ts';
 import { subscriptions } from '../src/db/schemas/subscriptions.schema.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
+import { createUsersRouter } from '../src/modules/users/users.routes.ts';
 import { useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
@@ -25,15 +27,24 @@ const ip = '192.0.2.10';
 const logger = pino({ level: 'silent' });
 const signupInput = { fullName: 'Auth Test', phone: '+919876543210', password: 'Auth password 12' };
 
-function setup(mailer?: OtpMailer) {
+function setup(mailer?: OtpMailer, afterSessionCreated?: () => void) {
   const sent: Parameters<OtpMailer['send']>[0][] = [];
   let time = Date.now();
+  const clock = () => new Date(time);
+  const secret = Buffer.alloc(32, 7);
+  const sessions = createSessionService({ db, accessSecret: Buffer.alloc(32, 8), rateSecret: secret, issuer: origin, clock });
   const auth = createAuthService({
-    db, logger, secret: Buffer.alloc(32, 7), clock: () => new Date(time),
+    db, logger, secret, clock, sessions: {
+      async startSignupSession(...args) {
+        const tokens = await sessions.startSignupSession(...args);
+        afterSessionCreated?.();
+        return tokens;
+      },
+    },
     mailer: mailer ?? { async send(delivery) { sent.push(delivery); } },
   });
   return {
-    auth, sent,
+    auth, sent, sessions,
     move(minutes: number) { time += minutes * 60_000; },
     lastCode() {
       const last = sent.at(-1);
@@ -43,21 +54,23 @@ function setup(mailer?: OtpMailer) {
   };
 }
 
-async function listen(t: TestContext, auth: ReturnType<typeof createAuthService>) {
-  const sessions = createSessionService({ db, accessSecret: Buffer.alloc(32, 8), rateSecret: Buffer.alloc(32, 7), issuer: origin });
+async function listen(t: TestContext, { auth, sessions }: ReturnType<typeof setup>) {
   const app = createApp({
     logger, checkDatabase: () => pool.query('SELECT 1'),
     authRouter: createAuthRouter(auth, sessions, { allowedOrigins: [origin], secureCookies: true }),
+    usersRouter: createUsersRouter(db, sessions),
   });
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
   await once(server, 'listening');
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
-  return (path: string, body: object, headers: Record<string, string> = {}) => fetch(
-    'http://127.0.0.1:' + address.port + '/api/v1/auth/' + path,
+  const http = (path: string, init?: RequestInit) => fetch('http://127.0.0.1:' + address.port + '/api/v1/' + path, init);
+  const post = (path: string, body: object, headers: Record<string, string> = {}) => http(
+    'auth/' + path,
     { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...headers } },
   );
+  return { http, post };
 }
 
 function policyError(status: number, code: string) {
@@ -68,9 +81,10 @@ function wrongCode(code: string) {
   return code === '000000' ? '000001' : '000000';
 }
 
-test('HTTP signup derives the email from one HttpOnly grant and atomically creates a FREE account', async (t) => {
-  const { auth, sent, lastCode, move } = setup();
-  const post = await listen(t, auth);
+test('HTTP signup creates one FREE account and a usable session from a single HttpOnly grant', async (t) => {
+  const state = setup();
+  const { sent, lastCode, move } = state;
+  const { http, post } = await listen(t, state);
   const email = 'signup@example.test';
   const start = await post('signup', { email: ' Signup@Example.Test ' });
   const acknowledgement = await start.json();
@@ -114,12 +128,26 @@ test('HTTP signup derives the email from one HttpOnly grant and atomically creat
   ]);
   assert.deepEqual(results.map((result) => result.status).sort(), [201, 401]);
   const created = results.find((result) => result.status === 201)!;
-  assert.match(created.headers.get('set-cookie') ?? '', /^__Host-snyper_signup=;/);
+  const [clearedGrant, refreshCookie] = created.headers.getSetCookie();
+  assert.match(clearedGrant ?? '', /^__Host-snyper_signup=;/);
+  assert.match(refreshCookie ?? '', /^__Host-snyper_refresh=/);
+  for (const attribute of ['Path=/', 'HttpOnly', 'Secure', 'SameSite=Lax']) assert.ok(refreshCookie?.includes(attribute));
   assert.equal(results.find((result) => result.status === 401)?.headers.get('set-cookie'), null);
 
   const [user] = await db.select().from(users).where(eq(users.email, email));
   assert.ok(user);
-  assert.deepEqual(await created.json(), { id: user.id });
+  const { accessToken, ...payload } = await created.json();
+  assert.deepEqual(payload, { id: user.id, expiresIn: 900 });
+  const account = await http('users/me', { headers: { Authorization: 'Bearer ' + accessToken } });
+  assert.equal(account.status, 200);
+  assert.equal((await account.json()).plan, 'FREE');
+  const refreshPair = refreshCookie!.split(';')[0]!;
+  const storedSessions = await db.select().from(sessionRows).where(eq(sessionRows.userId, user.id));
+  assert.equal(storedSessions.length, 1);
+  assert.equal(storedSessions[0]?.refreshHash, opaqueTokenHash(refreshPair.slice(refreshPair.indexOf('=') + 1)));
+  const restored = await http('auth/refresh', { method: 'POST', headers: { ...headers, Cookie: refreshPair } });
+  assert.equal(restored.status, 200);
+  assert.ok((await restored.json()).accessToken);
   assert.equal(user.roleCode, 'USER');
   assert.equal(user.phone, signupInput.phone);
   assert.match(user.passwordHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
@@ -131,6 +159,26 @@ test('HTTP signup derives the email from one HttpOnly grant and atomically creat
   assert.equal(repeatedSignup.status, 202);
   assert.deepEqual(await repeatedSignup.json(), acknowledgement);
   assert.equal(sent.length, 1);
+});
+
+test('a session failure rolls back signup and the same grant can be retried', async () => {
+  let fail = true;
+  const state = setup(undefined, () => {
+    if (fail) throw new Error('Session creation failed');
+  });
+  const email = 'signup-retry@example.test';
+  await state.auth.requestCode('SIGNUP', email, ip);
+  const grant = await state.auth.verifyEmail(email, state.lastCode(), ip);
+
+  await assert.rejects(state.auth.completeSignup(grant, signupInput), /Session creation failed/);
+  assert.equal((await db.select().from(users).where(eq(users.email, email))).length, 0);
+  const [record] = await db.select().from(signupGrants).where(eq(signupGrants.email, email));
+  assert.equal(record?.consumedAt, null);
+
+  fail = false;
+  const { id, tokens } = await state.auth.completeSignup(grant, signupInput);
+  assert.equal((await state.sessions.authenticate(tokens.accessToken)).userId, id);
+  assert.equal((await db.select().from(sessionRows).where(eq(sessionRows.userId, id))).length, 1);
 });
 
 test('resend invalidates the old code and expired codes and signup grants cannot be used', async () => {
@@ -201,7 +249,7 @@ test('two verified grants for the same email cannot create duplicate accounts', 
 
 test('recovery is generic at request time and uses a single code bound to the existing account', async (t) => {
   const state = setup();
-  const post = await listen(t, state.auth);
+  const { post } = await listen(t, state);
   const email = 'recovery@example.test';
   await state.auth.requestCode('SIGNUP', email, ip);
   const signupCode = state.lastCode();
@@ -231,8 +279,7 @@ test('recovery is generic at request time and uses a single code bound to the ex
 test('provider errors do not change the response and invalidate only the affected challenge', async (t) => {
   let failDelivery!: (reason: Error) => void;
   const pending = new Promise<void>((_resolve, reject) => { failDelivery = reject; });
-  const { auth } = setup({ send: () => pending });
-  const post = await listen(t, auth);
+  const { post } = await listen(t, setup({ send: () => pending }));
   const email = 'delivery@example.test';
   const result = await post('signup', { email });
   assert.equal(result.status, 202);
