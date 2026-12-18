@@ -99,7 +99,6 @@ export function MarketForecasts({ data, events, zone, today, now, todayJump, emb
       {source.notice} Actuals and revisions use the latest available matched official series; the difference shown is actual minus forecast. A dash indicates a value is unavailable or awaiting release.{' '}
       {[...new Set(events.filter(event => event.enrichment?.actual != null).map(event => event.enrichment?.source?.notice).filter(Boolean))].join(' ')}{' '}
       {late && <strong>Updates are delayed (last checked {formatTime(source.checkedAt, zone)}, {formatDay(source.checkedAt.slice(0, 10), { day: 'numeric', month: 'short' })}). </strong>}
-      <a href={source.url} target="_blank" rel="noreferrer">Forex Factory calendar</a>
     </p>
   </section>;
 }
