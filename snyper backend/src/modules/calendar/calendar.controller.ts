@@ -2,13 +2,13 @@ import type { RequestHandler } from 'express';
 import type { Database } from '../../db/client.ts';
 import { readSlice } from './calendar.repository.ts';
 import { validateQuery } from './calendar.validator.ts';
-import { catalogue, measures, measureKeys, publishers, type EventRow, type Series, type Source } from './catalogue.ts';
+import { catalogue, measures, measureKeys, measureStream, publishers, type EventRow, type Series, type Source } from './catalogue.ts';
 import { localDay } from './dates.ts';
-import { streamsFor } from './sync.service.ts';
 import { isReviewedSource, reviewedDecisions } from './central-banks.ts';
 import { eq } from 'drizzle-orm';
 import { calendarSyncState } from '../../db/schemas/calendar-sync-state.schema.ts';
-import { forexFactory, readMarketEvents } from './forexfactory.ts';
+import { forexFactory, readMarketEvents, readMarketOfficialEvents } from './forexfactory.ts';
+import { enrichMarketEvents } from './market-enrichment.ts';
 
 function present(row: EventRow, zone: string, now: Date) {
   const series = catalogue[row.seriesKey as Series];
@@ -79,7 +79,8 @@ export function createCalendarController(db: Database, sources: Source[]): Reque
         });
         return { ...health(source), institution, url, licence, notice, coverage };
       }),
-      figureStreams: streamsFor(sources).map(health),
+      figureStreams: measureKeys.filter(key => sources.includes(catalogue[measures[key].series].source))
+        .map(key => ({ ...health(measureStream(key)), stream: key })),
     };
     if (query.id && !events.length) {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Calendar event not found.' } });
@@ -89,7 +90,7 @@ export function createCalendarController(db: Database, sources: Source[]): Reque
   };
 }
 
-export function createMarketEventsController(db: Database): RequestHandler {
+export function createMarketEventsController(db: Database, sources: Source[] = []): RequestHandler {
   return async (req, res) => {
     const now = new Date();
     const query = validateQuery(req.query, undefined, now);
@@ -97,10 +98,12 @@ export function createMarketEventsController(db: Database): RequestHandler {
       res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Invalid calendar range or time zone.' } });
       return;
     }
-    const [[state], rows] = await Promise.all([
-      db.select().from(calendarSyncState).where(eq(calendarSyncState.stream, forexFactory.stream)),
-      readMarketEvents(db, query),
-    ]);
+    const { state, rows, official } = await db.transaction(async (tx) => {
+      const [state] = await tx.select().from(calendarSyncState).where(eq(calendarSyncState.stream, forexFactory.stream));
+      const rows = await readMarketEvents(tx, query);
+      const official = rows.length > 500 ? [] : await readMarketOfficialEvents(tx, query, sources);
+      return { state, rows, official };
+    }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
     if (!state?.lastSuccess) {
       res.status(503).json({ error: { code: 'CALENDAR_UNAVAILABLE', message: 'No market forecast snapshot is available.' } });
       return;
@@ -111,9 +114,9 @@ export function createMarketEventsController(db: Database): RequestHandler {
     }
     const { institution, url, licence, notice } = forexFactory;
     res.json({
-      events: rows.map((row) => ({
+      events: enrichMarketEvents(rows, official, sources, now).map((row) => ({
         id: row.id, title: row.title, currency: row.currency, impact: row.impact, scheduledAt: row.scheduledAt.toISOString(),
-        displayDate: localDay(row.scheduledAt, query.timeZone), forecast: row.forecast, previous: row.previous,
+        displayDate: localDay(row.scheduledAt, query.timeZone), forecast: row.forecast, previous: row.previous, enrichment: row.enrichment,
       })),
       meta: {
         serverNow: now, timeZone: query.timeZone, supported: query.supported, range: { from: query.from, to: query.to },

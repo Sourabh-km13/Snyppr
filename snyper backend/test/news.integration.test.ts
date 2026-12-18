@@ -24,7 +24,7 @@ test('news routes enforce access and use the latest bounded snapshot', async (t)
     db, accessSecret: Buffer.alloc(32, 2), rateSecret: Buffer.alloc(32, 3),
     issuer: 'https://app.example.test', adminPolicy: { development: true },
   });
-  const newsRouter = createNewsRouter(db, sessions, ['fed-policy', 'ecb-press']);
+  const newsRouter = createNewsRouter(db, sessions, ['fed-policy', 'ecb-press', 'statcan-prices', 'statcan-retail', 'census-indicators']);
   const app = createApp({ logger, newsRouter, checkDatabase: () => pool.query('SELECT 1') });
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
@@ -97,6 +97,20 @@ test('news routes enforce access and use the latest bounded snapshot', async (t)
   assert.equal(stored?.lastModified, validators.lastModified);
   await db.transaction((tx) => trimNews(tx, now));
   assert.equal((await db.select().from(newsItems)).length, 3);
+
+  const atom = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Consumer prices</title><link href="https://www.statcan.gc.ca/daily-quotidien/example.htm"/><id>same-release</id><updated>${now.toISOString()}</updated></entry></feed>`;
+  const census = (published: Date) => `<item><title>Retail sales</title><link>https://www.census.gov/retail/index.html</link><guid>retail</guid><pubDate>${published.toUTCString()}</pubDate></item>`;
+  const rss = `<rss version="2.0"><channel>${census(now)}${census(new Date(+now - 30 * 86400000))}${census(new Date(+now - 91 * 86400000))}</channel></rss>`;
+  assert.equal(await syncNewsDue(db, logger, ['statcan-prices', 'statcan-retail', 'census-indicators'], async feed => ({
+    status: 'ok', body: feed === 'census-indicators' ? rss : atom, etag: null, lastModified: null,
+  }), new AbortController().signal), true);
+  const canada = await (await get('?source=statcan', token)).json();
+  assert.equal(canada.items.length, 1);
+  assert.equal(canada.items[0]?.title, 'Consumer prices');
+  assert.equal(canada.items[0]?.currency, 'CAD');
+  const recurring = await (await get('?source=census', token)).json();
+  assert.equal(recurring.items.length, 2);
+  assert.ok(recurring.items.every((item: { title: string }) => item.title === 'Retail sales'));
 
   await db.update(planFeatures).set({ enabled: false }).where(and(
     eq(planFeatures.featureKey, 'market_news'), eq(planFeatures.planCode, 'FREE'),

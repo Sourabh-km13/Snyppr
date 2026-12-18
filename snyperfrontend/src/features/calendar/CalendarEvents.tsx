@@ -25,14 +25,14 @@ export function timing(event: CalendarEvent, zone: string) {
   return event.scheduledAt ? formatTime(event.scheduledAt, zone) : 'Time TBC';
 }
 
-const importanceLevel = { low: 1, medium: 2, high: 3 } as const;
 const importanceName = { low: 'Low', medium: 'Medium', high: 'High' } as const;
 
 export function Importance({ value, showLabel = false, origin = 'editorial' }: { value: CalendarEvent['importance']; showLabel?: boolean; origin?: string }) {
-  const label = importanceName[value] + ' importance';
-  return <span className="mc-importance" data-level={importanceLevel[value]} title={label + ' (' + origin + ' rating)'}>
-    <span className="mc-bars" aria-hidden><i /><i /><i /></span>
-    <span className={showLabel ? undefined : 'sr-only'}>{label}</span>
+  const rating = origin === 'Forex Factory' ? 'impact' : 'importance';
+  const label = importanceName[value] + ' ' + rating;
+  return <span className="mc-importance" data-level={value} title={label + ' (' + origin + ' rating)'}>
+    {showLabel ? label : importanceName[value]}
+    {!showLabel && <span className="sr-only"> {rating}</span>}
   </span>;
 }
 
@@ -161,8 +161,8 @@ export function valueWithUnit(value: string, unit: string) {
   return unit === '%' ? value + '%' : unit ? value + ' ' + unit : value;
 }
 
-const policySources = { USD: 'fed', EUR: 'ecb', CAD: 'boc' } as const;
-const policyInstitutions = { USD: 'Federal Reserve', EUR: 'ECB', CAD: 'Bank of Canada' } as const;
+const policySources = { USD: 'fed', EUR: 'ecb', CAD: 'boc', NZD: 'rbnz' } as const;
+const policyInstitutions = { USD: 'Federal Reserve', EUR: 'ECB', CAD: 'Bank of Canada', NZD: 'Reserve Bank of New Zealand' } as const;
 type PolicyCurrency = keyof typeof policySources;
 
 function RelatedHeadlines({ userId, currency, zone, now }: { userId: string; currency: PolicyCurrency; zone: string; now: number }) {

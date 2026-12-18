@@ -29,6 +29,9 @@ test('accepts the news contract and rejects insecure URLs and unknown sources', 
   assert.deepEqual(newsSchema.parse(snapshot), snapshot);
   assert.equal(newsSchema.safeParse({ ...snapshot, items: [{ ...first, url: first.url.replace('https:', 'http:') }] }).success, false);
   assert.equal(newsSchema.safeParse({ ...snapshot, items: [{ ...first, source: 'unknown' }] }).success, false);
+  assert.equal(newsSchema.safeParse({ ...snapshot, items: [{ ...first, source: 'rbnz', currency: 'NZD' }], meta: {
+    ...snapshot.meta, feeds: [{ ...snapshot.meta.feeds[0], source: 'rbnz', feed: 'rbnz-news' }],
+  } }).success, true);
 });
 
 test('groups the same headlines by local day and preserves their order', () => {

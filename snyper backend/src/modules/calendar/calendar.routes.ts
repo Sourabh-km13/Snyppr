@@ -13,6 +13,6 @@ export function createCalendarRouter(db: Database, sessions: SessionService, sou
   router.use(noStore, requireSession(sessions), requireFeature(db, 'economic_calendar'));
   router.get('/events', read);
   router.get('/events/:id', read);
-  if (marketEvents) router.get('/market-events', createMarketEventsController(db));
+  if (marketEvents) router.get('/market-events', createMarketEventsController(db, sources));
   return router;
 }

@@ -46,6 +46,7 @@ function CalendarWorkspace({ userId }: { userId: string }) {
   useLayoutEffect(() => { latestParams.current = params; }, [params]);
   const [preferences, setPreferences] = useCalendarPreferences(userId);
   const [search, setSearch] = useState('');
+  const [todayJump, setTodayJump] = useState(0);
   const [feedback, setFeedback] = useState('');
   const [preview, setPreview] = useState<string>();
   const [clockEvent, setClockEvent] = useState<CalendarEvent>();
@@ -267,7 +268,10 @@ function CalendarWorkspace({ userId }: { userId: string }) {
             </div>
             <div className="mc-actions" role="group" aria-label="Calendar dates">
               <button className="mc-icon" type="button" aria-label="Previous range" disabled={calendarRange.from <= supported.from} onClick={() => move(-1)}><ChevronLeft size={18} /></button>
-              <button className="mc-control" type="button" onClick={() => pick(today)}>Today</button>
+              <button className="mc-control" type="button" onClick={() => {
+                pick(today);
+                if (forecasts) setTodayJump(count => count + 1);
+              }}>{forecasts ? 'Jump to today' : 'Today'}</button>
               <button className="mc-icon" type="button" aria-label="Next range" disabled={calendarRange.to >= supported.to} onClick={() => move(1)}><ChevronRight size={18} /></button>
               <button className="mc-icon" type="button" aria-label="Refresh calendar" disabled={(forecasts ? market : range).isFetching}
                 onClick={() => { if (forecasts) void market.refetch(); void range.refetch(); if (!includesOutlook) void outlook.refetch(); if (validId) void detail.refetch(); }}><RefreshCw size={16} /></button>
@@ -334,6 +338,7 @@ function CalendarWorkspace({ userId }: { userId: string }) {
         </section>
 
         {forecasts && <MarketForecasts data={marketData} events={marketFiltered} zone={zone} today={today} now={now}
+          todayJump={todayJump}
           pending={market.isPending} error={market.isError ? marketError(market.error) : null} filtersActive={filtersActive}
           reset={resetFilters} retry={() => { void market.refetch(); }} />}
 

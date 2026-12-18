@@ -1,16 +1,16 @@
 import { z } from 'zod';
 import { canCountDown, localDay, plusDays, type CalendarEvent, type CalendarList } from '../calendar/calendar-model.ts';
 
-export const newsSourceSchema = z.enum(['fed', 'ecb', 'boc']);
+export const newsSourceSchema = z.enum(['fed', 'ecb', 'boc', 'bls', 'bea', 'census', 'eia', 'statcan', 'rbnz', 'ons', 'hmt']);
 export const newsCategorySchema = z.enum(['policy', 'speech', 'press']);
-const feedSchema = z.enum(['fed-policy', 'fed-speeches', 'ecb-press', 'boc-press', 'boc-speeches']);
+const feedSchema = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 const httpsUrl = z.url({ protocol: /^https$/ });
 const sourceSchema = z.object({
   source: newsSourceSchema, institution: z.string(), url: httpsUrl, licence: httpsUrl, notice: z.string(),
 });
 const itemSchema = z.object({
   id: z.uuid(), source: newsSourceSchema, institution: z.string(), category: newsCategorySchema,
-  currency: z.enum(['USD', 'EUR', 'CAD']), title: z.string(), url: httpsUrl, publishedAt: z.iso.datetime(),
+  currency: z.enum(['USD', 'EUR', 'CAD', 'NZD', 'GBP']), title: z.string(), url: httpsUrl, publishedAt: z.iso.datetime(),
 });
 
 export const newsSchema = z.object({

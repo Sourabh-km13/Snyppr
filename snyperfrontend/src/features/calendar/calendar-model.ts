@@ -40,6 +40,13 @@ export const detailSchema = z.object({ event: eventSchema, meta: metaSchema });
 export const marketEventSchema = z.object({
   id: z.uuid(), title: z.string(), currency: z.string(), impact: z.enum(['low', 'medium', 'high', 'holiday']),
   scheduledAt: instant, displayDate: daySchema, forecast: z.string().nullable(), previous: z.string().nullable(),
+  enrichment: z.object({
+    source: z.object({ institution: z.string(), url: https, notice: z.string() }).nullable(),
+    status: z.enum(['unmapped', 'source_only', 'pending', 'unavailable', 'released']),
+    actual: z.string().nullable(), officialPrevious: z.string().nullable(), revisedPrevious: z.string().nullable(),
+    surprise: z.string().nullable(), referencePeriod: z.string().nullable(), asOf: instant.nullable(),
+    preliminary: z.boolean().nullable(), figureUrl: https.nullable(), calculated: z.boolean(),
+  }).optional(),
 });
 export const marketListSchema = z.object({
   events: z.array(marketEventSchema),
@@ -156,6 +163,10 @@ export function matchesMarket(event: MarketEvent, filters: CalendarPreferences, 
   if (filters.currencies.length && !filters.currencies.includes(event.currency)) return false;
   const text = (event.title + ' ' + event.currency).toLowerCase();
   return search.trim().toLowerCase().split(/\s+/).every(word => text.includes(word));
+}
+
+export function forecastJumpDay(events: readonly Pick<MarketEvent, 'displayDate'>[], today: string) {
+  return events.map(event => event.displayDate).filter(day => day >= today).sort()[0];
 }
 
 export function referenceLabel(period: string) {

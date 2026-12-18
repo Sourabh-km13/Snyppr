@@ -14,6 +14,10 @@
 .news-filter-label, .news-lead-label { color: var(--desk-muted); font-size: var(--mc-fs-label); line-height: 1.125rem; font-weight: 500; }
 .news-filter .motion-tabs { min-width: 0; }
 .news-filter .motion-tab { flex: none; }
+.news-source-select { background: var(--desk-panel); color: var(--desk-text); max-width: 100%; }
+.news-releases .mc-market-scroll { max-height: 26rem; }
+.news-releases .mc-market-table :is(th, td) { padding-inline: .375rem; }
+.news-releases .mc-market-table td:nth-child(4) { min-width: 8rem; }
 
 .news-lead {
   position: relative; display: grid; gap: .5rem; min-width: 0; padding: 1.5rem;
@@ -84,6 +88,7 @@
 @media (max-width: 760px) {
   .mc.news-page { --news-gutter: 1rem; gap: .75rem; }
   .news-lead { padding: 1rem; }
+  .news-releases .mc-market-scroll { max-height: 14rem; }
 }
 @media (max-width: 640px) {
   .news-header { display: grid; }

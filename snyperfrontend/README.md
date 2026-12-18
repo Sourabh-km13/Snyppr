@@ -46,11 +46,13 @@ The session clock uses conventional local FX hours for Sydney, Tokyo, London and
 
 In Forecasts, a compact next-seven-days outlook appears above the session clock, with the highest-priority confirmed official release, countdown and market context.
 
+The Forecasts table shows linked publishers for recognized events and latest available actuals, forecast differences and official previous revisions when the backend has matched observations. Missing figures stay blank. **Jump to today** returns to the current week and focuses today's rows, or the next available day under the active filters. Impact levels use visible High, Medium and Low labels across calendar views. See the [calendar enrichment coverage and refresh policy](../snyper%20backend/docs/CALENDAR.md#forex-factory-forecasts-opt-in-rights-unresolved).
+
 Run `npm run test:calendar` with Node 24 for date, filter, status and session calculations.
 
 ## Market news
 
-The signed-in Market news page uses the [market news API](../snyper%20backend/docs/NEWS.md) for Fed, ECB and Bank of Canada headlines. It features a recent policy release when available, with the remaining headlines grouped by day in the calendar's display time zone. Headlines link to the original publisher, and readers can load older headlines in groups of 40. Source and type filters persist for each account on this device. The page refreshes every minute while open and holds newly fetched headlines until the reader chooses to show them.
+The signed-in Market news page uses the [market news API](../snyper%20backend/docs/NEWS.md) for the configured official economic and central-bank feeds. It features a recent policy release when available, with the remaining headlines grouped by day in the calendar's display time zone. The header counts today's loaded headlines for the selected filters. Headlines link to the original publisher, and readers can expand the latest 100 in groups of 40. Source and type filters persist for each account on this device. The page refreshes every minute while open and holds newly fetched headlines until the reader chooses to show them. Today's releases shows all impact levels from the opted-in Forex Factory forecast feed and linked official actuals when available, falling back to the official calendar when the forecast feed is unavailable.
 
 Run `npm run test:news` with Node 24 for the response contract, local-day grouping and headline updates.
 

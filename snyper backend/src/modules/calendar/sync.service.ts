@@ -4,9 +4,9 @@ import type { Logger } from 'pino';
 import type { Database, Transaction } from '../../db/client.ts';
 import type { Coverage } from '../../db/schemas/calendar-sync-state.schema.ts';
 import { claimStream, finishStream, normalize, saveFigures, saveSchedule, trimHistory } from './calendar.repository.ts';
-import { catalogue, measureKeys, measures, type Measure, type Source } from './catalogue.ts';
+import { catalogue, measureStreams, measures, onsFigureTitles, type Measure, type Source } from './catalogue.ts';
 import { parseSubscription } from './ical.ts';
-import { parseFigures } from './figures.ts';
+import { parseCpiBatch, parseFigures } from './figures.ts';
 import { parseFed, parsePetroleum } from './us-schedules.ts';
 import { transportDetail, UpstreamError, type FredResponses, type Reader } from './reader.ts';
 import { isReviewedSource, parseReviewed } from './central-banks.ts';
@@ -27,7 +27,7 @@ export function schedule(source: Source, body: string | FredResponses, now: Date
 }
 
 export function streamsFor(sources: Source[]) {
-  return measureKeys.filter((key) => sources.includes(catalogue[measures[key].series].source));
+  return measureStreams.filter((key) => sources.includes(catalogue[measures[key].series].source));
 }
 
 type Stream = Source | Measure | 'forexfactory' | 'retention';
@@ -54,9 +54,12 @@ async function runStream(db: Database, logger: Logger, stream: Stream, read: Rea
     } else if (Object.hasOwn(measures, stream)) {
       const key = stream as Measure;
       if (typeof body !== 'string') throw new UpstreamError('format');
-      const figures = parseFigures(key, body);
-      count = figures.values.size;
-      write = (tx) => saveFigures(tx, key, figures, now);
+      const batch = key === 'CUUR0000SA0' ? parseCpiBatch(body) : [{ key, figures: parseFigures(key, body) }];
+      count = batch.reduce((sum, item) => sum + item.figures.values.size, 0);
+      write = async (tx) => {
+        for (const item of batch) await saveFigures(tx, item.key, item.figures, now);
+        return [];
+      };
     } else if (stream === 'forexfactory') {
       if (typeof body !== 'string') throw new UpstreamError('format');
       const rows = parseForexFactory(body);
@@ -81,7 +84,7 @@ async function runStream(db: Database, logger: Logger, stream: Stream, read: Rea
     const transport = stage === 'network' && (!upstream || code === 'fred_request_failed');
     const detail = upstream ? error.detail : transport ? transportDetail(error) : undefined;
     const minimum = ['http_401', 'http_403'].includes(code) ? 24 * hour
-      : Object.hasOwn(measures, stream) && stream !== 'D7G7' ? 4 * hour : 15 * 60000;
+      : Object.hasOwn(measures, stream) && !Object.hasOwn(onsFigureTitles, stream) ? 4 * hour : 15 * 60000;
     const delay = Math.max(minimum, wait, Math.min(transport ? hour : 6 * hour, 900000 * 2 ** Math.min(lease.failures, 5)));
     await finishStream(db, lease, delay + Math.floor(Math.random() * 60000), (detail ? code + ':' + detail : code).slice(0, 40));
     logger.warn({ stream, code, detail, failures: lease.failures + 1, retryMinutes: Math.round(delay / 60000) },

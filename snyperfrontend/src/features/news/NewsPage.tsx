@@ -3,8 +3,9 @@ import { ArrowRight, ArrowUpRight, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AnimatedTabs } from '@/components/motion/AnimatedTabs';
 import { useAuthStore } from '../../state/useAuthStore';
-import { calendarDenied, useCalendarNow, useCalendarPreferences, useCalendarRange } from '../calendar/use-calendar';
+import { calendarDenied, marketError, useCalendarNow, useCalendarPreferences, useCalendarRange, useMarketEvents } from '../calendar/use-calendar';
 import { ReleaseTable } from '../calendar/ReleaseTable';
+import { MarketForecasts } from '../calendar/MarketForecasts';
 import { deviceZone, formatDay, formatTime, localDay, plusDays } from '../calendar/calendar-model';
 import '../calendar/calendar.css';
 import {
@@ -14,14 +15,11 @@ import {
 import { newsError, useNews, useNewsPreferences } from './use-news';
 import './news.css';
 
-const sources = { all: 'All', fed: 'Fed', ecb: 'ECB', boc: 'Bank of Canada' } as const;
+const sources: Record<NewsPreferences['source'], string> = { all: 'All sources', fed: 'Fed', ecb: 'ECB', boc: 'Bank of Canada',
+  bls: 'BLS', bea: 'BEA', census: 'U.S. Census', eia: 'EIA', statcan: 'Statistics Canada', rbnz: 'RBNZ', ons: 'ONS', hmt: 'HM Treasury' };
 const types = { all: 'All', policy: 'Policy', speech: 'Speeches', press: 'Press' } as const;
-const filterSources = { all: 'any source', fed: 'the Fed', ecb: 'the ECB', boc: 'the Bank of Canada' };
 const filterTypes = { all: 'headlines', policy: 'policy releases', speech: 'speeches', press: 'press releases' };
-const feedLabels: Record<NewsResponse['meta']['feeds'][number]['feed'], string> = {
-  'fed-policy': 'Fed policy', 'fed-speeches': 'Fed speeches', 'ecb-press': 'ECB press',
-  'boc-press': 'Bank of Canada press', 'boc-speeches': 'Bank of Canada speeches',
-};
+const feedLabel = (feed: NewsResponse['meta']['feeds'][number]) => `${sources[feed.source]} ${feed.feed.slice(feed.source.length + 1).replace(/-/g, ' ')}`;
 const pageSize = 40;
 const shortDay = { weekday: 'short', day: 'numeric', month: 'short' } as const;
 const fullDay = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } as const;
@@ -92,7 +90,7 @@ function Headlines({ data, category, source, zone, now, setCategory, setSource, 
           <button type="button" className="mc-control" onClick={reveal}>{announcement}</button>
         </div>}
         {!visible.length && <div className="mc-placeholder news-list-state">
-          <p>No {filterTypes[category]} from {filterSources[source]} in this feed.</p>
+          <p>No {filterTypes[category]} from {source === 'all' ? 'any source' : sources[source]} in this feed.</p>
           {category !== 'all' ? <button type="button" className="mc-control" onClick={() => setCategory('all')}>Show all types</button>
             : source !== 'all' && <button type="button" className="mc-control" onClick={() => setSource('all')}>Show all sources</button>}
         </div>}
@@ -145,16 +143,27 @@ function NewsSkeleton() {
 
 function DailyReleases({ now, zone }: { now: number; zone: string }) {
   const today = localDay(now, zone);
-  const query = useCalendarRange({ from: today, to: plusDays(today, 1) }, zone);
+  const range = { from: today, to: plusDays(today, 1) };
+  const query = useCalendarRange(range, zone);
+  const market = useMarketEvents(range, zone, true);
+  const marketData = calendarDenied(market.error) ? undefined : market.data;
   if (calendarDenied(query.error)) return null;
-  const events = dailyReleases(query.data?.events ?? [], today, 'medium');
+  const events = dailyReleases(query.data?.events ?? [], today, 'all');
+  const marketEvents = marketData?.events.filter(event => event.displayDate === today) ?? [];
   return <section className="mc-panel news-releases" aria-label="Daily economic releases">
-    <header className="mc-panel-head"><div><h2>Today's releases</h2><p className="mc-muted">{zone}</p></div>
+    <header className="mc-panel-head"><div><h2>Today's releases</h2><p className="mc-muted">{marketData ? marketEvents.length : events.length} listed · {zone}</p></div>
       <Link className="mc-control" to="/calendar">Full calendar <ArrowRight size={16} aria-hidden /></Link>
     </header>
-    {query.isError && <p className="mc-placeholder" role="alert">Calendar refresh failed. <button className="mc-control" onClick={() => void query.refetch()}>Retry</button></p>}
-    {query.isPending ? <p className="mc-placeholder" role="status">Loading releases…</p>
-      : events.length ? <ReleaseTable events={events} zone={zone} /> : query.data && <p className="mc-placeholder">No medium or high impact releases today.</p>}
+    {marketData ? <MarketForecasts embedded data={marketData} events={marketEvents} zone={zone} today={today} now={now} todayJump={0}
+      pending={market.isPending} error={market.isError ? marketError(market.error) : null} filtersActive={false}
+      retry={() => { void market.refetch(); }} /> : <>
+      {market.isPending ? <p className="mc-placeholder" role="status">Loading market releases…</p> : <>
+        {market.isError && <p className="mc-market-jump-note">Forecast feed unavailable; showing official calendar releases.</p>}
+        {query.isError && <p className="mc-placeholder" role="alert">Calendar refresh failed. <button className="mc-control" onClick={() => void query.refetch()}>Retry</button></p>}
+        {query.isPending ? <p className="mc-placeholder" role="status">Loading releases…</p>
+          : events.length ? <ReleaseTable events={events} zone={zone} /> : query.data && <p className="mc-placeholder">No official releases listed for today.</p>}
+      </>}
+    </>}
   </section>;
 }
 
@@ -163,8 +172,11 @@ function NewsWorkspace({ userId }: { userId: string }) {
   const [calendar] = useCalendarPreferences(userId);
   const zone = calendar.zone ?? deviceZone();
   const now = useCalendarNow();
-  const query = useNews(userId, preferences.source);
+  const query = useNews(userId, preferences.source, 100);
   const data = calendarDenied(query.error) ? undefined : query.data;
+  const today = localDay(now, zone);
+  const todayCount = data?.items.filter(item => localDay(Date.parse(item.publishedAt), zone) === today
+    && (preferences.category === 'all' || item.category === preferences.category)).length;
   const delayed = data?.meta.feeds.filter(feed => feed.freshness !== 'fresh' || feed.degraded) ?? [];
   const live = query.isSuccess && !!data?.meta.feeds.length && !delayed.length;
   const refresh = () => { if (!query.isFetching) void query.refetch(); };
@@ -182,7 +194,7 @@ function NewsWorkspace({ userId }: { userId: string }) {
       </div>
       <div className="news-status">
         {(data || query.isError) && <span className="news-freshness" data-live={live}>
-          {live ? 'Live' : 'Delayed'}{delayed.length > 0 && <span title={delayed.map(feed => feedLabels[feed.feed]).join(', ')}>{' · ' + (delayed.length > 2 ? delayed.length + ' feeds' : delayed.map(feed => feedLabels[feed.feed]).join(', '))}</span>}
+          {live ? 'Live' : 'Delayed'}{delayed.length > 0 && <span title={delayed.map(feedLabel).join(', ')}>{' · ' + (delayed.length > 2 ? delayed.length + ' feeds' : delayed.map(feedLabel).join(', '))}</span>}
         </span>}
         {data && <time dateTime={new Date(query.dataUpdatedAt).toISOString()}>Updated {formatTime(query.dataUpdatedAt, zone)}</time>}
         <button type="button" className="mc-icon" aria-label="Refresh headlines" aria-disabled={query.isFetching} onClick={refresh}>
@@ -195,9 +207,14 @@ function NewsWorkspace({ userId }: { userId: string }) {
     <div className="news-main">
     {!data && query.isError && error}
     <section className="mc-panel news-archive" aria-labelledby="news-archive-title">
-    <header className="mc-panel-head"><h2 id="news-archive-title">Central bank headlines</h2></header>
+    <header className="mc-panel-head"><div><h2 id="news-archive-title">Market headlines</h2>{todayCount !== undefined && <p className="mc-muted">{todayCount} {todayCount === 1 ? 'headline' : 'headlines'} today</p>}</div><a className="mc-control" href="https://www.forexfactory.com/news" target="_blank" rel="noreferrer">Forex Factory <ArrowUpRight size={16} aria-hidden /></a></header>
     <div className="news-toolbar">
-      <NewsFilter label="Source" options={sources} value={preferences.source} onChange={setSource} />
+      <div className="news-filter"><label className="news-filter-label" htmlFor="news-source-filter">Source</label>
+        <select id="news-source-filter" className="mc-control news-source-select" value={preferences.source} onChange={event => setSource(event.target.value as NewsPreferences['source'])}>
+          {(Object.entries(sources) as [NewsPreferences['source'], string][]).filter(([key]) => key === 'all' || key === preferences.source || !data || data.meta.sources.some(source => source.source === key))
+            .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </div>
       <NewsFilter label="Type" options={types} value={preferences.category} onChange={setCategory} />
     </div>
 

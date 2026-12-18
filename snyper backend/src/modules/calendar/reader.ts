@@ -1,4 +1,4 @@
-import { fredReleaseIds, measures, publishers, type Measure, type Source } from './catalogue.ts';
+import { cpiBatchIds, fredReleaseIds, measures, onsFigureTitles, publishers, type Measure, type Source } from './catalogue.ts';
 import { scheduleWindow } from './dates.ts';
 import { forexFactory } from './forexfactory.ts';
 
@@ -30,9 +30,10 @@ export function retryAfterMs(headers: Headers) {
 }
 
 export function calendarReader(agent: string, fredApiKey?: string): Reader {
-  async function readText(url: string | URL, allowed: string[], signal: AbortSignal) {
+  async function readText(url: string | URL, allowed: string[], signal: AbortSignal, jsonBody?: string) {
     const response = await fetch(url, {
-      headers: { 'User-Agent': agent }, redirect: 'error',
+      headers: { 'User-Agent': agent, ...(jsonBody ? { 'Content-Type': 'application/json' } : {}) }, redirect: 'error',
+      ...(jsonBody ? { method: 'POST', body: jsonBody } : {}),
       signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     });
     const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
@@ -74,10 +75,12 @@ export function calendarReader(agent: string, fredApiKey?: string): Reader {
       return { usCpi, jobs };
     }
     if (stream === forexFactory.stream) return readText(forexFactory.feed, ['application/json'], signal);
+    if (stream === 'CUUR0000SA0') return readText('https://api.bls.gov/publicAPI/v1/timeseries/data/', ['application/json'], signal,
+      JSON.stringify({ seriesid: cpiBatchIds }));
     const schedule = Object.hasOwn(publishers, stream);
     const url = schedule ? publishers[stream as Source].feed : measures[stream as Measure].url;
     if (url === null) throw new Error('Reviewed schedules have no feed');
-    const allowed = stream === 'D7G7' ? ['application/octet-stream', 'text/csv']
+    const allowed = Object.hasOwn(onsFigureTitles, stream) ? ['application/octet-stream', 'text/csv']
       : !schedule || stream === 'fed' ? ['application/json']
       : ['bea', 'ons', 'eurostat'].includes(stream) ? ['text/calendar', 'text/plain'] : ['text/html'];
     return readText(url, allowed, signal);

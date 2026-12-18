@@ -124,9 +124,33 @@ export const fredReleaseIds = { usCpi: 10, jobs: 50 } as const;
 const blsApi = 'https://api.bls.gov/publicAPI/v1/timeseries/data/';
 export const measures = {
   D7G7: { series: 'ukCpi', label: 'All-items CPI, annual change', unit: '%', url: 'https://www.ons.gov.uk/generator?format=csv&uri=%2Feconomy%2Finflationandpriceindices%2Ftimeseries%2Fd7g7%2Fmm23' },
+  D7OE: { series: 'ukCpi', label: 'All-items CPI, monthly change', unit: '%', url: 'https://www.ons.gov.uk/generator?format=csv&uri=%2Feconomy%2Finflationandpriceindices%2Ftimeseries%2Fd7oe%2Fmm23' },
+  DKO8: { series: 'ukCpi', label: 'Core CPI, annual change', unit: '%', url: 'https://www.ons.gov.uk/generator?format=csv&uri=%2Feconomy%2Finflationandpriceindices%2Ftimeseries%2Fdko8%2Fmm23' },
   CUUR0000SA0: { series: 'usCpi', label: 'CPI-U, all items, US city average, unadjusted (1982–84 = 100)', unit: 'index points', url: blsApi + 'CUUR0000SA0' },
+  usCpiAnnual: { series: 'usCpi', label: 'All-items CPI, annual change, unadjusted', unit: '%', url: blsApi + 'CUUR0000SA0' },
+  usCpiMonthly: { series: 'usCpi', label: 'All-items CPI, monthly change, seasonally adjusted', unit: '%', url: blsApi + 'CUSR0000SA0' },
+  usCoreCpiAnnual: { series: 'usCpi', label: 'CPI excluding food and energy, annual change, unadjusted', unit: '%', url: blsApi + 'CUUR0000SA0L1E' },
+  usCoreCpiMonthly: { series: 'usCpi', label: 'CPI excluding food and energy, monthly change, seasonally adjusted', unit: '%', url: blsApi + 'CUSR0000SA0L1E' },
   CES0000000001: { series: 'jobs', label: 'Nonfarm payrolls, monthly change, seasonally adjusted', unit: 'thousand jobs', url: blsApi + 'CES0000000001' },
   LNS14000000: { series: 'jobs', label: 'Unemployment rate, seasonally adjusted', unit: '%', url: blsApi + 'LNS14000000' },
 } as const;
 export type Measure = keyof typeof measures;
 export const measureKeys = Object.keys(measures) as Measure[];
+export const onsFigureTitles = {
+  D7G7: 'CPI ANNUAL RATE 00: ALL ITEMS ',
+  D7OE: 'CPI MONTHLY RATE 00: ALL ITEMS ',
+  DKO8: 'CPI 12mth: Excluding Energy, food, alcoholic beverages & tobacco ',
+} as const;
+
+// One leased BLS request supplies the index and the four comparable CPI changes.
+export const cpiChanges = {
+  usCpiAnnual: { id: 'CUUR0000SA0', months: 12 },
+  usCpiMonthly: { id: 'CUSR0000SA0', months: 1 },
+  usCoreCpiAnnual: { id: 'CUUR0000SA0L1E', months: 12 },
+  usCoreCpiMonthly: { id: 'CUSR0000SA0L1E', months: 1 },
+} as const;
+export type CpiChange = keyof typeof cpiChanges;
+export const cpiBatchKeys = ['CUUR0000SA0', ...Object.keys(cpiChanges)] as Measure[];
+export const cpiBatchIds = [...new Set(Object.values(cpiChanges).map(change => change.id))];
+export const measureStream = (key: Measure): Measure => Object.hasOwn(cpiChanges, key) ? 'CUUR0000SA0' : key;
+export const measureStreams = [...new Set(measureKeys.map(measureStream))];

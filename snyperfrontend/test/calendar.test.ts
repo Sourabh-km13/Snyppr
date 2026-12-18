@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   calendarOutlook, canCountDown, countdown, referenceLabel, statusText, coverageOf, defaultFilters, eventSchema, formatTime, localDay, matches, monthRange, plusDays, shiftMonth, weekStart,
-  figureChange, firstUpcoming, marketListSchema, matchesMarket, type CalendarEvent, type CalendarMeta, type CalendarPreferences,
+  figureChange, firstUpcoming, forecastJumpDay, marketListSchema, matchesMarket, type CalendarEvent, type CalendarMeta, type CalendarPreferences,
 } from '../src/features/calendar/calendar-model.ts';
 import { fxOpen, sessionDay, weekendReopen } from '../src/features/calendar/sessions.ts';
 
@@ -155,6 +155,12 @@ test('market forecasts parse strictly and use the shared importance and currency
   const range = { from: '2026-12-14', to: '2026-12-21' };
   const meta = { serverNow: '2026-12-17T12:00:00.000Z', timeZone: 'UTC', supported: range, range, source };
   assert.equal(marketListSchema.safeParse({ events: [row], meta }).success, true);
+  const enriched = { ...row, enrichment: { status: 'released', source: { institution: 'Example official publisher', url: 'https://example.test/release', notice: 'Source notice' },
+    actual: '4.25%', officialPrevious: '4.0%', revisedPrevious: null, surprise: '0 pp', referencePeriod: '2026-11', asOf: meta.serverNow,
+    preliminary: false, figureUrl: 'https://example.test/series', calculated: false } };
+  const parsed = marketListSchema.parse({ events: [enriched], meta });
+  assert.equal(parsed.events[0]?.enrichment?.actual, '4.25%');
+  assert.equal(marketListSchema.safeParse({ events: [{ ...enriched, enrichment: { ...enriched.enrichment, figureUrl: 'http://example.test' } }], meta }).success, false);
   assert.equal(marketListSchema.safeParse({ events: [{ ...row, impact: 'extreme' }], meta }).success, false);
   const filters: CalendarPreferences = { ...defaultFilters, minimum: 'medium', mode: 'simple', view: 'forecasts', zone: null };
   assert.equal(matchesMarket(row, filters, ''), true);
@@ -164,4 +170,12 @@ test('market forecasts parse strictly and use the shared importance and currency
   assert.equal(matchesMarket(row, { ...filters, currencies: ['USD'] }, ''), false);
   assert.equal(matchesMarket(row, filters, 'bank gbp'), true);
   assert.equal(matchesMarket(row, filters, 'cpi'), false);
+});
+
+test('forecast jump selects today or the next available day in the filtered range', () => {
+  const events = [{ displayDate: '2026-12-18' }, { displayDate: '2026-12-14' }, { displayDate: '2026-12-16' }];
+  assert.equal(forecastJumpDay(events, '2026-12-16'), '2026-12-16');
+  assert.equal(forecastJumpDay(events, '2026-12-17'), '2026-12-18');
+  assert.equal(forecastJumpDay(events, '2026-12-19'), undefined);
+  assert.equal(forecastJumpDay([], '2026-12-16'), undefined);
 });

@@ -1,6 +1,8 @@
-import { and, asc, gte, lt, lte, notInArray, sql } from 'drizzle-orm';
+import { and, asc, gte, inArray, lt, lte, notInArray, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.ts';
 import { marketEvents } from '../../db/schemas/market-events.schema.ts';
+import { economicEvents } from '../../db/schemas/economic-events.schema.ts';
+import type { Source } from './catalogue.ts';
 import { startOfDay, type CalendarQuery } from './calendar.validator.ts';
 
 // Opt-in third-party source. Forex Factory grants no redistribution rights (see docs/CALENDAR.md).
@@ -69,8 +71,15 @@ export function trimMarketEvents(tx: Transaction, before: Date) {
   return tx.delete(marketEvents).where(lt(marketEvents.scheduledAt, before));
 }
 
-export function readMarketEvents(db: Database, query: CalendarQuery) {
+export function readMarketEvents(db: Database | Transaction, query: CalendarQuery) {
   return db.select().from(marketEvents).where(and(
     gte(marketEvents.scheduledAt, startOfDay(query.from, query.timeZone)), lt(marketEvents.scheduledAt, startOfDay(query.to, query.timeZone)),
   )).orderBy(asc(marketEvents.scheduledAt), asc(marketEvents.currency), asc(marketEvents.title), asc(marketEvents.id)).limit(501);
+}
+
+export function readMarketOfficialEvents(db: Database | Transaction, query: CalendarQuery, sources: Source[]) {
+  if (!sources.length) return Promise.resolve([]);
+  return db.select().from(economicEvents).where(and(inArray(economicEvents.source, sources),
+    gte(economicEvents.scheduledAt, startOfDay(query.from, query.timeZone)),
+    lt(economicEvents.scheduledAt, startOfDay(query.to, query.timeZone))));
 }

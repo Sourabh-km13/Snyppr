@@ -1,5 +1,5 @@
 import { retryAfterMs, UpstreamError } from '../calendar/reader.ts';
-import { newsFeeds, type NewsFeed } from './news.catalogue.ts';
+import { feedDetails, type NewsFeed } from './news.catalogue.ts';
 
 export type NewsValidators = { etag: string | null; lastModified: string | null };
 
@@ -10,10 +10,11 @@ const mediaTypes = ['application/rss+xml', 'application/atom+xml', 'application/
 
 export function newsReader(agent: string): NewsReader {
   return async (feed, validators, signal) => {
-    const headers = new Headers({ 'User-Agent': agent });
+    const details = feedDetails(feed);
+    const headers = new Headers({ 'User-Agent': details.source === 'rbnz' ? 'RBNZ-Automated-Agent/Snyppr/NewsCollector' : agent });
     if (validators.etag) headers.set('If-None-Match', validators.etag);
     if (validators.lastModified) headers.set('If-Modified-Since', validators.lastModified);
-    const response = await fetch(newsFeeds[feed].url, {
+    const response = await fetch(details.url, {
       headers, redirect: 'error',
       signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     });
@@ -32,7 +33,9 @@ export function newsReader(agent: string): NewsReader {
     }
     let body: string;
     try {
-      body = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+      const bytes = Buffer.concat(chunks);
+      const encoding = details.encoding && /encoding\s*=\s*['"]ISO-8859-1['"]/i.test(bytes.subarray(0, 160).toString('ascii')) ? details.encoding : 'utf-8';
+      body = new TextDecoder(encoding, { fatal: true }).decode(bytes);
     } catch {
       throw new UpstreamError('format');
     }

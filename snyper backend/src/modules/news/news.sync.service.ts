@@ -1,7 +1,7 @@
 import type { Logger } from 'pino';
 import type { Database, Transaction } from '../../db/client.ts';
 import { transportDetail, UpstreamError } from '../calendar/reader.ts';
-import type { NewsFeed } from './news.catalogue.ts';
+import { feedDetails, type NewsFeed } from './news.catalogue.ts';
 import { parseFeed } from './news.parser.ts';
 import type { NewsReader, NewsValidators } from './news.reader.ts';
 import { claimFeed, finishFeed, saveItems, trimNews } from './news.repository.ts';
@@ -25,7 +25,8 @@ async function syncFeed(db: Database, logger: Logger, feed: NewsFeed | 'retentio
       signal.throwIfAborted();
       if (response.status === 'ok') {
         stage = 'format';
-        const rows = parseFeed(feed, response.body, new Date());
+        const now = new Date();
+        const rows = parseFeed(feed, response.body, now).filter(row => +row.publishedAt >= +now - 90 * 86400000);
         count = rows.length;
         validators = { etag: response.etag, lastModified: response.lastModified };
         write = (tx) => saveItems(tx, rows);
@@ -33,7 +34,8 @@ async function syncFeed(db: Database, logger: Logger, feed: NewsFeed | 'retentio
     }
     signal.throwIfAborted();
     stage = 'reconciliation';
-    const delay = feed === 'retention' ? 24 * hour : 2 * minute + Math.floor(Math.random() * 15001);
+    const interval = feed === 'retention' ? 24 * hour : (['fed', 'ecb', 'boc'].includes(feedDetails(feed).source) ? 2 : 5) * minute;
+    const delay = interval + (feed === 'retention' ? 0 : Math.floor(Math.random() * 15001));
     const saved = await finishFeed(db, lease, delay, null, write, validators);
     if (saved) logger.info({ feed, count }, 'News feed updated');
     else logger.warn({ feed, code: 'lease_superseded' }, 'News lease superseded');
