@@ -38,6 +38,7 @@ export function SetupTicket({ setup, market, quote, interval, context, detailed,
   const range = Number(setup.entryLow) !== Number(setup.entryHigh);
   const entryPrice = (value: string) => Number(value).toLocaleString(undefined, { maximumFractionDigits: precision });
   const entry = entryPrice(setup.entryLow) + (range ? ' – ' + entryPrice(setup.entryHigh) : '');
+  const observedEntry = setup.events.find(event => event.kind === 'ENTRY')?.price;
   const journeyAvailable = Boolean(setup.releasedAt && !setup.closedAt && toggleJourney);
 
   return <article className="setup-ticket" data-side={setup.direction}>
@@ -47,9 +48,9 @@ export function SetupTicket({ setup, market, quote, interval, context, detailed,
         {setupLabels[setup.state]}
       </span>
     </div>
-    <section className="ticket-entry">
+    <section className="ticket-entry" data-level="entry">
       <div className="ticket-entry-level">
-        <span><span>Entry zone <small>USDT</small></span><span className="ticket-direction"><Arrow size={16} aria-hidden="true" />{setup.direction === 'LONG' ? 'Long' : 'Short'}</span></span>
+        <span><span>Entry zone <small>USDT</small></span><span className="ticket-direction"><Arrow size={18} aria-hidden="true" />{setup.direction === 'LONG' ? 'Long' : 'Short'}</span></span>
         <strong className="ticket-figure">{entry}</strong>
       </div>
       {gauge ? <>
@@ -74,7 +75,7 @@ export function SetupTicket({ setup, market, quote, interval, context, detailed,
           const value = setup[key];
           const ratio = key === 'stop' ? null : rewardMultiple(setup.reference, setup.stop, value);
           const movement = Math.abs(Number(value) - reference) / reference;
-          return <tr key={key} data-level={key === 'stop' ? 'stop' : 'target'}>
+          return <tr key={key} data-level={key}>
             <th scope="row"><span><i aria-hidden="true" className="setup-level-swatch" />{label}</span></th>
             <td className="ticket-level-price">{price(value)}</td>
             <td>{key === 'stop' ? '−' : '+'}{percent(movement)}</td>
@@ -84,11 +85,12 @@ export function SetupTicket({ setup, market, quote, interval, context, detailed,
       </tbody>
     </table>
     <div className="ticket-meta">
+      {observedEntry && <span className="ticket-reference">Observed entry <span>{price(observedEntry)}</span></span>}
       <span className="ticket-reference">Reference entry <span>{price(reference)}</span></span>
       {setup.state === 'WAITING' && setup.deadline && <span className="ticket-trigger">Entry deadline <time dateTime={setup.deadline}>{readableDate(setup.deadline)}</time></span>}
     </div>
     <section className="ticket-thesis">
-      <h3>Why this setup</h3>
+      <h3>AI analysis</h3>
       <p>{explanation.thesis}</p>
     </section>
     <button className="ticket-expand" type="button" aria-expanded={detailed} aria-controls={analysisId} onClick={toggleDetails}>

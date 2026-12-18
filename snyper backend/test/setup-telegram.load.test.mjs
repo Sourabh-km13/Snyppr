@@ -38,7 +38,7 @@ test('one release attempts 1,000 distinct recipients within 120 seconds', { time
     select id, chat, chat, case when chat = 1003 then 98765 else 12345 end, gen_random_uuid(), now(), true, chat <> 1002
     from recipients where chat <> 1004
   `);
-  const setup = createSetupService(db, undefined, config.botId);
+  const setup = createSetupService(db, undefined, undefined, config.botId);
   const draft = await setup.publish(admin, { requestId: randomUUID(), symbol: 'BTCUSDT', direction: 'LONG',
     entryLow: '100', entryHigh: '102', targetOne: '105', targetTwo: '110', stop: '95' });
   async function track() {

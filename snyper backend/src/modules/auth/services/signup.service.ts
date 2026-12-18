@@ -5,10 +5,12 @@ import { createVerifiedUser, findAccountByEmail } from '../repositories/credenti
 import { consumeSignupGrant, insertSignupGrant } from '../repositories/signup-grant.repository.ts';
 import { createOpaqueToken, hashPassword, isOpaqueToken, opaqueTokenHash } from '../utils/credential.util.ts';
 import type { createOtpService } from './otp.service.ts';
+import type { SessionService } from './session.service.ts';
 
 export const signupGrantLifetimeMs = 10 * 60 * 1_000;
 
-export function createSignupService(db: Database, otp: ReturnType<typeof createOtpService>, clock: () => Date) {
+export function createSignupService(db: Database, otp: ReturnType<typeof createOtpService>, clock: () => Date,
+  startSignupSession: SessionService['startSignupSession']) {
   function verifyEmail(email: string, code: string, ip: string) {
     return otp.useCode('SIGNUP', email, code, ip, async (tx, challenge, now) => {
       if (await findAccountByEmail(tx, challenge.email)) return null;
@@ -36,7 +38,8 @@ export function createSignupService(db: Database, otp: ReturnType<typeof createO
       if (!user) throw invalidGrant();
 
       await assignFreeSubscription(tx, user.id, now);
-      return user;
+      const tokens = await startSignupSession(tx, user.id, now);
+      return { id: user.id, tokens };
     });
   }
 

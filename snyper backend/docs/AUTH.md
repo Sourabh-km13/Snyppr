@@ -49,7 +49,7 @@ Email/password authentication, first-time email OTP verification, mandatory full
 
 1. Accept the email address and send a signup OTP through the configured mail provider. A resend invalidates the previous code and preserves broader abuse limits.
 2. Verify and consume the OTP once. Return a cryptographically random, opaque grant in an HttpOnly cookie. Store the grant hash in PostgreSQL with its verified email, signup purpose, and 10-minute expiry. The grant is valid only for signup completion.
-3. Accept the full name, Indian mobile number, and password. Enforce the agreed CSRF checks, validate the grant, and take the email from the grant record. Consume the grant, create the verified user, and assign the default FREE subscription in one transaction. A rollback leaves these changes unapplied. Clear the grant cookie after commit. Normal signin starts after account creation.
+3. Accept the full name, Indian mobile number, and password. Enforce the agreed CSRF checks, validate the grant, and take the email from the grant record. Consume the grant, create the verified USER account, assign the default FREE subscription, and create its standard session in one transaction. A rollback leaves these changes unapplied. After commit, clear the grant cookie and return the access JWT and refresh cookie. The frontend loads the new account and opens the dashboard.
 
 ### Sign-in and session restoration
 
@@ -84,7 +84,7 @@ Paths below are relative to `/api/v1`. The signup and recovery forms use the sam
 | --- | --- | --- |
 | `POST /auth/signup` | Public, `{ email }` | `202` with a generic acknowledgement |
 | `POST /auth/verify-email` | CSRF checks and `{ email, code }` | `204` and a signup grant cookie |
-| `POST /auth/complete-signup` | Signup grant cookie, CSRF checks, and `{ fullName, phone, password }` | `201` with the new user's ID and a cleared grant cookie |
+| `POST /auth/complete-signup` | Signup grant cookie, CSRF checks, and `{ fullName, phone, password }` | `201` with `{ id, accessToken, expiresIn: 900 }`, a refresh cookie, and a cleared grant cookie |
 | `POST /auth/forgot-password` | Public, `{ email }` | `202` with a generic acknowledgement |
 | `POST /auth/reset-password` | Public, `{ email, code, newPassword }` | `204` after consuming the code and revoking all sessions |
 | `POST /auth/signin` | CSRF checks and `{ email, password }` | `200` with `{ accessToken, expiresIn: 900 }` and a refresh cookie |
@@ -109,6 +109,8 @@ Set the public HTTPS `APP_ORIGIN` and server-only `ADMIN_ACCOUNT_ID` to the stab
 4. For loss of both factors or a suspected compromise, verify the operator request out of band. Use `npm run admin:provision -- --replace-factors` with a fresh enrollment token and a unique `ADMIN_ROTATION_PASSWORD`. This revokes prior sessions and factors in one transaction. Provision new primary and backup factors. Public email recovery applies to customer accounts.
 
 Admin assurance lives in SQL. Production checks the designated principal, current ADMIN role, active account, authenticated session and MFA timestamps on privileged requests. The session has an eight-hour absolute maximum and expires after 30 minutes without a deliberate privileged write. Passive market and setup polling does not renew it. Operator provisioning and factor recovery revoke active sessions immediately. Admin password and MFA failures share account and IP limits. The trusted same-origin proxy should set security headers and allow only the chart, font and media origins required by the deployed frontend. Use HTTPS, `frame-ancestors 'none'`, and a restrictive Content Security Policy validated against the real deployed assets.
+
+Wait draft preparation, review, publication, and clearing require verified Charts admin access. Pair status exposes only availability and an opaque signal ID until the account has explicitly unlocked that publication. Eligible subscriptions include unlocks. Other accounts spend three credits per new signal. Private notes and drafts require verified admin access. Directional unlocks stay valid after plan expiry and can be used in the archive. Paid archive access also covers closed setups that the account did not unlock while live. Wait access ends when the published revision is removed or replaced.
 
 ## Development admin API
 

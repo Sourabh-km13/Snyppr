@@ -164,7 +164,7 @@ async function destination(chatId: number, enabled = true) {
 async function release(symbol: string) {
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
   const adminId = existing?.id ?? (await account('ADMIN')).userId;
-  const setup = createSetupService(db, undefined, config.botId);
+  const setup = createSetupService(db, undefined, undefined, config.botId);
   const draft = await setup.publish(adminId, {
     requestId: randomUUID(), symbol, direction: 'LONG', entryLow: '100', entryHigh: '102', targetOne: '105', targetTwo: '110', stop: '95',
   });

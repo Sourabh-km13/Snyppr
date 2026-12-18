@@ -1,5 +1,5 @@
 {
-  "id": "a7274247-fe5b-4769-9cea-de4966eaa400",
+  "id": "62258af4-2b1f-4c00-b817-d063d408892a",
   "prevId": "5cabe834-131d-4c5e-a770-958bbefed965",
   "version": "7",
   "dialect": "postgresql",
@@ -2118,142 +2118,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "generation": {
-          "name": "generation",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bot_id": {
-          "name": "bot_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "consent_version": {
-          "name": "consent_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "due_at": {
-          "name": "due_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempt_count": {
-          "name": "attempt_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "lease_id": {
-          "name": "lease_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lease_until": {
-          "name": "lease_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
-        "setup_telegram_pending_idx": {
-          "name": "setup_telegram_pending_idx",
+        "setup_telegram_due_idx": {
+          "name": "setup_telegram_due_idx",
           "columns": [
             {
-              "expression": "bot_id",
+              "expression": "state",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
-            {
-              "expression": "due_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "setup_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"setup_telegram_alerts\".\"state\" = 'PENDING'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "setup_telegram_expiry_idx": {
-          "name": "setup_telegram_expiry_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"setup_telegram_alerts\".\"state\" = 'PENDING'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "setup_telegram_sending_idx": {
-          "name": "setup_telegram_sending_idx",
-          "columns": [
-            {
-              "expression": "lease_until",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"setup_telegram_alerts\".\"state\" = 'SENDING'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "setup_telegram_alert_user_idx": {
-          "name": "setup_telegram_alert_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "setup_telegram_alert_retention_idx": {
-          "name": "setup_telegram_alert_retention_idx",
-          "columns": [
             {
               "expression": "updated_at",
               "isExpression": false,
@@ -2262,7 +2138,6 @@
             }
           ],
           "isUnique": false,
-          "where": "\"setup_telegram_alerts\".\"state\" not in ('PENDING', 'SENDING')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2292,7 +2167,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -2307,16 +2182,7 @@
       },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "setup_telegram_alert_state": {
-          "name": "setup_telegram_alert_state",
-          "value": "\"setup_telegram_alerts\".\"state\" in ('PENDING', 'SENDING', 'SENT', 'SUPPRESSED', 'FAILED', 'UNCERTAIN', 'EXPIRED')"
-        },
-        "setup_telegram_alert_claim": {
-          "name": "setup_telegram_alert_claim",
-          "value": "\n    \"setup_telegram_alerts\".\"attempt_count\" between 0 and 1\n    and (\"setup_telegram_alerts\".\"state\" = 'SENDING') = (\"setup_telegram_alerts\".\"lease_id\" is not null and \"setup_telegram_alerts\".\"lease_until\" is not null)\n    and (\"setup_telegram_alerts\".\"lease_id\" is null) = (\"setup_telegram_alerts\".\"lease_until\" is null)\n    and (\"setup_telegram_alerts\".\"state\" <> 'SENDING' or \"setup_telegram_alerts\".\"attempt_count\" = 1)\n    and (\"setup_telegram_alerts\".\"state\" <> 'PENDING' or \"setup_telegram_alerts\".\"attempt_count\" = 0)\n    and (\"setup_telegram_alerts\".\"state\" not in ('PENDING', 'SENDING') or\n      (\"setup_telegram_alerts\".\"generation\" is not null and \"setup_telegram_alerts\".\"consent_version\" is not null and \"setup_telegram_alerts\".\"bot_id\" is not null\n      and \"setup_telegram_alerts\".\"recipient_chat_id\" is not null and \"setup_telegram_alerts\".\"due_at\" is not null and \"setup_telegram_alerts\".\"expires_at\" is not null))\n  "
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.setup_telegram_links": {
@@ -2346,63 +2212,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "telegram_user_id": {
-          "name": "telegram_user_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bot_id": {
-          "name": "bot_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "generation": {
-          "name": "generation",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verified_at": {
-          "name": "verified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lifecycle_at": {
-          "name": "lifecycle_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reachable": {
-          "name": "reachable",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "consent_version": {
-          "name": "consent_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "consent_changed_at": {
-          "name": "consent_changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -2417,7 +2226,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -2436,22 +2245,10 @@
           "columns": [
             "link_hash"
           ]
-        },
-        "setup_telegram_links_telegram_user_id_unique": {
-          "name": "setup_telegram_links_telegram_user_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "telegram_user_id"
-          ]
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "setup_telegram_link_verification": {
-          "name": "setup_telegram_link_verification",
-          "value": "(\n    (\"setup_telegram_links\".\"generation\" is null and \"setup_telegram_links\".\"bot_id\" is null and \"setup_telegram_links\".\"telegram_user_id\" is null and \"setup_telegram_links\".\"verified_at\" is null)\n    or (\"setup_telegram_links\".\"generation\" is not null and \"setup_telegram_links\".\"bot_id\" > 0 and \"setup_telegram_links\".\"bot_id\" is not null\n      and \"setup_telegram_links\".\"chat_id\" > 0 and \"setup_telegram_links\".\"chat_id\" is not null and \"setup_telegram_links\".\"telegram_user_id\" is not null\n      and \"setup_telegram_links\".\"telegram_user_id\" = \"setup_telegram_links\".\"chat_id\" and \"setup_telegram_links\".\"verified_at\" is not null)\n  ) and (not \"setup_telegram_links\".\"reachable\" or \"setup_telegram_links\".\"generation\" is not null)\n    and (not \"setup_telegram_links\".\"enabled\" or \"setup_telegram_links\".\"reachable\") and \"setup_telegram_links\".\"consent_version\" >= 0"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.setup_unlocks": {
@@ -2509,6 +2306,37 @@
           ]
         }
       },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.setup_wait_calls": {
+      "name": "setup_wait_calls",
+      "schema": "",
+      "columns": {
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "draft": {
+          "name": "draft",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "published": {
+          "name": "published",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -2707,510 +2535,6 @@
           "value": "\n    (\"subscriptions\".\"plan_code\" = 'FREE' AND \"subscriptions\".\"scheduled_ends_at\" IS NULL)\n    OR (\n      \"subscriptions\".\"plan_code\" <> 'FREE'\n      AND \"subscriptions\".\"ends_at\" IS NOT NULL\n      AND \"subscriptions\".\"scheduled_ends_at\" IS NOT NULL\n      AND \"subscriptions\".\"scheduled_ends_at\" > \"subscriptions\".\"starts_at\"\n      AND \"subscriptions\".\"ends_at\" <= \"subscriptions\".\"scheduled_ends_at\"\n      AND (\"subscriptions\".\"ends_at\" = \"subscriptions\".\"scheduled_ends_at\" OR coalesce(btrim(\"subscriptions\".\"termination_reason\"), '') <> '')\n    )\n  "
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.telegram_link_challenges": {
-      "name": "telegram_link_challenges",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bot_id": {
-          "name": "bot_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_digest": {
-          "name": "token_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "candidate_chat_id": {
-          "name": "candidate_chat_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "candidate_at": {
-          "name": "candidate_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "code_mac": {
-          "name": "code_mac",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "telegram_link_challenges_owner_idx": {
-          "name": "telegram_link_challenges_owner_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "telegram_link_challenges_candidate_idx": {
-          "name": "telegram_link_challenges_candidate_idx",
-          "columns": [
-            {
-              "expression": "bot_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "candidate_chat_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "telegram_link_challenges_expiry_idx": {
-          "name": "telegram_link_challenges_expiry_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "telegram_link_challenges_session_idx": {
-          "name": "telegram_link_challenges_session_idx",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "telegram_link_challenges_user_id_users_id_fk": {
-          "name": "telegram_link_challenges_user_id_users_id_fk",
-          "tableFrom": "telegram_link_challenges",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "telegram_link_challenges_session_id_sessions_id_fk": {
-          "name": "telegram_link_challenges_session_id_sessions_id_fk",
-          "tableFrom": "telegram_link_challenges",
-          "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "telegram_link_challenges_token_digest_unique": {
-          "name": "telegram_link_challenges_token_digest_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "token_digest"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "telegram_link_challenges_proof": {
-          "name": "telegram_link_challenges_proof",
-          "value": "\n    \"telegram_link_challenges\".\"attempts\" between 0 and 4 and \"telegram_link_challenges\".\"expires_at\" > \"telegram_link_challenges\".\"created_at\" and (\n      (\"telegram_link_challenges\".\"token_digest\" is not null and \"telegram_link_challenges\".\"code_mac\" is null and \"telegram_link_challenges\".\"candidate_chat_id\" is null and \"telegram_link_challenges\".\"candidate_at\" is null)\n      or (\"telegram_link_challenges\".\"token_digest\" is null and \"telegram_link_challenges\".\"code_mac\" is not null and \"telegram_link_challenges\".\"candidate_chat_id\" is not null and \"telegram_link_challenges\".\"candidate_at\" is not null)\n    )\n  "
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.telegram_bot_state": {
-      "name": "telegram_bot_state",
-      "schema": "",
-      "columns": {
-        "bot_id": {
-          "name": "bot_id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "last_update_id": {
-          "name": "last_update_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_update_at": {
-          "name": "last_update_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_send_at": {
-          "name": "next_send_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cooldown_until": {
-          "name": "cooldown_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "authorization_failed": {
-          "name": "authorization_failed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.telegram_chat_pacing": {
-      "name": "telegram_chat_pacing",
-      "schema": "",
-      "columns": {
-        "bot_id": {
-          "name": "bot_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "subject": {
-          "name": "subject",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "next_send_at": {
-          "name": "next_send_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "telegram_chat_pacing_time_idx": {
-          "name": "telegram_chat_pacing_time_idx",
-          "columns": [
-            {
-              "expression": "next_send_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "telegram_chat_pacing_bot_id_subject_pk": {
-          "name": "telegram_chat_pacing_bot_id_subject_pk",
-          "columns": [
-            "bot_id",
-            "subject"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.telegram_consent_events": {
-      "name": "telegram_consent_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "action": {
-          "name": "action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "telegram_consent_events_time_idx": {
-          "name": "telegram_consent_events_time_idx",
-          "columns": [
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "telegram_consent_events_owner_idx": {
-          "name": "telegram_consent_events_owner_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "telegram_consent_events_user_id_users_id_fk": {
-          "name": "telegram_consent_events_user_id_users_id_fk",
-          "tableFrom": "telegram_consent_events",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.telegram_rate_events": {
-      "name": "telegram_rate_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "subject": {
-          "name": "subject",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "telegram_rate_events_subject_idx": {
-          "name": "telegram_rate_events_subject_idx",
-          "columns": [
-            {
-              "expression": "subject",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "telegram_rate_events_time_idx": {
-          "name": "telegram_rate_events_time_idx",
-          "columns": [
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.telegram_updates": {
-      "name": "telegram_updates",
-      "schema": "",
-      "columns": {
-        "bot_id": {
-          "name": "bot_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "update_id": {
-          "name": "update_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "processed_at": {
-          "name": "processed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "telegram_updates_processed_idx": {
-          "name": "telegram_updates_processed_idx",
-          "columns": [
-            {
-              "expression": "processed_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "telegram_updates_bot_id_update_id_pk": {
-          "name": "telegram_updates_bot_id_update_id_pk",
-          "columns": [
-            "bot_id",
-            "update_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.trade_setups": {

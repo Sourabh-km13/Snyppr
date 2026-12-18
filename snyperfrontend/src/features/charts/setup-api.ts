@@ -1,4 +1,10 @@
+import { ApiError } from '@/api/http';
 import { authenticatedRequest } from '@/state/useAuthStore';
+
+export const setupReadRetry = {
+  retry: (failures: number, error: unknown) => failures < 2 && (!(error instanceof ApiError) || error.status >= 500),
+  retryDelay: (attempt: number) => 3000 * 2 ** attempt,
+};
 
 export type SetupState = 'WAITING' | 'ACTIVE' | 'TP2' | 'STOP' | 'TP1_STOP' | 'EXPIRED' | 'CANCELLED' | 'MANUALLY_CLOSED';
 export const setupLabels: Record<SetupState, string> = {
@@ -27,7 +33,8 @@ export type Setup = SetupSummary & {
   trackedThroughAt: string | null;
   analysisStatus?: 'PENDING' | 'READY' | 'EXHAUSTED';
   analysisAttempts?: number;
-  analysisRetryAt?: string | null;
+  analysisRetryAvailableAt?: string | null;
+  analysisDelayed?: boolean;
   analysisConfigurationIssue?: boolean;
 };
 export type SetupTerms = Pick<Setup, 'entryLow' | 'entryHigh' | 'targetOne' | 'targetTwo' | 'stop'>;
@@ -36,7 +43,13 @@ export function setupPricePrecision(tickSize: string | undefined, marketPrecisio
   return Math.max(marketPrecision, places);
 }
 export type SetupAccess = { included: boolean; balance: number; unlockedSetupId?: string };
-export type CheckResult = { setupId: string | null; balance: number; debit: number };
+export type CheckResult = { setupId: string | null; waitId?: string; balance: number; debit: number };
+export type WaitZone = { name: string; low: string; high: string; color: 'yellow' | 'purple' | 'green' | 'red' };
+export type WaitSummary = { summary: string; zones: WaitZone[]; publishedAt?: string };
+export type WaitDraft = WaitSummary & { id: string; notes: string };
+export type WaitCall = { published: WaitDraft | null; draft: WaitDraft | null };
+export type PairSetupStatus = ({ kind: 'NONE' } | { kind: 'LOCKED'; signalId: string } | ({ kind: 'WAIT' } & WaitSummary)
+  | { kind: 'SETUP'; id: string; direction: 'LONG' | 'SHORT'; state: 'WAITING' | 'ACTIVE' }) & { revision: string };
 
 export function setupRequest<T>(path: string, body?: object, signal?: AbortSignal) {
   return authenticatedRequest<T>('/setups' + path, body ? { method: 'POST', body: JSON.stringify(body), signal } : { signal });

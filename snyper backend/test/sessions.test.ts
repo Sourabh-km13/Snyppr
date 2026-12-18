@@ -32,10 +32,10 @@ async function setup(t: TestContext) {
   const sent: string[] = [];
   let time = Date.now();
   const clock = () => new Date(time);
-  const auth = createAuthService({
-    db, logger, secret: rateSecret, clock, mailer: { async send({ code }) { sent.push(code); } },
-  });
   const sessionService = createSessionService({ db, accessSecret, rateSecret, issuer: origin, clock, adminPolicy: { development: true } });
+  const auth = createAuthService({
+    db, logger, secret: rateSecret, clock, sessions: sessionService, mailer: { async send({ code }) { sent.push(code); } },
+  });
   const app = createApp({
     logger, checkDatabase: () => pool.query('SELECT 1'),
     authRouter: createAuthRouter(auth, sessionService, { allowedOrigins: [origin], secureCookies: true }),

@@ -3,17 +3,20 @@ import { and, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.ts';
 import { setupChecks } from '../../db/schemas/setup-checks.schema.ts';
 import { setupActions } from '../../db/schemas/setup-actions.schema.ts';
-import { setupAnalysisAttempts, setupAnalysisJobs } from '../../db/schemas/setup-analysis.schema.ts';
+import { setupAnalysisJobs } from '../../db/schemas/setup-analysis.schema.ts';
 import { setupUnlocks } from '../../db/schemas/setup-unlocks.schema.ts';
 import { tradeSetups, type SetupEvent } from '../../db/schemas/trade-setups.schema.ts';
 import { subscriptions } from '../../db/schemas/subscriptions.schema.ts';
 import { users } from '../../db/schemas/users.schema.ts';
 import { effectivePlanCode, effectiveSubscriptionJoin } from '../subscriptions/subscription.repository.ts';
-import { fail, fixtureTick, readDeadline, readPublication, setupPriceFields, units, validateSetupTick } from './setup-terms.ts';
+import { entryReached, fail, fixtureTick, readDeadline, readPublication, setupPriceFields, units, validateSetupTick } from './setup-terms.ts';
+import { freshTrade, trackingFreshnessMs, type BinanceTrade } from './setup-market.service.ts';
 
 import { queueSetupAlert } from './setup-telegram-delivery.ts';
-import { trackingFreshnessMs } from './setup-freshness.ts';
 import { analysisPromptVersion } from './setup-analysis.graph.ts';
+import { analysisOverdueBefore, isLegacyScheduledAnalysis, readLastAnalysisFailure } from './setup-analysis.service.ts';
+import { lockSetupPair, notifySetupPair, removeWaitForRelease } from './setup-wait.service.ts';
+import { readSetupStatus } from './setup-status.ts';
 
 export const openStates = ['WAITING', 'ACTIVE'] as const;
 export const openSetup = inArray(tradeSetups.state, [...openStates]);
@@ -74,8 +77,15 @@ type ManagementResult = ReturnType<typeof detail> & {
   analysisAttempts?: number;
 };
 
+function priceCheckpoint(terms: Pick<Setup, 'direction' | 'entryLow' | 'entryHigh'>, trade: BinanceTrade, time: Date) {
+  const active = entryReached(terms, units(trade.p));
+  const events: SetupEvent[] = active ? [{ kind: 'ENTRY', time: time.toISOString(), price: trade.p, tradeId: trade.a }] : [];
+  return { state: active ? 'ACTIVE' as const : 'WAITING' as const, events, lastTradeId: trade.a,
+    trackingReadyAt: time, trackedThroughAt: time, trackingIssue: null };
+}
+
 export function createSetupService(db: Database, marketTick: (symbol: ReturnType<typeof readPublication>['symbol']) => Promise<string> = async symbol => fixtureTick(symbol),
-  telegramBotId?: number) {
+  marketTrade?: (symbol: string) => Promise<BinanceTrade>, telegramBotId?: number) {
   async function readAccess(userId: string, symbol?: string, adminAccess = false) {
     const [unlocked] = symbol ? await db.select({ id: setupUnlocks.setupId }).from(setupUnlocks)
       .innerJoin(tradeSetups, eq(tradeSetups.id, setupUnlocks.setupId))
@@ -89,9 +99,22 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
     return !!unlock;
   }
 
-  async function check(userId: string, symbol: string, requestId: string, adminAccess = false) {
+  async function hasWaitUnlock(db: Database | Transaction, userId: string, waitId: string) {
+    const [unlock] = await db.select({ id: setupChecks.waitId }).from(setupChecks)
+      .where(and(eq(setupChecks.userId, userId), eq(setupChecks.waitId, waitId))).limit(1);
+    return !!unlock;
+  }
+
+  async function signalStatus(userId: string, status: Awaited<ReturnType<typeof readSetupStatus>>) {
+    if (status.kind === 'NONE') return status;
+    const signalId = status.kind === 'WAIT' ? status.revision : status.id;
+    const unlocked = status.kind === 'WAIT' ? await hasWaitUnlock(db, userId, signalId) : await hasUnlock(db, userId, signalId);
+    return unlocked ? status : { kind: 'LOCKED' as const, signalId, revision: status.revision };
+  }
+
+  async function check(userId: string, symbol: string, requestId: string, adminAccess = false, expectedSignal?: string | null) {
     return db.transaction(async tx => {
-      await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('no key update');
       const [receipt] = await tx.select().from(setupChecks).where(and(eq(setupChecks.userId, userId), eq(setupChecks.requestId, requestId)));
       const included = await access(tx, userId, adminAccess);
       if (receipt) {
@@ -103,32 +126,43 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
           const [setup] = await tx.select().from(tradeSetups).where(eq(tradeSetups.id, receipt.setupId));
           if (setup) requireSharedAnalysis(setup);
         }
-        return { setupId: receipt.setupId, balance: receipt.balance, debit: receipt.debit };
+        return { setupId: receipt.setupId, ...(receipt.waitId ? { waitId: receipt.waitId } : {}), balance: receipt.balance, debit: receipt.debit };
       }
-      const balance = await availableCredits(tx, userId);
-      const debit = included ? 0 : priceOfCheck;
-      if (balance < debit) throw fail(409, 'CREDITS_REQUIRED', 'You need 3 credits for a new check.');
+      await lockSetupPair(tx, symbol);
       const [setup] = await tx.select().from(tradeSetups)
-        .where(and(eq(tradeSetups.symbol, symbol), openSetup));
-      if (setup && !adminAccess) requireSharedAnalysis(setup, true);
-      // A feed delay changes snapshot freshness. Only a confirmed outcome ends discovery.
+        .where(and(eq(tradeSetups.symbol, symbol), openSetup, adminAccess ? undefined : releasedSetup));
+      const status = setup ? undefined : await readSetupStatus(tx, symbol);
+      const waitId = status?.kind === 'WAIT' ? status.revision : null;
       const setupId = setup?.id ?? null;
-      if (setupId && debit > 0) await tx.insert(setupUnlocks).values({ userId, setupId }).onConflictDoNothing();
-      await tx.insert(setupChecks).values({ userId, requestId, symbol, setupId, debit, balance: balance - debit });
-      return { setupId, balance: balance - debit, debit };
+      const signalId = setupId ?? waitId;
+      if (expectedSignal !== undefined && expectedSignal !== signalId) {
+        throw fail(409, 'SIGNAL_CHANGED', 'The signal changed. Check the latest status before unlocking. No credits were used.');
+      }
+      if (setup && !adminAccess) requireSharedAnalysis(setup, true);
+      const balance = await availableCredits(tx, userId);
+      const unlocked = setupId ? await hasUnlock(tx, userId, setupId) : waitId ? await hasWaitUnlock(tx, userId, waitId) : false;
+      const debit = signalId && !included && !unlocked ? priceOfCheck : 0;
+      if (balance < debit) throw fail(409, 'CREDITS_REQUIRED', 'You need 3 credits to unlock this signal.');
+      if (setupId && !unlocked) await tx.insert(setupUnlocks).values({ userId, setupId }).onConflictDoNothing();
+      await tx.insert(setupChecks).values({ userId, requestId, symbol, setupId, waitId, debit, balance: balance - debit });
+      return { setupId, ...(waitId ? { waitId } : {}), balance: balance - debit, debit };
     });
   }
 
   async function open(userId: string, id: string, adminAccess = false) {
     const included = await access(db, userId, adminAccess);
-    if (!included && !await hasUnlock(db, userId, id)) {
+    const unlocked = await hasUnlock(db, userId, id);
+    if (!included && !unlocked) {
       throw fail(403, 'SETUP_LOCKED', 'Full details require a subscription or a previous unlock.');
     }
     const [record] = await db.select({ setup: tradeSetups, analysis: setupAnalysisJobs.state }).from(tradeSetups)
       .leftJoin(setupAnalysisJobs, eq(setupAnalysisJobs.setupId, tradeSetups.id)).where(eq(tradeSetups.id, id));
     if (!record) throw fail(404, 'SETUP_NOT_FOUND', 'This setup could not be found.');
     const { setup, analysis } = record;
-    if (!adminAccess) requireSharedAnalysis(setup);
+    if (!adminAccess) {
+      requireSharedAnalysis(setup);
+      if (!setup.closedAt && !unlocked) throw fail(403, 'SETUP_LOCKED', 'Unlock this signal from the pair’s setup panel.');
+    }
     return { ...detail(setup, adminAccess), analysisStatus: setup.explanation ? 'READY' : analysis ?? 'PENDING' };
   }
 
@@ -169,7 +203,7 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
     };
     const [previous] = await db.select().from(tradeSetups).where(eq(tradeSetups.id, id));
     if (previous) return replay(previous);
-    const tickSize = await marketTick(symbol);
+    const [tickSize, trade] = await Promise.all([marketTick(symbol), marketTrade?.(symbol)]);
     validateSetupTick(input, tickSize);
     return db.transaction(async tx => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${id}))`);
@@ -177,7 +211,10 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
       if (existing) return replay(existing);
       const publishedAt = new Date();
       if (deadline && deadline <= publishedAt) throw fail(400, 'deadline', 'Choose an entry deadline in the future.');
-      const [setup] = await tx.insert(tradeSetups).values({ ...input, tickSize, publishedAt, publisherId: userId, publicationHash: hash }).onConflictDoNothing().returning();
+      if (trade && !freshTrade(trade, +publishedAt)) throw fail(503, 'MARKET_UNAVAILABLE', 'The market price expired. Try again.');
+      const checkpoint = trade ? priceCheckpoint(input, trade, publishedAt) : undefined;
+      const [setup] = await tx.insert(tradeSetups).values({ ...input, ...checkpoint, tickSize, publishedAt,
+        publisherId: userId, publicationHash: hash }).onConflictDoNothing().returning();
       if (!setup) throw fail(409, 'PAIR_OCCUPIED', 'This pair already has a waiting or active setup.');
       await tx.insert(setupAnalysisJobs).values({ setupId: setup.id, promptVersion: analysisPromptVersion });
       return detail(setup);
@@ -186,21 +223,28 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
 
   async function adminList(symbol: string) {
     const [record] = await db.select({
-      setup: tradeSetups, analysis: setupAnalysisJobs.state, attempts: setupAnalysisJobs.attemptCount,
-      nextAttemptAt: setupAnalysisJobs.nextAttemptAt, leaseId: setupAnalysisJobs.leaseId,
+      setup: tradeSetups,
+      job: {
+        state: setupAnalysisJobs.state, attemptCount: setupAnalysisJobs.attemptCount,
+        nextAttemptAt: setupAnalysisJobs.nextAttemptAt, leaseId: setupAnalysisJobs.leaseId,
+      },
     }).from(tradeSetups)
       .leftJoin(setupAnalysisJobs, eq(setupAnalysisJobs.setupId, tradeSetups.id))
       .where(and(eq(tradeSetups.symbol, symbol), openSetup));
     if (!record) return null;
-    const [lastAttempt] = record.analysis === 'EXHAUSTED' ? await db.select({ outcome: setupAnalysisAttempts.outcome })
-      .from(setupAnalysisAttempts).where(eq(setupAnalysisAttempts.setupId, record.setup.id))
-      .orderBy(desc(setupAnalysisAttempts.createdAt)).limit(1) : [];
+    const { job } = record;
+    const now = new Date();
+    const paused = job && (job.state === 'EXHAUSTED' || isLegacyScheduledAnalysis(job));
+    const lastFailure = paused ? await readLastAnalysisFailure(db, record.setup.id) : undefined;
+    const analysisDelayed = !record.setup.explanation && !paused && (!job || (job.state === 'PENDING'
+      && job.nextAttemptAt <= analysisOverdueBefore(now)));
     return {
       ...detail(record.setup),
-      analysisStatus: record.setup.explanation ? 'READY' : record.analysis ?? 'PENDING',
-      analysisAttempts: record.attempts ?? 0,
-      analysisRetryAt: record.analysis === 'PENDING' && (record.attempts ?? 0) > 0 && !record.leaseId ? record.nextAttemptAt : null,
-      analysisConfigurationIssue: lastAttempt?.outcome === 'PROVIDER_CONFIGURATION',
+      analysisStatus: record.setup.explanation ? 'READY' : paused ? 'EXHAUSTED' : job?.state ?? 'PENDING',
+      analysisAttempts: job?.attemptCount ?? 0,
+      analysisDelayed,
+      analysisRetryAvailableAt: job && lastFailure?.throttled && job.nextAttemptAt > now ? job.nextAttemptAt : null,
+      analysisConfigurationIssue: lastFailure?.configurationIssue ?? false,
     };
   }
 
@@ -238,23 +282,34 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
         }
         if (action === 'release') {
           if (!row.explanation) throw fail(409, 'ANALYSIS_NOT_READY', 'Wait for a valid AI draft before approving this setup.');
-          if (trackingState(row) !== 'CURRENT') throw fail(503, 'SETUP_TRACKING_UNAVAILABLE', 'Tracking is catching up. Try publishing again shortly.');
-          values = { releasedAt: now, version };
+          const trade = await marketTrade?.(row.symbol);
+          const releasedAt = trade ? new Date() : now;
+          if (row.deadline && row.deadline <= releasedAt && (row.state === 'WAITING' || (trade && !entryReached(row, units(trade.p))))) {
+            throw fail(409, 'SETUP_CHANGED', 'The entry deadline passed before publication.');
+          }
+          if (trade ? !freshTrade(trade, +releasedAt) || (row.lastTradeId !== null && trade.a < row.lastTradeId)
+            : trackingState(row) !== 'CURRENT') {
+            throw fail(503, 'SETUP_TRACKING_UNAVAILABLE', 'A current price is unavailable for this pair. Try publishing again shortly.');
+          }
+          values = { ...(trade && priceCheckpoint(row, trade, releasedAt)), releasedAt, version };
         } else {
           if (row.explanation) throw fail(409, 'ANALYSIS_NOT_RETRYABLE', 'The AI draft is ready for review.');
-          const [queued] = await tx.update(setupAnalysisJobs).set({
-            state: 'PENDING', attemptCount: 0, leaseId: null, nextAttemptAt: now, completedAt: null, promptVersion: analysisPromptVersion,
-          }).where(and(eq(setupAnalysisJobs.setupId, id), eq(setupAnalysisJobs.state, 'EXHAUSTED')))
-            .returning({ id: setupAnalysisJobs.setupId });
-          if (!queued) throw fail(409, 'ANALYSIS_NOT_RETRYABLE', 'The AI workflow has already been queued.');
+          const [job] = await tx.select().from(setupAnalysisJobs).where(eq(setupAnalysisJobs.setupId, id)).for('update');
+          if (job && job.state !== 'EXHAUSTED' && !isLegacyScheduledAnalysis(job)
+            && !(job.state === 'PENDING' && job.nextAttemptAt <= analysisOverdueBefore(now))) {
+            throw fail(409, 'ANALYSIS_NOT_RETRYABLE', 'The AI workflow has already been queued.');
+          }
+          if (job && job.nextAttemptAt > now && (await readLastAnalysisFailure(tx, id)).throttled) {
+            throw fail(409, 'ANALYSIS_COOLDOWN', 'Groq is rate-limiting requests. Wait until the displayed time before retrying.');
+          }
+          await tx.insert(setupAnalysisJobs).values({ setupId: id, promptVersion: analysisPromptVersion, nextAttemptAt: now })
+            .onConflictDoUpdate({
+              target: setupAnalysisJobs.setupId,
+              set: { state: 'PENDING', attemptCount: 0, leaseId: null, nextAttemptAt: now, completedAt: null, promptVersion: analysisPromptVersion },
+            });
           values = { version };
         }
       } else if (kind) {
-        const tracking = trackingState(row);
-        // An administrator can resolve an unrecoverable active case as a manual closure with a reason.
-        if (!discardDraft && tracking !== 'CURRENT' && !(kind === 'MANUALLY_CLOSED' && tracking === 'REVIEW')) {
-          throw fail(503, 'SETUP_TRACKING_UNAVAILABLE', 'Tracking is catching up. Review the current setup before closing it.');
-        }
         const event: SetupEvent = { kind, time: now.toISOString(), actor: userId,
           reason: discardDraft ? 'Unpublished draft discarded.' : kind === 'MANUALLY_CLOSED' ? reason : undefined };
         values = { state: kind, events: [...row.events, event], closedAt: now, version };
@@ -269,7 +324,11 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
         throw fail(409, 'SETUP_CHANGED', 'The setup changed. Reload its current status before trying again.');
       }
       const [updated] = await tx.update(tradeSetups).set(values).where(eq(tradeSetups.id, id)).returning();
-      if (action === 'release' && telegramBotId !== undefined) await queueSetupAlert(tx, id, telegramBotId);
+      if (action === 'release') {
+        await removeWaitForRelease(tx, row.symbol);
+        if (telegramBotId !== undefined) await queueSetupAlert(tx, id, telegramBotId);
+      }
+      if (updated!.releasedAt) await notifySetupPair(tx, row.symbol);
       const result: ManagementResult = {
         ...detail(updated!),
         analysisStatus: action === 'retry_analysis' ? 'PENDING' : updated!.explanation ? 'READY' : undefined,
@@ -279,5 +338,5 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
       return result;
     });
   }
-  return { readAccess, check, open, archive, analytics, publish, adminList, manage };
+  return { readAccess, check, signalStatus, open, archive, analytics, publish, adminList, manage };
 }

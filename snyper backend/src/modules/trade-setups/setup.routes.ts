@@ -8,17 +8,21 @@ import { noStore } from '../../shared/http/no-store.middleware.ts';
 import { limitUserRequests } from '../../shared/http/user-rate-limit.middleware.ts';
 import { createSetupService } from './setup.service.ts';
 import { fail, readId, readSymbol } from './setup-terms.ts';
-import { readMarketTick } from './setup-market.service.ts';
+import { readLatestMarketTrade, readMarketTick } from './setup-market.service.ts';
+import { createWaitService } from './setup-wait.service.ts';
+import { readSetupStatus, type createSetupStatusFeed } from './setup-status.ts';
 
 import { createTelegramLinkService } from './setup-telegram.service.ts';
 import type { TelegramConfig } from './setup-telegram.config.ts';
 
 const limitSetupRequests = (limit: number) => limitUserRequests(limit, 'SETUP_RATE_LIMIT', 'Too many setup requests. Try again shortly.');
 
-export function createSetupRouter(db: Database, sessions: SessionService, telegram?: TelegramConfig, telegramContextKey?: Uint8Array) {
+export function createSetupRouter(db: Database, sessions: SessionService, telegram?: TelegramConfig, telegramContextKey?: Uint8Array,
+  statusFeed?: ReturnType<typeof createSetupStatusFeed>) {
   const router = Router();
-  const service = createSetupService(db, readMarketTick, telegram?.botId);
+  const service = createSetupService(db, readMarketTick, readLatestMarketTrade, telegram?.botId);
   const links = createTelegramLinkService(db, telegram, telegramContextKey);
+  const wait = createWaitService(db);
   const limitAdminWrites = limitSetupRequests(20);
   router.use(noStore, requireSession(sessions), limitSetupRequests(120), json({ limit: '8kb' }));
   function readBody(body: unknown): Record<string, unknown> {
@@ -29,6 +33,22 @@ export function createSetupRouter(db: Database, sessions: SessionService, telegr
   router.get('/access', async (req, res) => {
     const { userId, adminAccess } = res.locals.auth;
     res.json(await service.readAccess(userId, req.query.symbol === undefined ? undefined : readSymbol(req.query.symbol), adminAccess));
+  });
+  router.get('/status/:symbol', async (req, res) => {
+    const symbol = readSymbol(req.params.symbol);
+    const after = req.query.after;
+    const { userId } = res.locals.auth;
+    const controller = new AbortController();
+    const disconnected = () => controller.abort();
+    res.once('close', disconnected);
+    try {
+      const status = typeof after === 'string' && statusFeed
+        ? await statusFeed.wait(symbol, after, controller.signal) : await readSetupStatus(db, symbol);
+      if (!controller.signal.aborted) {
+        const visible = await service.signalStatus(userId, status);
+        if (!controller.signal.aborted) res.json(visible);
+      }
+    } finally { res.off('close', disconnected); }
   });
   router.get('/analytics', async (req, res) => {
     const period = req.query.period ?? 'all';
@@ -42,10 +62,20 @@ export function createSetupRouter(db: Database, sessions: SessionService, telegr
   });
   router.post('/check', limitSetupRequests(20), async (req, res) => {
     const body = readBody(req.body);
-    res.json(await service.check(res.locals.auth.userId, readSymbol(body.symbol), readId(body.requestId), res.locals.auth.adminAccess));
+    const signalId = body.signalId == null ? body.signalId : readId(body.signalId);
+    res.json(await service.check(res.locals.auth.userId, readSymbol(body.symbol), readId(body.requestId), res.locals.auth.adminAccess, signalId));
   });
   router.get('/admin/pairs/:symbol', requireAdmin, async (req, res) => {
-    res.json({ setup: await service.adminList(readSymbol(req.params.symbol)) });
+    const symbol = readSymbol(req.params.symbol);
+    const [setup, waitCall] = await Promise.all([service.adminList(symbol), wait.read(symbol)]);
+    res.json({ setup, wait: waitCall });
+  });
+  router.post('/admin/wait/:symbol/prepare', requireAdmin, limitAdminWrites, async (req, res) => {
+    res.status(201).json(await wait.prepare(readSymbol(req.params.symbol), readBody(req.body)));
+  });
+  router.post('/admin/wait/:symbol/manage', requireAdmin, limitAdminWrites, async (req, res) => {
+    const body = readBody(req.body);
+    res.json(await wait.manage(readSymbol(req.params.symbol), readId(body.id), body.action));
   });
   router.post('/admin/publish', requireAdmin, limitAdminWrites, async (req, res) => {
     res.status(201).json(await service.publish(res.locals.auth.userId, readBody(req.body)));

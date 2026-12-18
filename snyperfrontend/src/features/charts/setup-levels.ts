@@ -73,9 +73,18 @@ export function entryGauge(terms: SetupTerms, quote?: number) {
 }
 
 export const setupLevelPalette = {
-  'neo-dark': { entry: '#48D7A3', target: '#BE95FF', stop: '#FF666E', entryFill: '#48D7A322' },
-  'neo-light': { entry: '#137858', target: '#6936BC', stop: '#BC2539', entryFill: '#1378581C' },
+  'neo-dark': { entry: '#B17CFE', entryFill: '#B17CFE22', targetOne: '#38D39F', targetTwo: '#7CE3B5', stop: '#FF666E', study: '#BE95FF' },
+  'neo-light': { entry: '#6936BC', entryFill: '#6936BC1C', targetOne: '#167965', targetTwo: '#356A46', stop: '#BC2539', study: '#6936BC' },
 } as const;
+
+export const waitZoneColors = {
+  'neo-dark': { yellow: '#FBBF24', purple: '#B17CFE', green: '#38D39F', red: '#E38D7E' },
+  'neo-light': { yellow: '#865C00', purple: '#6936BC', green: '#167965', red: '#AF473B' },
+} as const;
+
+export function setupLevelColor(colors: (typeof setupLevelPalette)[keyof typeof setupLevelPalette], mark: ReturnType<typeof setupLevels>[number]) {
+  return mark.kind === 'target' ? colors[mark.key] : colors[mark.kind];
+}
 
 export function setupLevels(terms?: SetupTerms, focus?: LevelFocus, trend?: { ema20: number; ema50: number }) {
   if (!terms) return [];
@@ -97,7 +106,7 @@ export function setupLevels(terms?: SetupTerms, focus?: LevelFocus, trend?: { em
   }));
   if ((focus === 'ema20' || focus === 'ema50') && trend && valid(trend[focus])) {
     return [...levels, { key: focus, price: trend[focus], label: focus === 'ema20' ? '1h EMA 20 at analysis' : '1h EMA 50 at analysis',
-      kind: 'target', width: 2, style: 'solid' } as const];
+      kind: 'study', width: 2, style: 'solid' } as const];
   }
   return levels;
 }

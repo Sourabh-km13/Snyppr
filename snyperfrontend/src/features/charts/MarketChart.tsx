@@ -11,7 +11,7 @@ import type { MarketChartProps } from './chart-props';
 import { InstrumentQuote, InstrumentSelector } from './InstrumentControls';
 import { afterChartStartupFailure } from './gocharting-startup';
 import { loadGoChartingDemo } from './gocharting-loader';
-import { setupLevelPalette, setupLevels } from './setup-levels';
+import { setupLevelColor, setupLevelPalette, setupLevels, waitZoneColors } from './setup-levels';
 import { ChartSkeleton } from './ChartLoading';
 
 type Candle = Omit<DomainCandle, 'time'> & { time: UTCTimestamp };
@@ -84,6 +84,7 @@ export const MarketChart = memo(function MarketChart(props: MarketChartProps) {
         archiveEnd: props.archiveEnd,
         terms: props.terms,
         termsKey: props.termsKey,
+        waitZones: props.waitZones,
         freshness: '',
         loading: false,
         error: false,
@@ -138,6 +139,7 @@ type Trend = [TrendPoint, TrendPoint];
 
 type ChartData = {
   market: Market; bars?: Candle[]; tick?: Candle; terms?: MarketChartProps['terms']; termsKey?: string;
+  waitZones?: MarketChartProps['waitZones'];
   loading: boolean; error: boolean; onRetry: () => void; onLoadEarlier: () => void;
 };
 
@@ -213,7 +215,7 @@ type PlotProps = ChartData & {
   volumeVisible: boolean; studyVisible: boolean; emaPeriod: number; setEmaPeriod: (period: number) => void; freshness: string;
 };
 
-function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetry, onLoadEarlier, volumeVisible, studyVisible, emaPeriod, setEmaPeriod, freshness }: PlotProps) {
+function ChartPlot({ market, bars, tick, terms, termsKey, waitZones, loading, error, onRetry, onLoadEarlier, volumeVisible, studyVisible, emaPeriod, setEmaPeriod, freshness }: PlotProps) {
   const host = useRef<HTMLDivElement>(null);
   const surface = useRef<ReturnType<typeof createSurface> | null>(null);
   const helpId = useId();
@@ -395,20 +397,35 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
     if (!api) return;
     const palette = setupLevelPalette[theme];
     const levels = setupLevels({ entryLow: entryLow ?? '', entryHigh: entryHigh ?? '', targetOne: targetOne ?? '', targetTwo: targetTwo ?? '', stop: stop ?? '' }, levelFocus, setupTrend);
-    if (!levels.length) return;
+    const zones = waitZones?.map(zone => ({ low: Number(zone.low), high: Number(zone.high), name: zone.name,
+      ink: waitZoneColors[theme][zone.color] })) ?? [];
+    if (!levels.length && !zones.length) return;
     const lines = levels.map(mark => api.candles.createPriceLine({
-      price: mark.price, color: palette[mark.kind], lineWidth: mark.width,
+      price: mark.price, color: setupLevelColor(palette, mark), lineWidth: mark.width,
       lineStyle: { solid: LineStyle.Solid, dashed: LineStyle.Dashed, dotted: LineStyle.Dotted }[mark.style],
     }));
+    for (const zone of zones) {
+      for (const price of [zone.low, zone.high]) {
+        lines.push(api.candles.createPriceLine({ price, color: zone.ink, lineWidth: 1, lineStyle: LineStyle.Solid }));
+      }
+    }
     const lowPrice = Number(entryLow), highPrice = Number(entryHigh);
     const chartBand: IPrimitivePaneView = {
       zOrder: () => 'bottom',
       renderer: () => ({
         draw(target) {
-          const low = api.candles.priceToCoordinate(lowPrice);
-          const high = api.candles.priceToCoordinate(highPrice);
-          if (low === null || high === null) return;
           target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+            for (const zone of zones) {
+              const low = api.candles.priceToCoordinate(zone.low);
+              const high = api.candles.priceToCoordinate(zone.high);
+              if (low === null || high === null) continue;
+              context.fillStyle = zone.ink + '22';
+              context.fillRect(0, Math.min(low, high), mediaSize.width, Math.abs(low - high));
+            }
+            if (!(lowPrice > 0 && highPrice > 0)) return;
+            const low = api.candles.priceToCoordinate(lowPrice);
+            const high = api.candles.priceToCoordinate(highPrice);
+            if (low === null || high === null) return;
             context.fillStyle = levelFocus === 'entry' ? palette.entry + '44' : palette.entryFill;
             context.fillRect(0, Math.min(low, high), mediaSize.width, Math.abs(low - high));
             if (levelFocus === 'stop') {
@@ -423,9 +440,11 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
       }),
     };
     const precision = setupPricePrecision(setupTick, market.precision);
-    const labels = levels.filter(mark => mark.label).sort((a, b) => a.price - b.price).map(mark => ({
-      price: mark.price, color: palette[mark.kind], text: mark.kind === 'entry' ? mark.label : mark.label + ' · ' + formatPrice(mark.price, { precision }),
+    const labels: { price: number; color: string; text: string }[] = levels.filter(mark => mark.label).map(mark => ({
+      price: mark.price, color: setupLevelColor(palette, mark), text: mark.kind === 'entry' ? mark.label : mark.label + ' · ' + formatPrice(mark.price, { precision }),
     }));
+    labels.push(...zones.map(zone => ({ price: zone.high, color: zone.ink, text: zone.name })));
+    labels.sort((a, b) => a.price - b.price);
     const chartLabels: IPrimitivePaneView = {
       zOrder: () => 'top',
       renderer: () => ({
@@ -451,8 +470,8 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
         },
       }),
     };
-    const bandVisible = lowPrice > 0 && (highPrice > lowPrice || levelFocus === 'stop');
-    const prices = levels.map(mark => mark.price);
+    const bandVisible = zones.length > 0 || (lowPrice > 0 && (highPrice > lowPrice || levelFocus === 'stop'));
+    const prices = [...levels.map(mark => mark.price), ...zones.flatMap(zone => [zone.low, zone.high])];
     const priceRange = { minValue: Math.min(...prices), maxValue: Math.max(...prices) };
     const paneViews = bandVisible ? [chartBand, chartLabels] : [chartLabels];
     const primitive = { paneViews: () => paneViews, autoscaleInfo: () => ({ priceRange }) };
@@ -462,7 +481,7 @@ function ChartPlot({ market, bars, tick, terms, termsKey, loading, error, onRetr
       lines.forEach(line => api.candles.removePriceLine(line));
       api.candles.detachPrimitive(primitive);
     };
-  }, [entryLow, entryHigh, stop, targetOne, targetTwo, setupTick, market.precision, termsKey, theme, levelFocus, setupTrend]);
+  }, [entryLow, entryHigh, stop, targetOne, targetTwo, setupTick, market.precision, termsKey, theme, levelFocus, setupTrend, waitZones]);
 
   useEffect(() => {
     const api = surface.current;

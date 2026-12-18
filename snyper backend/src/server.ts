@@ -28,6 +28,7 @@ import { createSetupRouter } from './modules/trade-setups/setup.routes.ts';
 import { startSetupTracking } from './modules/trade-setups/setup-tracking.service.ts';
 
 import { startSetupAnalysis } from './modules/trade-setups/setup-analysis.service.ts';
+import { createSetupStatusFeed } from './modules/trade-setups/setup-status.ts';
 
 import { readSetupTelegram } from './modules/trade-setups/setup-telegram.config.ts';
 import { startSetupTelegram } from './modules/trade-setups/setup-telegram-worker.ts';
@@ -48,12 +49,12 @@ function start() {
     ? createGmailTransport(delivery.appPassword, authConfig.emailFrom)
     : createResendTransport(delivery.apiKey);
   const mailer = createOtpMailer(transport, authConfig.emailFrom);
-  const auth = createAuthService({ db, secret: authConfig.otpSecret, mailer, logger });
   const developmentAdmin = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl);
   const adminPolicy = readAdminPolicy(process.env, authConfig.origin, developmentAdmin);
   const sessions = createSessionService({
     db, accessSecret: authConfig.accessSecret, rateSecret: authConfig.otpSecret, issuer: authConfig.origin, adminPolicy,
   });
+  const auth = createAuthService({ db, secret: authConfig.otpSecret, mailer, logger, sessions });
   const authRouter = createAuthRouter(auth, sessions, authConfig);
   const usersRouter = createUsersRouter(db, sessions);
   const adminRouter = developmentAdmin ? createAdminRouter(db, sessions) : undefined;
@@ -62,8 +63,9 @@ function start() {
   const newsRouter = news.enabled ? createNewsRouter(db, sessions, news.feeds) : undefined;
   const consultationRouters = createConsultationRouters(db, sessions, transport, authConfig.emailFrom,
     () => logger.warn('Consultation email delivery could not be confirmed'));
+  const statusFeed = createSetupStatusFeed(db, () => logger.warn('Setup status listener disconnected. Reconnecting.'));
   const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter, consultationRouters, newsRouter,
-    setupRouter: createSetupRouter(db, sessions, telegram, authConfig.accessSecret), checkDatabase: () => pool.query('SELECT 1') });
+    setupRouter: createSetupRouter(db, sessions, telegram, authConfig.accessSecret, statusFeed), checkDatabase: () => pool.query('SELECT 1') });
   let stopCalendar: (() => Promise<void>) | undefined;
   let stopNews: (() => Promise<void>) | undefined;
   let stopTelegram: (() => Promise<void>) | undefined;
@@ -72,6 +74,7 @@ function start() {
   let stopCleanup: (() => Promise<void>) | undefined;
   const server = app.listen(config.port, config.host);
   server.once('listening', () => {
+    statusFeed.start();
     stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram);
     if (calendar.sync) stopCalendar = startCalendar(db, logger, calendar.sources, calendarReader(calendar.agent, calendar.fredApiKey), calendar.marketEvents);
     if (news.sync) stopNews = startNews(db, logger, news.feeds, newsReader(news.agent));
@@ -93,6 +96,7 @@ function start() {
   const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
+    statusFeed.stop();
     const cleanup = Promise.all([stopCleanup?.(), stopTracking?.(), stopAnalysis?.(), stopTelegram?.(), stopCalendar?.(), stopNews?.()]);
     server.close(() => {
       void Promise.resolve(cleanup).then(() => pool.end()).catch(() => {
