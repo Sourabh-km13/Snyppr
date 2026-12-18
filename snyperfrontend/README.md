@@ -44,6 +44,8 @@ The next-seven-days overview shows the highest-priority release with a confirmed
 
 The session clock uses conventional local FX hours for Sydney, Tokyo, London and New York, clipped to the New York FX week. It accounts for daylight-saving changes. Source notes describe publisher coverage, and release details show published figures and neutral changes from previous values when available. The frontend refreshes visible ranges from Snyper every five minutes and on stale focus. Publisher fetching follows the independent backend schedule.
 
+In Forecasts, a compact next-seven-days outlook appears above the session clock, with the highest-priority confirmed official release, countdown and market context.
+
 Run `npm run test:calendar` with Node 24 for date, filter, status and session calculations.
 
 ## Market news

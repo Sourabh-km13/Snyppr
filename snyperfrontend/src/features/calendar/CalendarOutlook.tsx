@@ -5,9 +5,10 @@ import { Importance, timing, valueWithUnit } from './CalendarEvents';
 type Props = {
   data?: CalendarList; range: CalendarRange; now: number; zone: string; selected: string;
   pending: boolean; failed: boolean; pick: (day: string) => void; open: (id: string, trigger: HTMLElement) => void;
+  compact?: boolean;
 };
 
-export function CalendarOutlook({ data, range, now, zone, selected, pending, failed, pick, open }: Props) {
+export function CalendarOutlook({ data, range, now, zone, selected, pending, failed, pick, open, compact = false }: Props) {
   const { events, next, coverage, delayed } = calendarOutlook(data, range, now, failed);
   const limited = coverage === 'partial' || coverage === 'limited';
   const headline = pending ? 'Checking schedules…' : !data ? 'Schedule unavailable' : events.length ? `${events.length} ${events.length === 1 ? 'release' : 'releases'} in the next 7 days` : 'No releases listed for the next 7 days';
@@ -16,7 +17,7 @@ export function CalendarOutlook({ data, range, now, zone, selected, pending, fai
   const previous = next?.figures.find(figure => (figure.revisedPrevious ?? figure.previous) !== null);
   const previousValue = previous?.revisedPrevious ?? previous?.previous;
 
-  return <section className="mc-panel mc-overview" aria-labelledby="mc-outlook-title">
+  return <section className={`mc-panel mc-overview${compact ? ' mc-overview-compact' : ''}`} aria-labelledby="mc-outlook-title">
     <div className="mc-summary">
       <h2 id="mc-outlook-title" className="mc-eyebrow"><CalendarClock size={16} aria-hidden /> Next seven days</h2>
       {next?.scheduledAt ? <>
@@ -35,7 +36,7 @@ export function CalendarOutlook({ data, range, now, zone, selected, pending, fai
       </> : <p className="mc-next mc-next-status" role="status">{headline}</p>}
       {notes && <p className="mc-coverage">{notes.charAt(0).toUpperCase() + notes.slice(1)}</p>}
     </div>
-    {data && <div className="mc-outlook-days" role="group" aria-label="Listed releases by day">
+    {data && !compact && <div className="mc-outlook-days" role="group" aria-label="Listed releases by day">
       <div className="mc-strip">{daysIn(range).map(day => {
         const listed = events.filter(event => event.displayDate === day);
         const dayCoverage = coverageOf(data.meta, { from: day, to: plusDays(day, 1) });

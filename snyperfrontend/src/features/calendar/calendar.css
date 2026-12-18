@@ -86,6 +86,8 @@
   gap: 1.25rem; padding: 1rem var(--mc-gutter);
 }
 .mc-summary { display: grid; gap: .5rem; min-width: 0; }
+.mc-overview-compact { grid-template-columns: minmax(0, 1fr); }
+.mc-overview-compact .mc-next { font-size: var(--mc-fs-card); line-height: 1.75rem; }
 .mc-next {
   justify-self: start; font-size: var(--mc-fs-section); line-height: 2rem; font-weight: 600;
   text-align: left; letter-spacing: -.02em; overflow-wrap: anywhere;

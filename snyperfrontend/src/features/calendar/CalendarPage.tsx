@@ -377,6 +377,8 @@ function CalendarWorkspace({ userId }: { userId: string }) {
             <button className="mc-control" type="button" onClick={() => close()}>Back to schedule</button>
           </div>}
         </aside>}
+        {forecasts && <CalendarOutlook compact data={weekData} range={outlookRange} now={now} zone={zone} selected={selected}
+          pending={outlookQuery.isPending} failed={outlookQuery.isError} pick={showDay} open={open} />}
         <SessionClock now={now} zone={zone} preview={clockEvent ?? (activeDetail && (preview === validId || !opened) && preview !== '' ? activeDetail.event : undefined)}
           stopPreview={() => { setClockEvent(undefined); setPreview(''); }} />
       </div>
