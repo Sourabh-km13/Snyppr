@@ -207,7 +207,7 @@ function NewsWorkspace({ userId }: { userId: string }) {
     <div className="news-main">
     {!data && query.isError && error}
     <section className="mc-panel news-archive" aria-labelledby="news-archive-title">
-    <header className="mc-panel-head"><div><h2 id="news-archive-title">Market headlines</h2>{todayCount !== undefined && <p className="mc-muted">{todayCount} {todayCount === 1 ? 'headline' : 'headlines'} today</p>}</div><a className="mc-control" href="https://www.forexfactory.com/news" target="_blank" rel="noreferrer">Forex Factory <ArrowUpRight size={16} aria-hidden /></a></header>
+    <header className="mc-panel-head"><div><h2 id="news-archive-title">Market headlines</h2>{todayCount !== undefined && <p className="mc-muted">{todayCount} {todayCount === 1 ? 'headline' : 'headlines'} today</p>}</div></header>
     <div className="news-toolbar">
       <div className="news-filter"><label className="news-filter-label" htmlFor="news-source-filter">Source</label>
         <select id="news-source-filter" className="mc-control news-source-select" value={preferences.source} onChange={event => setSource(event.target.value as NewsPreferences['source'])}>
