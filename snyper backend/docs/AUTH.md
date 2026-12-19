@@ -144,6 +144,37 @@ The account endpoint scopes its query to the authenticated user ID. When adding 
 
 The [calendar](CALENDAR.md) is the first registered product feature. After migration `0008`, run the reference seed to register `economic_calendar` and enable it for all three customer plans. Existing disabled mappings survive reseeding. Both list and detail routes require a current session followed by the feature guard, including on cached data. The event catalogue is shared across authorised accounts. No per-user data, credits or new token claims are involved.
 
+### Co-pilot foundation
+
+With `COPILOT_ENABLED=true`, `GET /api/v1/copilot/bootstrap` requires an active bearer session and the registered `ai_copilot` entitlement. The explicit initial mappings enable the feature for FREE, STANDARD and PREMIUM. The endpoint returns `{ plan, monthlyIncludedCredits, onboardingStatus, chatEnabled, chatAccess }` with `Cache-Control: no-store`. `plan` comes from the same effective account lookup as `/users/me`. The allowance defaults to 1,000 for configured paid plan codes. A FREE or expired paid account qualifies for no new included allowance. The current balance, including staff grants and credits already allocated for the month, comes from `GET /credits`. The app assigns ownership from the authenticated session. Disable the integration with `COPILOT_ENABLED=false`.
+
+Conversation creation reuses an owned, unnamed empty chat when available. History omits empty chats without carried context. The first accepted user message provides a short deterministic title in the existing turn transaction; older unnamed conversations show the same derived title. Explicitly renamed chats retain their names. This does not add any model call or alter credit usage.
+
+`onboardingStatus` is `required`, `in_progress` or `complete`. `chatAccess` is `onboarding_required` until the user has a current completed profile and `unavailable` after completion during the onboarding release. Conversation routes will be introduced separately. The same session and feature guards apply to the profile operations below. Identity comes from the bearer session, including when a request contains a query string.
+
+| Endpoint under `/api/v1/copilot` | Contract |
+| --- | --- |
+| `GET /onboarding/draft` | Current question bank, consent version, mentor-note availability and saved draft or `null`. Expired drafts are omitted. |
+| `PUT /onboarding/draft` | Save partial eligible answers after explicit consent. Accepts current bank/consent versions, `{ revision, answers, step, consentAccepted: true }`. A first save uses `revision: null`. Hidden branch answers are removed. |
+| `DELETE /onboarding/draft` | Discard the current draft by `revision`. Returns `204`. |
+| `POST /onboarding/complete` | Accepts `{ revision, bankVersion, answers, noteConsent }`. Validates all reachable required answers, atomically creates the profile, and removes the draft. Returns `201`. |
+| `GET /profile` and `PATCH /profile` | Reads the owned profile or replaces its answers using the profile revision and the same shape as completion. Changes invalidate any prior mentor note. |
+| `DELETE /profile` | Takes the current revision. Deletes the profile, derived note and any remaining draft together. Returns `204` and bootstrap reports onboarding required again. |
+| `GET /data-export` | Downloads the owner's profile, draft, chats, journal, saved coaching focus and report references as JSON. |
+| `GET /credits` | Returns the current wallet and periods from the authenticated account's allowance and grant events. |
+| `GET /chats`, `POST /chats` | Lists owned conversations or creates one. A carryover request includes the source ID and exact preview revision. |
+| `GET /chats/:chatId`, `PATCH /chats/:chatId`, `DELETE /chats/:chatId` | Reads, renames or deletes one owned conversation. |
+| `GET /chats/:chatId/carryover-preview` | Previews the exact text and revision to confirm before carrying it into a new conversation. |
+| `POST /chats/:chatId/turns` | Screens explicit urgent care and credentials locally, then queues an authenticated, profile-gated turn with a client request key and one credit hold. |
+| `GET /turns/:turnId`, `GET /turns/:turnId/events`, `POST /turns/:turnId/cancel` | Reads, watches or stops an owned turn. The event stream uses bearer auth and supports reconnect with `Last-Event-ID`. Active events contain status and no draft text. |
+| `POST /calculators/:calculator` | Runs a typed local calculator after onboarding. The numeric fields come from the user. |
+| `GET /journal`, `POST /journal`, `DELETE /journal/:entryId` | Reads the journal and weekly counts, confirms one idempotent entry or removes an owned entry. |
+| `GET /learning`, `PUT /learning`, `DELETE /learning` | Reads status, confirms a cross-chat preference or withdraws consent. |
+| `POST /reports/:messageId` | Shares the selected Co-pilot excerpt for up to seven days after explicit consent. |
+| `POST /admin/credits/grants`, `GET /admin/review`, `GET /admin/review/:reportId` | Requires the existing admin role and session checks. Grants are idempotent and excerpt access creates an audit event. |
+
+Revisions are opaque UUIDs. Edits and deletes with an old revision return `409 COPILOT_REVISION_CONFLICT`. Incomplete or ineligible submissions return `422`. The current questionnaire accepts adults living in India. Onboarding uses a separate versioned consent from account signup. Skipping setup does not create a draft or a profile. Drafts expire 30 days after the last save. Profile note generation requires both `COPILOT_PROFILE_NOTES_ENABLED=true` and separate user opt-in. The note request uses selected structured preferences and excludes account fields and free-text answers.
+
 ## Telegram setup alerts
 
 The authenticated Telegram settings API uses the live account and session. Every active account can verify a private chat and separately opt in. The challenge is bound to the originating session, and verification ceases when that session expires or is revoked. Telegram requests export neither chat IDs nor raw session IDs. An opaque session context prevents a stale browser action from applying to another sign-in. Chart links from the bot follow the existing setup check and access policy. [Telegram contracts and operations](TRADE_SETUPS.md#telegram-setup-alerts)

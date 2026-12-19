@@ -40,6 +40,7 @@ const PrivacyPage = lazy(() => import('../../features/landing/PrivacyPage'));
 const RefundPage = lazy(() => import('../../features/landing/RefundPage'));
 const NewsPage = lazy(() => import('../../features/news/NewsPage'));
 const AICopilotPage = lazy(() => import('../../features/ai-copilot/AICopilotPage'));
+const CopilotOnboardingPage = lazy(() => import('../../features/ai-copilot/onboarding/CopilotOnboardingPage'));
 
 const PageLoader = () => (
   <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-[var(--bg-base)]/60 backdrop-blur-sm">
@@ -121,7 +122,7 @@ const AppLayout = () => {
     if (!id || (id === state.currentUser?.id && previous.currentUser?.adminAccess === state.currentUser?.adminAccess
       && previous.currentUser?.developmentAdmin === state.currentUser?.developmentAdmin
       && previous.currentUser?.subscriptionTier === state.currentUser?.subscriptionTier)) return;
-    for (const resource of ['calendar', 'trade-setup', 'trade-setup-access', 'setup-admin', 'setup-archive', 'admin', 'consultations', 'admin-consultations', 'consultation-notifications', 'telegram']) {
+    for (const resource of ['calendar', 'trade-setup', 'trade-setup-access', 'setup-admin', 'setup-archive', 'admin', 'consultations', 'admin-consultations', 'consultation-notifications', 'telegram', 'copilot']) {
       client.removeQueries({ queryKey: [resource, id] });
     }
   }), [client]);
@@ -257,7 +258,7 @@ const router = createBrowserRouter([
           ] },
           { path: '/contact', element: <ContactPage /> },
           { path: '/news', element: <NewsPage /> },
-          { path: '/ai-copilot', element: <AICopilotPage /> },
+          { path: '/ai-copilot', element: <CopilotOnboardingPage /> },
 
           // Catch-all 404
           {

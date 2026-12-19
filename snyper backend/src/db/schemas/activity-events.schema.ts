@@ -5,6 +5,7 @@ import { users } from './users.schema.ts';
 export const activityKind = pgEnum('activity_kind', [
   'ACCOUNT_CREATED', 'PASSWORD_RESET', 'ADMIN_ROLE_CHANGED', 'PAID_PLAN_ASSIGNED', 'PAID_PLAN_REVOKED',
   'ADMIN_ENROLLMENT_AUTHORIZED', 'ADMIN_AUTHENTICATOR_ENROLLED', 'ADMIN_SIGNED_IN',
+  'COPILOT_REPORT_OPENED',
 ]);
 
 export const activityEvents = pgTable('activity_events', {
