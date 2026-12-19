@@ -48,6 +48,26 @@ The same command adds six fictional accounts for testing. The addresses are `dem
 
 Business domains live under `src/modules/`. Routes compose HTTP middleware, controllers handle requests and responses, services coordinate business rules and transactions, and repositories contain database queries. Database definitions live under `src/db/schemas/`, with reference and development seeds under `src/db/seeds/`. The email module contains provider adapters, and auth formats its signup and recovery messages. [Engineering conventions](AGENTS.md)
 
+## Co-pilot foundation
+
+Co-pilot is disabled by default. To run it locally, use a dedicated development database and Node 24. Apply `npm run db:migrate`, run `npm run db:seed` for the plan catalog, and run `npm run db:setup:copilot-checkpoints` before starting the API. The checkpoint command is rerunnable and uses the separate `copilot_checkpoints` schema.
+
+In the local backend `.env`, set `COPILOT_ENABLED=true`, `COPILOT_CHAT_ENABLED=true`, a dedicated non-production `GROQ_COPILOT_API_KEY`, and the staged `GROQ_MODEL_MAIN=openai/gpt-oss-120b` and `GROQ_MODEL_FAST=openai/gpt-oss-20b` values. Restart the backend and sign in to `/ai-copilot`. Use synthetic inputs with the staging project. Set `COPILOT_CHAT_ENABLED=false` to suspend conversation generation while keeping profile, export and wallet access available.
+
+Paid plans receive 1,000 included credits each UTC month by default. Configure `COPILOT_MONTHLY_PAID_CREDITS` and `COPILOT_PAID_PLAN_CODES` (defaults to `STANDARD,PREMIUM`). Included credits expire at month-end and are spent before staff grants. The server holds one credit during a turn, settles it only for a completed teaching reply, and releases holds on failed, refused or stopped turns. Authorized administrators can grant credits by exact account email in the Co-pilot review panel. Online recharge requires the client's checkout provider and commercial terms.
+
+The worker keeps one in-flight reply per account and enforces a six-per-minute limit and a rolling `COPILOT_MAX_DAILY_TURNS` limit (default 60). Chats cap at 30 messages from the user or 150,000 measured generation tokens by default. `COPILOT_MAX_TURNS`, `COPILOT_MAX_CHAT_TOKENS` and `COPILOT_COMPACTION_TOKENS` govern these limits and when older history is summarized. Status events are streamed immediately. Generated text is buffered and published only after moderation.
+
+Integration tests use the disposable `db-test` service and a synthetic Graph and provider fixture. The GitHub backend workflow requires no Groq secrets. [Co-pilot authentication contract](docs/AUTH.md#co-pilot-foundation) · [Phase plan](../docs/06-plan.md)
+
+Signup offers optional setup, and active accounts can resume in Co-pilot. Saving a step updates its revision and expiry. Completion unlocks chat when chat is enabled. Profile deletion clears drafts, chat content, journal records and saved coaching preferences. The financial ledger retains credit events without chat content.
+
+`COPILOT_PROFILE_NOTES_ENABLED` defaults to `false`. Enable it only for a deployment with approved AI data-processing controls. When both the flag and a user's separate consent are present, the onboarding maintenance loop generates a note from a small set of structured answers. The worker checks the current revision and lease before publishing its result. Expired drafts are removed by the maintenance loop while the feature is enabled.
+
+Set `COPILOT_LEARNING_ENABLED=true` to offer an optional user-confirmed coaching focus across chats. Co-pilot uses the current saved focus only after explicit consent. Withdrawing consent removes it immediately from the stored profile preferences.
+
+Original principle notes work with local keyword retrieval out of the box. For semantic retrieval, provision pgvector and an approved local embedding runtime first, set `COPILOT_EMBEDDING_MODEL` and optionally `COPILOT_EMBEDDING_ORIGIN`, then run `npm run db:setup:copilot-knowledge` using the migration role. The endpoint must be loopback and the model must return 768-dimensional vectors. Only original teaching notes go into the vector index. Query vectors are computed locally and discarded. The worker uses the keyword path when the optional index is unavailable. [Ollama embedding API](https://docs.ollama.com/api/embed) · [pgvector](https://github.com/pgvector/pgvector)
+
 ## Verification
 
 ```powershell
