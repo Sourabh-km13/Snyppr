@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, AlertCircle, CheckCircle2, Lock, User, Phone } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { ApiError } from '../../api/http';
+import { getCopilotBootstrap } from '../../api/copilot';
 import { completeSignup } from '../../state/useAuthStore';
 import SEO from '../../components/seo/SEO';
 
@@ -73,7 +74,8 @@ export default function SignupPage() {
     setSubmitting(true);
     try {
       await completeSignup({ fullName: name.trim(), phone, password });
-      navigate('/dashboard', { replace: true });
+      const copilot = await getCopilotBootstrap(AbortSignal.timeout(2_000)).catch(() => null);
+      navigate(copilot?.onboardingStatus === 'required' ? '/ai-copilot?welcome=1' : '/dashboard', { replace: true });
     } catch (error) {
       setAuthError((error as Error).message);
       if (error instanceof ApiError && error.status === 401) setErrors({ grant: 'Verify your email again' });

@@ -14,9 +14,10 @@ type AppDependencies = {
   calendarRouter?: Router;
   consultationRouters?: { user: Router; admin: Router };
   newsRouter?: Router;
+  copilotRouter?: Router;
 };
 
-export function createApp({ logger, checkDatabase, authRouter, usersRouter, adminRouter, setupRouter, calendarRouter, consultationRouters, newsRouter }: AppDependencies) {
+export function createApp({ logger, checkDatabase, authRouter, usersRouter, adminRouter, setupRouter, calendarRouter, consultationRouters, newsRouter, copilotRouter }: AppDependencies) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -57,6 +58,7 @@ export function createApp({ logger, checkDatabase, authRouter, usersRouter, admi
   if (setupRouter) app.use('/api/v1/setups', setupRouter);
   if (calendarRouter) app.use('/api/v1/calendar', calendarRouter);
   if (newsRouter) app.use('/api/v1/news', newsRouter);
+  if (copilotRouter) app.use('/api/v1/copilot', copilotRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found.' } });

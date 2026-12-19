@@ -4,6 +4,7 @@ import { planFeatures } from '../schemas/plan-features.schema.ts';
 import { plans } from '../schemas/plans.schema.ts';
 import { roles } from '../schemas/roles.schema.ts';
 import { consultationFeature } from '../../modules/consultations/consultation.constants.ts';
+import { copilotFeature } from '../../modules/copilot/copilot.config.ts';
 
 export async function seedCatalogs(db: Database): Promise<void> {
   await db.transaction(async (tx) => {
@@ -18,11 +19,13 @@ export async function seedCatalogs(db: Database): Promise<void> {
       { code: 'PREMIUM', name: 'Premium' },
     ]).onConflictDoNothing({ target: plans.code });
 
-    await tx.insert(features).values([{ key: 'economic_calendar' }, { key: 'market_news' }, { key: consultationFeature }]).onConflictDoNothing();
+    await tx.insert(features).values([{ key: 'economic_calendar' }, { key: 'market_news' }, { key: consultationFeature },
+      { key: copilotFeature }]).onConflictDoNothing();
     await tx.insert(planFeatures).values(['FREE', 'STANDARD', 'PREMIUM'].flatMap(planCode => [
       { planCode, featureKey: 'economic_calendar', enabled: true },
       { planCode, featureKey: 'market_news', enabled: true },
       { planCode, featureKey: consultationFeature, enabled: planCode === 'PREMIUM' },
+      { planCode, featureKey: copilotFeature, enabled: true },
     ])).onConflictDoNothing();
   });
 }

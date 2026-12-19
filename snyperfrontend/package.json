@@ -13,6 +13,7 @@
     "test:calendar": "node --experimental-strip-types --test test/calendar.test.ts test/calendar-markets.test.ts",
     "test:consultations": "node --experimental-strip-types --test test/consultations.test.ts",
     "test:motion": "node --experimental-strip-types --test test/motion.test.ts",
+    "test:copilot": "node --experimental-strip-types --test test/copilot-onboarding.test.ts",
     "test:news": "node --experimental-strip-types --test test/news.test.ts",
     "test:chatbot": "node --experimental-strip-types --test test/landingChatbot.matcher.test.ts test/landingChatbot.corpus.test.ts",
     "test:chatbot:holdout": "node --experimental-strip-types test/landingChatbot.corpus.test.ts --holdout",

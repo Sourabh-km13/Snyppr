@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { Pool } from 'pg';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { createDatabase } from '../src/db/client.ts';
@@ -31,7 +32,11 @@ test('a populated 0016 database upgrades with quarantine, history and no verifie
   }
   try {
     const migrations = readMigrationFiles({ migrationsFolder: fileURLToPath(new URL('../drizzle', import.meta.url)) });
-    for (const migration of migrations.slice(0, 17)) await apply(migration);
+    const { entries } = JSON.parse(readFileSync(new URL('../drizzle/meta/_journal.json', import.meta.url), 'utf8'));
+    const legacy = entries.findIndex(entry => entry.tag === '0016_market_news');
+    const verification = entries.findIndex(entry => entry.tag === '0019_setup_telegram_verification');
+    assert.ok(legacy >= 0 && verification > legacy);
+    for (const migration of migrations.slice(0, legacy + 1)) await apply(migration);
     await seedCatalogs(db);
     const actors = await db.insert(users).values(Array.from({ length: 3 }, (_, index) => ({
       email: 'upgrade-' + index + '@example.test', fullName: 'Upgrade fixture', roleCode: 'USER',
@@ -50,7 +55,7 @@ test('a populated 0016 database upgrades with quarantine, history and no verifie
       await pool.query('insert into setup_telegram_alerts(setup_id,user_id,recipient_chat_id,state) values($1,$2,$3,$4)',
         [setupId, actors[index].id, index + 987000, state]);
     }
-    await apply(migrations[17]);
+    for (const migration of migrations.slice(legacy + 1, verification + 1)) await apply(migration);
     const { rows: alerts } = await pool.query('select state, recipient_chat_id from setup_telegram_alerts order by state');
     assert.deepEqual(alerts, ['SENT', 'SUPPRESSED', 'UNCERTAIN'].map(state => ({ state, recipient_chat_id: null })));
     const { rows: links } = await pool.query('select generation, link_hash, reachable, enabled from setup_telegram_links');

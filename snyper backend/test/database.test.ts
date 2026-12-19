@@ -130,7 +130,7 @@ test('consultation constraints and post-commit delivery hold on PostgreSQL', asy
   await assert.rejects(service.process(second.id, operator.id, { kind: 'schedule', input }), { code: 'MEETING_CONFLICT' });
   const starting = (startAt: Date) => ({ status: 'SCHEDULED' as const, adminId: operator.id, startAt,
     endAt: new Date(+startAt + 30 * 60_000), durationMinutes: 30, meetingUrl: input.meetingUrl,
-    scheduledAt: new Date(), updatedAt: new Date() });
+    scheduledAt: sql`statement_timestamp()`, updatedAt: sql`statement_timestamp()` });
   await assert.rejects(db.update(consultations).set(starting(input.startAt)).where(eq(consultations.id, second.id)), violates('consultations_no_overlap'));
   await db.update(consultations).set(starting(new Date(+input.startAt + 30 * 60_000))).where(eq(consultations.id, second.id));
 });
