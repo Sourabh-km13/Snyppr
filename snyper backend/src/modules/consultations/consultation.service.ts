@@ -1,4 +1,4 @@
-import { and, eq, lt, lte } from 'drizzle-orm';
+import { and, eq, lt, lte, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Database } from '../../db/client.ts';
 import { consultationEmails } from '../../db/schemas/consultation-emails.schema.ts';
@@ -37,6 +37,10 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
 
   async function process(id: string, adminId: string, operation: Operation) {
     const record = await db.transaction(async tx => {
+      if (operation.kind === 'schedule') {
+        // Serialize checks against the shared calendar so concurrent inserts cannot wait on each other.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('consultation-calendar'), 0)`);
+      }
       const before = operation.kind === 'schedule' || operation.kind === 'reject' ? 'REQUESTED' : 'SCHEDULED';
       const target = eq(consultations.id, id);
       const [current] = await tx.select({ status: consultations.status }).from(consultations).where(target).for('update');
