@@ -148,6 +148,48 @@
       "when": 1797597771023,
       "tag": "0020_market_forecasts",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797679990726,
+      "tag": "0021_copilot_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797680978904,
+      "tag": "0022_copilot_onboarding",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797683340393,
+      "tag": "0023_copilot_conversations",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797699005869,
+      "tag": "0024_copilot_wallet_and_habits",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797699360791,
+      "tag": "0025_copilot_consent_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797700238068,
+      "tag": "0026_copilot_journal_trade_details",
+      "breakpoints": true
     }
   ]
 }
