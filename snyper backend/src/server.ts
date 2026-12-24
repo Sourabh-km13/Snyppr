@@ -9,7 +9,7 @@ import { createOtpMailer } from './modules/auth/utils/otp-email.util.ts';
 import { createAuthRouter } from './modules/auth/auth.routes.ts';
 import { createAuthService } from './modules/auth/services/auth.service.ts';
 import { createSessionService } from './modules/auth/services/session.service.ts';
-import { readAdminPolicy } from './modules/auth/services/admin-mfa.service.ts';
+import { readAdminPolicy } from './modules/auth/services/admin-session.config.ts';
 import { readConfig } from './config.ts';
 import { createDatabase } from './db/client.ts';
 import { scheduleDatabaseMaintenance } from './db/maintenance.ts';

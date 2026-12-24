@@ -26,11 +26,17 @@ Before running `npm run dev`, set these values in the local `.env` file.
 
 The default health endpoint is `http://127.0.0.1:4000/health`. It returns `200` when PostgreSQL responds and `503` when the database is unavailable. The Compose credentials and loopback ports in `.env.example` are for local development and testing.
 
+## Render web service
+
+Set the root directory to `snyper backend`, build with `npm ci --include=dev && npm run build`, and start with `npm start`. Use Node.js 24 and set the health check path to `/health`. The API recognizes Render web services from `RENDER` and `RENDER_SERVICE_TYPE`, binds to `0.0.0.0`, and uses Render's `PORT`. On older builds, set `HOST=0.0.0.0` explicitly. [Render port binding](https://render.com/docs/web-services#port-binding)
+
 ## Migrations and seeds
 
 For a schema change, update the corresponding table file under `src/db/schemas/` and run `npm run db:generate -- --name=describe_change`. Review the generated SQL and include it with the Drizzle metadata when committing the change. Apply committed migrations with `npm run db:migrate`. The custom overlap migration uses PostgreSQL's `btree_gist` extension. The database migration account needs permission to install it. [Drizzle migrations](https://orm.drizzle.team/docs/migrations)
 
 `npm run db:seed` inserts missing roles, plans and reference features. The `economic_calendar` and `market_news` features are enabled for FREE, STANDARD and PREMIUM. `ONE_ON_ONE_CONSULTATION` is enabled for PREMIUM. The seed preserves existing catalog values and can be rerun. See [Consultation API and operations](docs/CONSULTATIONS.md).
+
+Use `npm run admin:provision -- --create` from a local operator shell to create the first hosted administrator directly in PostgreSQL. It prints the account ID for backend configuration. The hosted demo administrator signs in with email and password at `/login`. [Administrator setup](docs/AUTH.md#production-charts-administrator)
 
 Calendar reads and polling default to disabled. After migration and seed, configure the publisher list and a public organisation contact URL. Add `fred` and set `FRED_API_KEY` to enable U.S. CPI and Employment Situation schedules. Their figures come from BLS API v1. Use `npm run calendar:sync` for a bounded initial import. See [Calendar configuration, coverage and API](docs/CALENDAR.md) before enabling reads.
 

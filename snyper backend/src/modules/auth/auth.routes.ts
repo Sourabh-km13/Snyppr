@@ -24,7 +24,6 @@ export function createAuthRouter(auth: AuthService, sessions: SessionService, co
   router.post('/forgot-password', json, recovery.requestRecovery);
   router.post('/reset-password', json, recovery.resetPassword);
   router.post('/signin', csrf, json, session.signIn);
-  router.post('/signin/admin', csrf, express.json({ limit: '64kb' }), session.verifyAdmin);
   router.post('/refresh', csrf, session.refresh);
   router.post('/logout', csrf, authenticate, session.logout);
   router.post('/logout-all', csrf, authenticate, session.logoutAll);

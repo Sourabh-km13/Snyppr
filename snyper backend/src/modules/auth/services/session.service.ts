@@ -1,6 +1,4 @@
 import type { Database, Transaction } from '../../../db/client.ts';
-import { and, eq } from 'drizzle-orm';
-import { users } from '../../../db/schemas/users.schema.ts';
 import { recordActivity } from '../../activity/activity.repository.ts';
 import { invalidCredentials, invalidSession } from '../auth.errors.ts';
 import { findPasswordCredential, lockAccount, lockVerifiedAccount } from '../repositories/credential.repository.ts';
@@ -10,7 +8,7 @@ import { createAccessTokens } from '../utils/access-token.util.ts';
 import type { SessionIdentity } from '../utils/access-token.util.ts';
 import { checkPassword, createOpaqueToken, hashPassword, isOpaqueToken, opaqueTokenHash } from '../utils/credential.util.ts';
 import { checkSigninLimit, lockAdminSigninScope, lockSigninScope } from './rate-limit.service.ts';
-import { adminAbsoluteMs, adminIdleMs, readAdminAssertion, requireProductionAdmin, startAdminChallenge, verifyAdminChallenge, type AdminPolicy } from './admin-mfa.service.ts';
+import { adminAbsoluteMs, adminIdleMs, type AdminPolicy } from './admin-session.config.ts';
 
 const refreshLifetimeMs = 30 * 24 * 60 * 60 * 1_000;
 
@@ -48,11 +46,11 @@ export function createSessionService({ db, accessSecret, rateSecret, issuer, adm
     return true;
   }
 
-  function createSession(tx: Transaction, userId: string, refreshToken: string, now: Date, verified = false) {
+  function createSession(tx: Transaction, userId: string, refreshToken: string, now: Date, hostedAdmin = false) {
     return insertSession(tx, {
       userId, refreshHash: opaqueTokenHash(refreshToken), createdAt: now,
-      expiresAt: new Date(+now + (verified ? adminAbsoluteMs : refreshLifetimeMs)),
-      adminVerifiedAt: verified ? now : null, adminActivityAt: verified ? now : null,
+      expiresAt: new Date(+now + (hostedAdmin ? adminAbsoluteMs : refreshLifetimeMs)),
+      adminVerifiedAt: hostedAdmin ? now : null, adminActivityAt: hostedAdmin ? now : null,
     });
   }
 
@@ -69,9 +67,9 @@ export function createSessionService({ db, accessSecret, rateSecret, issuer, adm
     return issueTokens(session, refreshToken);
   }
 
-  async function signIn(email: string, password: string, ip: string, enrollmentCode?: string) {
+  async function signIn(email: string, password: string, ip: string) {
     const refreshToken = createOpaqueToken();
-    const result = await db.transaction(async (tx) => {
+    const session = await db.transaction(async (tx) => {
       const user = await findPasswordCredential(tx, email);
       const productionAdmin = !!adminPolicy && 'userId' in adminPolicy && user?.id === adminPolicy.userId;
       const scope = productionAdmin ? await lockAdminSigninScope(tx, rateSecret, adminPolicy.userId, ip)
@@ -91,40 +89,15 @@ export function createSessionService({ db, accessSecret, rateSecret, issuer, adm
       }
 
       const now = clock();
-      if (account.role === 'ADMIN') {
-        if (!adminPolicy) return null;
-        if ('userId' in adminPolicy) {
-          const challenge = productionAdmin ? await startAdminChallenge(tx, account, adminPolicy, now, enrollmentCode) : null;
-          if (!challenge) await recordRateEvent(tx, scope, 'FAILURE', now);
-          return challenge ? { challenge } : null;
-        }
+      const hostedAdmin = account.role === 'ADMIN' && productionAdmin;
+      if (account.role === 'ADMIN' && !hostedAdmin && (!adminPolicy || !('development' in adminPolicy))) {
+        await recordRateEvent(tx, scope, 'FAILURE', now);
+        return null;
       }
-      const session = await createSession(tx, account.id, refreshToken, now);
-      return { session };
-    });
-    if (!result) throw invalidCredentials();
-    if (result.session) return issueTokens(result.session, refreshToken);
-    if (result.challenge) return { adminChallenge: result.challenge };
-    throw invalidCredentials();
-  }
-
-  async function completeAdminSignIn(input: unknown, ip: string) {
-    const policy = requireProductionAdmin(adminPolicy);
-    const proof = readAdminAssertion(input);
-    const refreshToken = createOpaqueToken();
-    const session = await db.transaction(async tx => {
-      const scope = await lockAdminSigninScope(tx, rateSecret, policy.userId, ip);
-      const now = clock();
-      await checkSigninLimit(tx, scope, now);
-      const [account] = await tx.select({ id: users.id }).from(users).where(and(
-        eq(users.id, policy.userId), eq(users.roleCode, 'ADMIN'), eq(users.status, 'ACTIVE'),
-      )).for('update');
-      if (account && await verifyAdminChallenge(tx, policy, now, proof)) {
+      if (hostedAdmin) {
         await recordActivity(tx, { kind: 'ADMIN_SIGNED_IN', actorUserId: account.id, subjectUserId: account.id, occurredAt: now });
-        return createSession(tx, account.id, refreshToken, now, true);
       }
-      await recordRateEvent(tx, scope, 'FAILURE', now);
-      return null;
+      return createSession(tx, account.id, refreshToken, now, hostedAdmin);
     });
     if (!session) throw invalidCredentials();
     return issueTokens(session, refreshToken);
@@ -173,7 +146,7 @@ export function createSessionService({ db, accessSecret, rateSecret, issuer, adm
     });
   }
 
-  return { startSignupSession, signIn, completeAdminSignIn, refresh, authenticate, logout, logoutAll };
+  return { startSignupSession, signIn, refresh, authenticate, logout, logoutAll };
 }
 
 export type SessionService = ReturnType<typeof createSessionService>;

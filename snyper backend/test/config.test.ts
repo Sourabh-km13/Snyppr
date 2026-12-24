@@ -31,6 +31,14 @@ test('loads configuration with local defaults', () => {
   });
 });
 
+test('binds Render web services to all interfaces with or without a copied local host', () => {
+  const env = { DATABASE_URL: databaseUrl, RENDER: 'true', RENDER_SERVICE_TYPE: 'web', PORT: '10000' };
+  assert.equal(readConfig(env).host, '0.0.0.0');
+  assert.equal(readConfig({ ...env, HOST: '127.0.0.1' }).host, '0.0.0.0');
+  assert.equal(readConfig(env).port, 10000);
+  assert.equal(readConfig({ ...env, RENDER_SERVICE_TYPE: 'worker' }).host, '127.0.0.1');
+});
+
 test('rejects invalid database URLs without including credentials in the error', () => {
   assert.throws(() => readConfig({}), { message: 'DATABASE_URL is required' });
   assert.throws(() => readConfig({ DATABASE_URL: 'https://user:secret@localhost/database' }), {

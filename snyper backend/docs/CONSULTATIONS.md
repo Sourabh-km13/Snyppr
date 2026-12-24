@@ -1,6 +1,6 @@
 # One-on-one consultations
 
-Premium subscribers can request a private Google Meet through `/consultations`. Add an optional topic of up to 1,000 characters. The team chooses a time and emails the requester. Signed-in users can read their own open consultation and history after their subscription expires. `/admin/consultations` uses the production admin session and WebAuthn policy from [AUTH.md](AUTH.md). Selecting a name opens the account details available on the consultation record.
+Premium subscribers can request a private Google Meet through `/consultations`. Add an optional topic of up to 1,000 characters. The team chooses a time and emails the requester. Signed-in users can read their own open consultation and history after their subscription expires. `/admin/consultations` requires the designated admin's hosted session described in [AUTH.md](AUTH.md). Selecting a name opens the account details available on the consultation record.
 
 ## Local setup and deployment
 

@@ -1,6 +1,6 @@
 import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { useAuthStore } from '../../state/useAuthStore';
@@ -12,28 +12,31 @@ export default function LoginPage() {
   const location = useLocation();
   const notice: string | undefined = location.state?.notice;
   const calendarEvent = calendarEventLink(new URLSearchParams(location.search).get('event'));
-  const enrolling = new URLSearchParams(location.search).get('enroll') === '1';
-  const { login, isLoading, authError, clearError } = useAuthStore();
+  const { login, isLoading, authError, clearError, currentUser, restoring } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState('');
-  const [enrollmentCode, setEnrollmentCode] = useState('');
 
   const handleLogin = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!email.trim() || !password || (enrolling && !enrollmentCode.trim())) {
-      setLocalError(enrolling ? 'Enter your email, password and enrollment code.' : 'Please enter your email and password.');
+    if (!email.trim() || !password) {
+      setLocalError('Please enter your email and password.');
       return;
     }
     clearError();
     setLocalError('');
     try {
-      const account = await login(email.trim(), password, enrolling ? enrollmentCode.trim() : undefined);
+      const account = await login(email.trim(), password);
       const destination = calendarEvent ?? (account.adminAccess ? '/admin' : '/dashboard');
       navigate(destination, { replace: true });
     } catch { /* The store supplies the error message. */ }
   };
+
+  if (restoring) return <p role="status">Checking your session…</p>;
+  if (currentUser) {
+    return <Navigate to={calendarEvent ?? (currentUser.adminAccess ? '/admin' : '/dashboard')} replace />;
+  }
 
   const displayError = localError || authError;
 
@@ -80,9 +83,6 @@ export default function LoginPage() {
             </button>
           }
         />
-
-        {enrolling && <Input label="Enrollment code" name="enrollmentCode" type="password" autoComplete="off"
-          value={enrollmentCode} onChange={event => { setEnrollmentCode(event.target.value); setLocalError(''); }} />}
 
         <div className="flex items-center justify-end -mt-2">
           <Link to="/forgot-password" className="text-xs text-[var(--brand-primary)] hover:underline">

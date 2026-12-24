@@ -38,13 +38,9 @@ export function readEmail(body: unknown): string {
 }
 
 export function readSignin(body: unknown) {
-  const { email, password, enrollmentCode }: { email: string; password: string; enrollmentCode?: string } =
-    body && typeof body === 'object' && Object.hasOwn(body, 'enrollmentCode')
-      ? fields(body, ['email', 'password', 'enrollmentCode'])
-      : fields(body, ['email', 'password']);
+  const { email, password } = fields(body, ['email', 'password']);
   if (!password || password.length > 256) invalid('Enter a password of up to 256 characters.');
-  if (enrollmentCode !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(enrollmentCode)) invalid('Enter a valid enrollment code.');
-  return { email: emailAddress(email), password, enrollmentCode };
+  return { email: emailAddress(email), password };
 }
 
 export function readOtp(body: unknown) {

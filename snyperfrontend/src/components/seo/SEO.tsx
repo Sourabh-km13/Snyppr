@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Helmet } from 'react-helmet-async';
 
 const SITE_URL = 'https://www.snyprr.in';
@@ -34,10 +35,15 @@ export default function SEO({
   const fullTitle = title ? `${title} | ${SITE_NAME}` : `${SITE_NAME} — AI-Powered Market Intelligence`;
   const canonicalUrl = canonical ? `${SITE_URL}${canonical}` : undefined;
 
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = fullTitle;
+    return () => { document.title = previousTitle; };
+  }, [fullTitle]);
+
   return (
     <Helmet>
       {/* Core */}
-      <title>{fullTitle}</title>
       <meta name="description" content={description} />
       {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
       <meta name="robots" content="noindex, nofollow" />
