@@ -57,11 +57,9 @@ Summarize the behavior change, checks run and their results, and any verificatio
 
 # Snyppr.ai project instructions
 
-## Mandatory premium frontend workflow
+## Frontend workflow
 
-When a task creates, changes, reviews, or plans UI, UX, frontend design, styling, layout, typography, colors, components, responsive behavior, accessibility, charts, interactions, or animations, invoke `premium-frontend` before making design or implementation decisions. This applies to small refinements as well as new surfaces; do not wait for the user to spell out the skill name.
-
-1. Read `DESIGN.md` and `.agents/skills/premium-frontend/SKILL.md`. If the latter is not present, read `design-workflow/premium-frontend/SKILL.md` as the repository-local fallback. Follow its ordered Taste → Impeccable → Unslop → Emil workflow. The skill's source resolution table explains how to load the real upstream instructions and relevant references.
+1. Read `DESIGN.md` before making frontend design or implementation decisions.
 2. Preserve the approved design direction, existing purple brand, current functionality, accessibility, responsiveness, data accuracy, security, and performance. Respect the requested scope. Do not redesign a screen or change its behavior incidentally.
 3. Use the existing React/TypeScript/Vite/Tailwind/shadcn/Radix/Motion stack and semantic tokens. Only introduce dependencies, new visual directions, or design-system changes when justified and authorized.
 4. After any visual implementation, use a real browser whenever available: inspect the actual affected route/component in both themes and representative desktop/tablet/mobile viewports; exercise relevant interactions and states, keyboard/focus, and reduced motion. Fix regressions; if browser verification is concretely unavailable, say what could not be verified and why. A build or screenshot alone is not sufficient verification.

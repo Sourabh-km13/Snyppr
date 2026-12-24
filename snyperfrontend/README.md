@@ -12,17 +12,21 @@ Follow the [repository setup guide](../README.md) for a fresh checkout with Post
 
 Signup and password recovery send codes through the configured Resend or Gmail sender. Run `npm run typecheck`, `npm run test:charts`, `npm run test:workspace`, `npm run test:calendar`, `npm run test:chatbot`, and `npm run build` to check the frontend locally.
 
+On the landing page, signed-in visitors use the account icon to open Charts. Profile and sign-out are in the dashboard’s top-right account menu. Admins and customers sign in with email and password at `/login`. A signed-in visit to `/login` opens the appropriate workspace or requested calendar event.
+
 Authentication routes share a split-screen layout with typing-responsive terrain. Narrow screens, reduced motion, and unavailable WebGL use the still image. Run `playwright-cli run-code --filename test/auth-layout.browser.js` in a signed-out local browser session to check form navigation and the artwork.
 
 The app starts in dark mode and restores the user's saved theme on subsequent visits.
 
 ## Deploy to Vercel
 
-Use `snyperfrontend` as the Vercel project root when deploying from the repository. The Vite configuration in `vercel.json` serves client-side routes on direct visits and forwards `/api/v1` to the Render backend. For sign-in, set Render's `APP_ORIGIN` to the exact public HTTPS frontend origin. Admins and customers sign in at `/login` with email and password. [Backend auth setup](../snyper%20backend/docs/AUTH.md#production-charts-administrator)
+Use `snyperfrontend` as the Vercel project root when deploying from the repository. The Vite configuration in `vercel.json` serves client-side routes on direct visits and forwards `/api/v1` to the Render backend. For sign-in, set Render's `APP_ORIGIN` to the exact public HTTPS frontend origin. [Backend auth setup](../snyper%20backend/docs/AUTH.md#production-charts-administrator)
 
 Use the [motion design system](docs/motion-design-system.md) for shared interactions in the user and admin workspaces. Run `npm run test:motion` to check the motion tokens and notification lifecycle.
 
 With `COPILOT_ENABLED=true` in the backend, signup offers Co-pilot setup or **Skip for now**. **Save and exit** stores partial answers after consent. The trading profile offers edit, download and deletion. Once setup is complete and `COPILOT_CHAT_ENABLED=true`, **AI Copilot** opens the Anchor workspace beneath the shared website navigation, with owned chat history, moderated replies, credits, calculators and the trading journal. The chat uses the DESIGN.md palette in both themes and self-hosted Newsreader for mentor prose. The empty composer is centered, and a new chat is created when the user sends. Anchor's single avatar appears alongside the latest reply, uses idle/blink when ready or waiting, and crossfades between processing phases. Users can pause the avatar, and reduced motion automatically pauses the orb and shows complete replies immediately. Run `npm run test:copilot` for branch and progress logic. [Co-pilot API](../snyper%20backend/docs/AUTH.md#co-pilot-foundation)
+
+The legacy `/admin/ai-copilot` URL redirects authorized admins to the shared Anchor workspace at `/ai-copilot`. Co-pilot review and credit grants are available from `/admin` when chat is enabled.
 
 In local development, **Administration → Users** shows each account's name, email, phone number, role, status, current plan, and join date. The Subscriptions and Activity tabs use the same contact details to identify the account. The revocation confirmation shows whose subscription is being ended.
 

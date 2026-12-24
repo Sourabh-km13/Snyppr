@@ -9,7 +9,7 @@ import './loom.css';
 
 const LoomArtwork = lazy(() => import('./LoomArtwork'));
 
-export function SignalLoom({ signedIn }: { signedIn: boolean }) {
+export function SignalLoom({ signedIn, showGuestActions }: { signedIn: boolean; showGuestActions: boolean }) {
   const reducedMotion = useReducedMotion();
   const [selected, setSelected] = useState(0);
   const pointer = useRef<LoomPointer>({ x: 0, y: 0, drag: 0 });
@@ -68,9 +68,9 @@ export function SignalLoom({ signedIn }: { signedIn: boolean }) {
           <h1 id="loom-title">Follow the <em>signal.</em></h1>
           <p>AI-powered market analysis. Explore setups, ask questions, and see what’s moving the market.</p>
           <div className="signal-loom-actions">
-            <Link className="signal-loom-cta motion-button" to={signedIn ? '/dashboard' : '/signup'}>
+            {(signedIn || showGuestActions) && <Link className="signal-loom-cta motion-button" to={signedIn ? '/dashboard' : '/signup'}>
               {signedIn ? 'Open Dashboard' : 'Start Tracking Free'} <ArrowRight size={16} aria-hidden="true" />
-            </Link>
+            </Link>}
             <a className="signal-loom-pricing" href="#pricing">View Plans &amp; Pricing</a>
           </div>
         </div>
