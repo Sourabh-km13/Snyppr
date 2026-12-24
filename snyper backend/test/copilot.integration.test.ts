@@ -12,6 +12,8 @@ import { copilotJobs } from '../src/db/schemas/copilot-jobs.schema.ts';
 import { copilotMessages } from '../src/db/schemas/copilot-messages.schema.ts';
 import { copilotOnboardingDrafts } from '../src/db/schemas/copilot-onboarding-drafts.schema.ts';
 import { copilotProfiles } from '../src/db/schemas/copilot-profiles.schema.ts';
+import { economicEvents } from '../src/db/schemas/economic-events.schema.ts';
+import { newsItems } from '../src/db/schemas/news-items.schema.ts';
 import { planFeatures } from '../src/db/schemas/plan-features.schema.ts';
 import { subscriptions } from '../src/db/schemas/subscriptions.schema.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
@@ -26,6 +28,7 @@ import { bankVersion, consentVersion, reachableSections, type Answers } from '..
 import { deleteExpiredCopilotDrafts } from '../src/modules/copilot/copilot-onboarding.service.ts';
 import { processProfileNote } from '../src/modules/copilot/copilot-profile-notes.ts';
 import { startCopilotChatWorker } from '../src/modules/copilot/copilot-chat-worker.ts';
+import { publicContext } from '../src/modules/copilot/copilot-public-context.ts';
 import { grantCredits, lockCreditAccount, readCredits, reserveCredit, resolveCredit } from '../src/modules/copilot/copilot-credits.ts';
 import { readConversation, readTurn, submitTurn } from '../src/modules/copilot/copilot-chat.service.ts';
 import { useTestDatabase } from './database-fixture.ts';
@@ -45,6 +48,39 @@ async function makeChat(userId: string) {
   assert.ok(chat);
   return chat;
 }
+
+test('Co-pilot research observes published times, official configured feeds, and live entitlements', async () => {
+  const account = await createAccount('research-owner');
+  const now = Date.UTC(2026, 11, 24, 10);
+  const proof = { feed: 'fed-policy', source: 'fed', currency: 'USD', category: 'policy', url: 'https://www.federalreserve.gov/fixture',
+    title: 'Monetary policy release fixture' };
+  await db.insert(newsItems).values([
+    { ...proof, guid: 'recent', publishedAt: new Date(now - 45_000) },
+    { ...proof, guid: 'future', title: 'Future monetary policy fixture', publishedAt: new Date(now + 45_000) },
+    { ...proof, guid: 'old', title: 'Old monetary policy fixture', publishedAt: new Date(now - 8 * 86_400_000) },
+    { ...proof, feed: 'statcan-prices', source: 'statcan', currency: 'CAD', guid: 'rail', title: 'Freight Rail Services Price Index', publishedAt: new Date(now - 10_000) },
+  ]);
+  await db.insert(economicEvents).values({ source: 'bea', occurrenceKey: 'pce-test', seriesKey: 'pce', referencePeriod: 'November',
+    sourceDate: '2026-12-25', scheduledAt: new Date('2026-12-25T17:00:00.000Z'), status: 'provisional', lastSeenAt: new Date(now - 60_000) });
+  await db.insert(economicEvents).values({ source: 'eia', occurrenceKey: 'oil-test', seriesKey: 'petroleum', sourceDate: '2026-12-24',
+    scheduledAt: new Date('2026-12-24T16:00:00.000Z'), status: 'scheduled', lastSeenAt: new Date(now - 60_000) });
+  const feeds = { news: ['fed-policy' as const, 'statcan-prices' as const], calendar: ['bea' as const, 'eia' as const] };
+  const news = await publicContext(db, account.id, feeds, 'news', 'Federal Reserve news', { now });
+  assert.equal(news.blocks.length, 1);
+  assert.match(news.guidance, /Monetary policy release fixture/);
+  assert.doesNotMatch(news.guidance, /Future monetary|Old monetary/);
+  const calendar = await publicContext(db, account.id, feeds, 'calendar', 'PCE calendar', { now });
+  assert.equal(calendar.blocks[0]?.kind, 'source');
+  assert.match(calendar.guidance, /provisional/);
+  assert.match(calendar.guidance, /2026-12-25T17:00:00/);
+  assert.deepEqual((await publicContext(db, account.id, { ...feeds, news: [] }, 'news', 'Federal Reserve news', { now })).blocks, []);
+  const market = { now, asset: 'ETH' as const };
+  assert.equal((await publicContext(db, account.id, feeds, 'news', 'Ethereum news and events', market)).availability, 'empty');
+  const macro = await publicContext(db, account.id, feeds, 'calendar', 'Ethereum news and events', market);
+  assert.equal(macro.blocks.length, 1);
+  assert.doesNotMatch(macro.guidance, /crude oil/);
+  assert.match(macro.guidance, /PCE/);
+});
 
 test('bootstrap respects rollout, effective plan, current session and explicit entitlements', async t => {
   const config = readCopilotConfig({ COPILOT_ENABLED: 'true', GROQ_COPILOT_API_KEY: 'fixture',
@@ -201,6 +237,18 @@ test('chat admission, moderation, funding, privacy and reporting work through th
   assert.equal((await (await call('/learning')).json()).preference, null);
   assert.equal((await call('/learning', 'PUT', { consent: true, focus: 'moved_stop' })).status, 204);
   assert.equal((await (await call('/learning')).json()).preference.provenance, 'user_confirmed');
+  const marketPreference = { field: 'markets', value: ['spot'] };
+  assert.equal((await call('/learning/preferences', 'PATCH', { consent: false, change: marketPreference })).status, 400);
+  assert.equal((await call('/learning/preferences', 'PATCH', { consent: true, change: marketPreference })).status, 204);
+  assert.equal((await (await call('/learning', 'GET', undefined, tokens[1])).json()).preference, null);
+  assert.deepEqual((await (await call('/learning')).json()).preference.preferences[0].value, ['spot']);
+  assert.equal((await call('/learning/preferences', 'PATCH', { consent: true, change: { ...marketPreference, value: ['spot', 'futures'] } })).status, 204);
+  assert.deepEqual((await (await call('/learning')).json()).preference.preferences[0].value, ['spot', 'futures']);
+  assert.equal((await call('/learning/preferences/markets', 'DELETE')).status, 204);
+  assert.deepEqual((await (await call('/learning')).json()).preference.preferences, []);
+  const ratio = await (await call('/calculators/reward_risk', 'POST', { entry: 100, stop: 95, target: 112 })).json();
+  assert.deepEqual(ratio.values.map((item: { value: number }) => item.value), [5, 12, 2.4]);
+  assert.equal((await call('/calculators/reward_risk', 'POST', { entry: 100, stop: 105, target: 112 })).status, 400);
   const journal = { requestKey: randomUUID(), habit: 'paused', market: 'spot', riskMultiple: -.525 };
   assert.equal((await call('/journal', 'POST', journal)).status, 201);
   assert.equal((await call('/journal', 'POST', journal)).status, 201);
@@ -208,6 +256,12 @@ test('chat admission, moderation, funding, privacy and reporting work through th
   assert.equal(savedJournal.score, 100);
   assert.equal(savedJournal.entries[0].riskMultiple, '-0.525');
   assert.equal((await call('/journal', 'POST', { ...journal, riskMultiple: .25 })).status, 409);
+  assert.equal((await call('/journal', 'DELETE', { confirm: false })).status, 400);
+  const otherJournal = { requestKey: randomUUID(), habit: 'paused' };
+  assert.equal((await call('/journal', 'POST', otherJournal, tokens[1])).status, 201);
+  assert.equal((await call('/journal', 'DELETE', { confirm: true })).status, 204);
+  assert.deepEqual((await (await call('/journal')).json()).entries, []);
+  assert.equal((await (await call('/journal', 'GET', undefined, tokens[1])).json()).entries[0].id, otherJournal.requestKey);
   const carry = await (await call(`/chats/${id}/carryover-preview`)).json();
   assert.equal((await call('/chats', 'POST', { carry: { from: id, revision: '0'.repeat(64) } })).status, 409);
   const child = await (await call('/chats', 'POST', { carry: { from: id, revision: carry.revision } })).json();

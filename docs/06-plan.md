@@ -1,5 +1,19 @@
 # Co-pilot phased implementation plan
 
+## Conversation and answer upgrade
+
+The existing graph loads an owned conversation and moderates the whole answer before publishing it. Its classifier currently chooses one intent from the latest message, and generation and review both require English. The local intake can send crisis copy for financial loss alone. The existing learning store holds one confirmed coaching focus, and market and journal context are narrower than the conversation experience requires.
+
+1. Separate contextual wellbeing assessment from intent routing. Match the user's language and depth, keep the offline urgent-care and credential checks, and use the recent thread to preserve follow-up context. Keep the existing LangGraph and Groq roles, status events, and moderation boundary.
+2. Route teaching to curated notes, calculations to deterministic tools, market research to verified observations, and personal performance to the owned journal. Distinguish timestamped facts from interpretations. Keep regulated recommendations and trade execution outside the product.
+3. Add a validated reply-component contract and choose components only when they help answer the question. Keep the page, composer and avatar design and use the premium frontend workflow and DESIGN.md inside assistant replies.
+4. Extend opt-in memory with explicit, narrow, user-confirmed facts. Show the source and update time, support correction and withdrawal, and keep sensitive financial records under the journal's ownership and deletion controls. Keep anonymous, aggregate and public data distinct from an account's private inputs.
+5. Run fixture and disposable database regressions for routing, safety, memory, data provenance, calculators and output rendering. Use a maximum of ten staging answer attempts with synthetic prompts. Count any rerun against the cap, retain the first bad answer as a regression case, and fix it before rerunning. Capture representative replies in the real route and identify their data source.
+
+The implementation uses one multi-intent routing decision and a bounded LangGraph research node. Public candles, configured official news, and calendar releases supply dated evidence. Coin-pair snapshots use deterministic summaries and metrics. The model can interpret supporting context in a mixed answer after output review. Published-setup requests exit before research and the Co-Pilot module has no setup repository access. The component contract supports verified figures and comparisons, a reward-to-risk form, journal graphs, sources, interactive education, and confirmation-based preferences.
+
+The capped staging review exercised five distinct prompts across ten attempts. It found language and grounding problems in early results, which informed the Roman Hinglish routing and deterministic market response. News and calendar research was verified with disposable data. Uploaded-chart vision, inferred long-term memories, persistent coaching milestones, and a larger cross-model quality and cost evaluation remain open.
+
 Part 8 · Step 8 · Phase 1 and moderated replies approved · 19 December 2026
 
 ## Decisions for approval

@@ -4,6 +4,7 @@ import { copilotJournal, copilotLearning, type habitTags, type journalMarkets } 
 import { AuthError } from '../auth/auth.errors.ts';
 import { needsOnboarding, currentCopilotProfile } from './copilot-chat.service.ts';
 import { lockCreditAccount } from './copilot-credits.ts';
+import type { MemoryChange, PreferenceField, SavedPreference } from './copilot-reply.ts';
 
 type Habit = typeof habitTags[number];
 type Market = typeof journalMarkets[number];
@@ -51,8 +52,33 @@ export async function recordHabit(db: Database, userId: string, input: { request
 
 export async function getLearning(db: Database, userId: string) {
   const [settings] = await db.select({ focus: copilotLearning.focus, consentedAt: copilotLearning.consentedAt,
-    updatedAt: copilotLearning.updatedAt }).from(copilotLearning).where(eq(copilotLearning.userId, userId));
-  return settings ? { ...settings, provenance: 'user_confirmed' as const } : null;
+    updatedAt: copilotLearning.updatedAt, preferences: copilotLearning.preferences }).from(copilotLearning).where(eq(copilotLearning.userId, userId));
+  return settings ? { ...settings, preferences: settings.preferences ?? [], provenance: 'user_confirmed' as const } : null;
+}
+
+export async function editPreference(db: Database, userId: string, field: PreferenceField, change?: MemoryChange) {
+  await db.transaction(async tx => {
+    await lockCreditAccount(tx, userId);
+    if (!await currentCopilotProfile(tx, userId)) throw needsOnboarding();
+    const [prior] = await tx.select({ preferences: copilotLearning.preferences }).from(copilotLearning).where(eq(copilotLearning.userId, userId));
+    if (!prior && !change) return;
+    const next = (prior?.preferences ?? []).filter(item => item.field !== field);
+    if (change) {
+      const item: SavedPreference = { ...change, updatedAt: new Date().toISOString(), provenance: 'user_confirmed' };
+      next.push(item);
+    }
+    await tx.insert(copilotLearning).values({ userId, preferences: next }).onConflictDoUpdate({
+      target: copilotLearning.userId, set: { preferences: next, updatedAt: now },
+    });
+  });
+}
+
+export async function clearJournal(db: Database, userId: string) {
+  await db.transaction(async tx => {
+    await lockCreditAccount(tx, userId);
+    if (!await currentCopilotProfile(tx, userId)) throw needsOnboarding();
+    await tx.delete(copilotJournal).where(eq(copilotJournal.userId, userId));
+  });
 }
 
 export async function updateLearning(db: Database, userId: string, focus: Habit | null, accept: boolean) {

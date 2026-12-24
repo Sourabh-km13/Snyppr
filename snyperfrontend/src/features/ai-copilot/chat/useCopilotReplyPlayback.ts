@@ -1,48 +1,65 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useReducedMotion } from '../../../hooks/use-reduced-motion';
+import { copilotReplySteps } from './copilot-reply-timing';
 
-export function useCopilotReplyPlayback(reply: string | undefined, messageId: string | undefined) {
+export function useCopilotReplyCue(reply: string | undefined, messageId: string | undefined) {
   const reducedMotion = useReducedMotion();
-  const [progress, setProgress] = useState<{ text: string; messageId: string }>();
-  const [skipped, setSkipped] = useState<string>();
+  const [settled, setSettled] = useState<string>();
   const rate = reply ? Math.min(960, Math.max(70, reply.length / 1.5)) : 0;
-  const playing = Boolean(reply && messageId && !reducedMotion && skipped !== messageId
-    && (progress?.messageId !== messageId || progress.text.length < reply.length));
+  const settling = Boolean(reply && messageId && !reducedMotion && settled !== messageId);
 
   useEffect(() => {
-    if (!reply || !messageId || reducedMotion || skipped === messageId) return;
-    const words = [...reply.matchAll(/\S+\s*/gu)];
-    let index = 0;
-    let shown = 0;
-    let previous = performance.now();
-    let budget = 0;
-    let frame: number;
-    const step = (now: number) => {
-      budget += Math.min(50, now - previous) * rate / 1000;
-      previous = now;
-      const before = shown;
-      while (index < words.length) {
-        const word = words[index]!;
-        const end = word.index + word[0].length;
-        if (end - before > budget) break;
-        shown = end;
-        index++;
-      }
-      if (index >= words.length) shown = reply.length;
-      if (shown > before) {
-        budget -= shown - before;
-        setProgress({ messageId, text: reply.slice(0, shown) });
-      }
-      if (shown < reply.length) frame = requestAnimationFrame(step);
+    if (!reply || !messageId || !settling) return;
+    const finish = () => setSettled(messageId);
+    if (document.hidden) { finish(); return; }
+    const timer = window.setTimeout(finish, reply.length / rate * 1000);
+    const onVisibility = () => { if (document.hidden) finish(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [messageId, rate, reducedMotion, reply, skipped]);
+  }, [messageId, rate, reply, settling]);
+
+  return { rate, settling, finish: () => setSettled(messageId) };
+}
+
+export function useCopilotReplyPlayback(reply: string, reveal: boolean) {
+  const reducedMotion = useReducedMotion();
+  const steps = useMemo(() => reveal ? copilotReplySteps(reply) : [], [reply, reveal]);
+  const [step, setStep] = useState(0);
+  const [skipped, setSkipped] = useState(false);
+  const playing = reveal && !skipped && !reducedMotion && step < steps.length - 1;
+
+  useEffect(() => {
+    if (steps.length < 2 || skipped) return;
+    if (reducedMotion || document.hidden) {
+      setSkipped(true);
+      return;
+    }
+
+    let index = 0;
+    let timer: number;
+    const advance = () => {
+      const next = steps[++index]!;
+      setStep(index);
+      if (index < steps.length - 1) timer = window.setTimeout(advance, next.delayAfter);
+    };
+    const finishInBackground = () => {
+      if (document.hidden) setSkipped(true);
+    };
+    timer = window.setTimeout(advance, steps[0]!.delayAfter);
+    document.addEventListener('visibilitychange', finishInBackground);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', finishInBackground);
+    };
+  }, [reducedMotion, skipped, steps]);
 
   return {
     playing,
-    rate,
-    text: playing ? (progress?.messageId === messageId ? progress?.text ?? '' : '') : reply,
-    finish: () => setSkipped(messageId),
+    visibleCount: playing ? steps[step]?.end : undefined,
+    fadeFrom: playing ? steps[step - 1]?.end ?? 0 : undefined,
+    finish: () => setSkipped(true),
   };
 }

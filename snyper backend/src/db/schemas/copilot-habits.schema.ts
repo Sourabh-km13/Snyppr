@@ -1,4 +1,5 @@
-import { index, numeric, pgEnum, pgTable, primaryKey, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { index, jsonb, numeric, pgEnum, pgTable, primaryKey, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { SavedPreference } from '../../modules/copilot/copilot-reply.ts';
 import { copilotProfiles } from './copilot-profiles.schema.ts';
 
 export const habitTags = ['followed_plan', 'moved_stop', 'chased_loss', 'unplanned_add', 'skipped_review', 'paused'] as const;
@@ -21,6 +22,7 @@ export const copilotJournal = pgTable('copilot_journal', {
 export const copilotLearning = pgTable('copilot_learning', {
   userId: uuid('user_id').primaryKey().references(() => copilotProfiles.userId, { onDelete: 'cascade' }),
   focus: habitTag('focus'),
+  preferences: jsonb('preferences').$type<SavedPreference[]>(),
   consentedAt: timestamp('consented_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

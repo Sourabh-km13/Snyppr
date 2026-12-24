@@ -1,13 +1,11 @@
 import { fail, units } from './setup-terms.ts';
 import { trackingFreshnessMs } from './setup-freshness.ts';
+import { fetchBinance, type MarketFetcher } from '../market-data/binance-spot.ts';
 
-const binance = 'https://data-api.binance.vision';
 const tickCache = new Map<string, { tickSize: string; expiresAt: number }>();
 const tickPending = new Map<string, Promise<string>>();
-let blockedUntil = 0;
 export type BinanceTrade = { a: number; p: string; T: number };
-export { trackingFreshnessMs };
-export type MarketFetcher = typeof fetchBinance;
+export { fetchBinance, trackingFreshnessMs, type MarketFetcher };
 
 export function validTrade(value: unknown, nowMs = Date.now()): value is BinanceTrade {
   const trade = value as BinanceTrade | null;
@@ -18,21 +16,6 @@ export function validTrade(value: unknown, nowMs = Date.now()): value is Binance
 
 export function freshTrade(trade: unknown, nowMs: number): trade is BinanceTrade {
   return validTrade(trade, nowMs) && nowMs - trade.T <= trackingFreshnessMs;
-}
-
-export async function fetchBinance(path: 'exchangeInfo' | 'klines' | 'aggTrades', params: Record<string, string>, signal?: AbortSignal) {
-  if (Date.now() < blockedUntil) throw fail(503, 'MARKET_UNAVAILABLE', 'Binance Spot is rate limited. Try again shortly.');
-  const url = new URL('/api/v3/' + path, binance);
-  url.search = new URLSearchParams(params).toString();
-  const timeout = AbortSignal.timeout(4500);
-  const response = await fetch(url, { signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
-  if (response.status === 429 || response.status === 418) {
-    const retrySeconds = Number(response.headers.get('Retry-After'));
-    const wait = Number.isFinite(retrySeconds) && retrySeconds > 0 ? retrySeconds * 1000 : 60_000;
-    blockedUntil = Math.max(blockedUntil, Date.now() + wait);
-  }
-  if (!response.ok) throw fail(503, 'MARKET_UNAVAILABLE', 'Binance Spot is unavailable. Try again shortly.');
-  return response.json() as Promise<unknown>;
 }
 
 export async function readLatestMarketTrade(symbol: string, market: MarketFetcher = fetchBinance, now = Date.now) {

@@ -169,12 +169,19 @@ Conversation creation reuses an owned, unnamed empty chat when available. Histor
 | `POST /chats/:chatId/turns` | Screens explicit urgent care and credentials locally, then queues an authenticated, profile-gated turn with a client request key and one credit hold. |
 | `GET /turns/:turnId`, `GET /turns/:turnId/events`, `POST /turns/:turnId/cancel` | Reads, watches or stops an owned turn. The event stream uses bearer auth and supports reconnect with `Last-Event-ID`. Active events contain status and no draft text. |
 | `POST /calculators/:calculator` | Runs a typed local calculator after onboarding. The numeric fields come from the user. |
-| `GET /journal`, `POST /journal`, `DELETE /journal/:entryId` | Reads the journal and weekly counts, confirms one idempotent entry or removes an owned entry. |
-| `GET /learning`, `PUT /learning`, `DELETE /learning` | Reads status, confirms a cross-chat preference or withdraws consent. |
+| `GET /journal`, `POST /journal`, `DELETE /journal/:entryId`, `DELETE /journal` | Reads the owned journal, confirms one idempotent entry, removes an entry, or clears all owned journal rows with `{ confirm: true }`. |
+| `GET /learning`, `PUT /learning`, `DELETE /learning` | Reads status, confirms a coaching focus, or clears the owned coaching preferences and consent. |
+| `PATCH /learning/preferences`, `DELETE /learning/preferences/:field` | Confirms `{ consent: true, change }` for an allowlisted field, or removes that field from the owned record. Saving requires learning to be enabled. |
 | `POST /reports/:messageId` | Shares the selected Co-pilot excerpt for up to seven days after explicit consent. |
 | `POST /admin/credits/grants`, `GET /admin/review`, `GET /admin/review/:reportId` | Requires the existing admin role and session checks. Grants are idempotent and excerpt access creates an audit event. |
 
 Revisions are opaque UUIDs. Edits and deletes with an old revision return `409 COPILOT_REVISION_CONFLICT`. Incomplete or ineligible submissions return `422`. The current questionnaire accepts adults living in India. Onboarding uses a separate versioned consent from account signup. Skipping setup does not create a draft or a profile. Drafts expire 30 days after the last save. Profile note generation requires both `COPILOT_PROFILE_NOTES_ENABLED=true` and separate user opt-in. The note request uses selected structured preferences and excludes account fields and free-text answers.
+
+Reviewed assistant messages and terminal turn responses can include `presentation` with schema version 1. Older messages have a null presentation and render as Markdown. Active turn events carry neither an answer nor a presentation. The server builds numerical and source blocks from verified tools and limits model proposals to educational text and follow-up choices. Raw HTML or code supplied as a presentation is rejected. Choices submit a new user-visible conversation turn and never invoke privileged writes.
+
+Coaching preferences cover language, trading markets, experience, and learning focus with confirmation time and provenance. The model can propose a bounded change, and the user confirms it in the reply before storage. Edits and deletion are owner-scoped and available from an in-reply management panel. Journal deletion affects journal rows. Previously saved conversation text can be removed using conversation deletion or full profile deletion. News and calendar research require the corresponding service to be enabled and the account's current feature entitlement.
+
+Co-Pilot can analyze a supported spot pair using completed public candles, price movement, observed ranges, and volume. The research graph reads public Binance data, official news and the economic calendar under their existing access rules. Requests for published trades exit before the research graph runs. Co-Pilot has no tool for reading admin-published setups. Actionable trade tips, signals, and entry, stop, or target instructions are outside Co-Pilot's reply contract.
 
 ## Telegram setup alerts
 

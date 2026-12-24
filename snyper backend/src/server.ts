@@ -86,7 +86,8 @@ async function start() {
     statusFeed.start();
     stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram);
     if (copilot.enabled) stopCopilotOnboarding = copilotModules?.[1].startCopilotOnboardingMaintenance(db, copilot, logger);
-    if (copilot.enabled && chatWorker) stopCopilotChat = chatWorker.startCopilotChatWorker(db, pool, copilot, logger);
+    if (copilot.enabled && chatWorker) stopCopilotChat = chatWorker.startCopilotChatWorker(db, pool, copilot, logger, undefined,
+      { news: news.enabled ? news.feeds : [], calendar: calendar.enabled ? calendar.sources : [] });
     if (calendar.sync) stopCalendar = startCalendar(db, logger, calendar.sources, calendarReader(calendar.agent, calendar.fredApiKey), calendar.marketEvents);
     if (news.sync) stopNews = startNews(db, logger, news.feeds, newsReader(news.agent));
     if (process.env.SETUP_WORKERS_ENABLED !== 'false') {

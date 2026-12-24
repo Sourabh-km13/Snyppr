@@ -26,6 +26,10 @@ With `COPILOT_ENABLED=true` in the backend, signup offers Co-pilot setup or **Sk
 
 In local development, **Administration → Users** shows each account's name, email, phone number, role, status, current plan, and join date. The Subscriptions and Activity tabs use the same contact details to identify the account. The revocation confirmation shows whose subscription is being ended.
 
+New reviewed replies appear in short phrases with a brief fade on the newest text and a small pause at sentence and paragraph breaks. Only the active reply updates during the reveal. The transcript follows new lines while the reader is at the end. Comparison rows appear whole and keep numerical columns aligned. **Show full reply** reveals the answer at the reader's current scroll position. Reduced motion and background tabs display the complete answer immediately. Saved replies open in full.
+
+Reviewed replies can also show verified market and journal figures, sources, educational steps, practice choices, and user-confirmed journal or memory actions. Figures and sources are included when copying a reply. Choosing a follow-up submits a normal conversation turn. Saving or removing personal data requires a separate action inside the reply.
+
 ## GoCharting setup
 
 The Charts workspace uses GoCharting. Local Vite development uses GoCharting's public evaluation bundle on loopback hosts such as `localhost` or `127.0.0.1`. A hosted build also uses that public demo bundle by default, including on Vercel. Use seeded local accounts. Set `VITE_GOCHARTING_DEMO=false` to require the configured SDK instead of the public demo.

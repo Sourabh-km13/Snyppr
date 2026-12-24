@@ -166,7 +166,8 @@
 .copilot-markdown :is(h2, h3) + * { margin-block-start: .5rem; }
 .copilot-markdown strong { font-weight: 600; }
 .copilot-markdown em { font-style: italic; font-weight: 400; }
-.copilot-reveal-word { animation: copilot-status-in 140ms var(--motion-ease-enter) both; }
+.copilot-reveal-phrase { animation: copilot-phrase-in var(--motion-fast) var(--motion-ease-enter) both; }
+@keyframes copilot-phrase-in { from { opacity: .78; } to { opacity: 1; } }
 .copilot-markdown :is(ul, ol) { padding-inline-start: 1.5rem; }
 .copilot-markdown ul { list-style: disc; }
 .copilot-markdown ol { list-style: decimal; }
@@ -183,9 +184,41 @@
 .copilot-table:focus-visible { outline: 2px solid var(--desk-purple); outline-offset: 2px; }
 .copilot-markdown :is(th, td) { text-align: start; padding: .5rem .75rem; border-bottom: 1px solid var(--desk-border); }
 .copilot-markdown :is(th, td)[data-numeric='true'] { text-align: end; }
-.copilot-reply-actions { display: flex; align-items: center; gap: .125rem; margin-top: .5rem; }
-.copilot-reply-actions :is(button, span) { color: var(--desk-muted); font-size: .8125rem; }
-.copilot-reply-actions button:hover { color: var(--desk-text); }
+.copilot-message-assistant .copilot-markdown {
+  color: var(--desk-text); line-height: 1.6; text-wrap: wrap; overflow-wrap: anywhere;
+}
+.copilot-message-assistant .copilot-markdown > :is(h2, h3, h4, h5, h6) {
+  font-weight: 600; line-height: 1.25; margin-block-start: 1.5rem; scroll-margin-top: 1rem;
+}
+.copilot-message-assistant .copilot-markdown > h2 { font-size: 1.25em; letter-spacing: -.015em; }
+.copilot-message-assistant .copilot-markdown > :is(h3, h4, h5, h6) { font-size: 1.08em; }
+.copilot-message-assistant .copilot-markdown > :is(h2, h3, h4, h5, h6):first-child { margin-block-start: 0; }
+.copilot-message-assistant .copilot-markdown > :is(h2, h3, h4, h5, h6) + * { margin-block-start: .5rem; }
+.copilot-message-assistant .copilot-markdown :is(ul, ol) { padding-inline-start: 1.25rem; }
+.copilot-message-assistant .copilot-markdown li::marker { color: var(--copilot-secondary, var(--desk-muted)); }
+.copilot-message-assistant .copilot-markdown blockquote { border-radius: 0 10px 10px 0; }
+.copilot-message-assistant .copilot-markdown :not(pre) > code {
+  padding: .125em .3em; border-radius: 4px; background: var(--desk-subtle); font-size: .82em;
+}
+.copilot-message-assistant .copilot-table {
+  border: 1px solid var(--desk-border); border-radius: 10px; background: var(--desk-panel);
+}
+.copilot-message-assistant .copilot-table table { table-layout: fixed; font-size: .875rem; line-height: 1.45; }
+.copilot-message-assistant .copilot-table th {
+  background: var(--desk-subtle); color: var(--desk-text); font-weight: 600;
+}
+.copilot-message-assistant .copilot-table :is(th, td) { padding: .625rem .75rem; }
+.copilot-message-assistant .copilot-table td[data-numeric='true'] { font-weight: 550; }
+.copilot-message-assistant .copilot-table tbody tr:last-child td { border-bottom: 0; }
+.copilot-message-assistant .copilot-result-list { border-block-start: 1px solid var(--desk-border); }
+.copilot-result-list dd { min-width: 0; }
+.copilot-reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem; margin-block-start: .75rem; }
+.copilot-reply-actions [data-slot='button'], .copilot-reply-actions > span {
+  color: var(--copilot-secondary, var(--desk-muted)); font-size: .8125rem;
+}
+.copilot-reply-actions [data-slot='button']:hover { background: var(--desk-subtle); color: var(--desk-text); }
+.copilot-reply-actions [data-slot='button']:focus-visible { outline-color: var(--desk-purple); }
+@media (pointer: coarse) { .copilot-reply-actions [data-slot='button'] { min-width: 44px; min-height: 44px; } }
 .copilot-notice { line-height: 1.6; font-size: 1.0625rem; }
 .copilot-anchor-reply {
   display: grid; grid-template-columns: calc(var(--copilot-avatar-lane) - .75rem) minmax(0, 1fr);
@@ -236,7 +269,7 @@
   text-align: center; color: var(--copilot-secondary, var(--desk-muted)); font-size: .8125rem; line-height: 1.5;
   padding-block: .625rem max(.75rem, env(safe-area-inset-bottom)); max-width: none !important;
 }
-@media (prefers-reduced-motion: reduce) { .copilot-anchor-status, .copilot-jump-latest, .copilot-reveal-word { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .copilot-anchor-status, .copilot-jump-latest, .copilot-reveal-phrase { animation: none; } }
 @media (max-width: 899px) {
   .copilot-chat-layout { --copilot-gutter: 1rem; --copilot-avatar-lane: calc(44px + .75rem); }
   .copilot-lane { padding-block-start: 1.5rem; }

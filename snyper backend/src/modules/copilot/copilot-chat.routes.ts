@@ -16,7 +16,8 @@ import { carryoverPreview, createConversation, currentCopilotProfile, deleteConv
 import { lockCreditAccount } from './copilot-credits.ts';
 import { submitReport } from './copilot-review.ts';
 import { calculate, calculatorId } from './copilot-calculators.ts';
-import { getLearning, listHabits, recordHabit, updateLearning } from './copilot-habits.ts';
+import { clearJournal, editPreference, getLearning, listHabits, recordHabit, updateLearning } from './copilot-habits.ts';
+import { memoryChange, preferenceField } from './copilot-reply.ts';
 
 const id = z.uuid();
 const draftText = z.string().trim().min(1).max(2_000).refine(text => Buffer.byteLength(text, 'utf8') <= 2_000);
@@ -62,6 +63,11 @@ export function registerCopilotChatRoutes(router: Router, db: Database, sessions
     await db.delete(copilotJournal).where(and(eq(copilotJournal.userId, res.locals.auth.userId), eq(copilotJournal.id, parse(id, req.params.entryId))));
     res.status(204).end();
   });
+  router.delete('/journal', ready, body, async (req, res) => {
+    parse(z.strictObject({ confirm: z.literal(true) }), req.body);
+    await clearJournal(db, res.locals.auth.userId);
+    res.status(204).end();
+  });
   router.get('/learning', ready, async (_req, res) => { res.json({ enabled: config.learningEnabled, preference: await getLearning(db, res.locals.auth.userId) }); });
   router.put('/learning', ready, body, async (req, res) => {
     if (!config.learningEnabled) throw new AuthError(404, 'COPILOT_LEARNING_UNAVAILABLE', 'Cross-chat coaching preferences are unavailable.');
@@ -71,6 +77,16 @@ export function registerCopilotChatRoutes(router: Router, db: Database, sessions
   });
   router.delete('/learning', ready, async (_req, res) => {
     await updateLearning(db, res.locals.auth.userId, null, false);
+    res.status(204).end();
+  });
+  router.patch('/learning/preferences', ready, body, async (req, res) => {
+    if (!config.learningEnabled) throw new AuthError(404, 'COPILOT_LEARNING_UNAVAILABLE', 'Cross-chat coaching preferences are unavailable.');
+    const { change } = parse(z.strictObject({ consent: z.literal(true), change: memoryChange }), req.body);
+    await editPreference(db, res.locals.auth.userId, change.field, change);
+    res.status(204).end();
+  });
+  router.delete('/learning/preferences/:field', ready, async (req, res) => {
+    await editPreference(db, res.locals.auth.userId, parse(preferenceField, req.params.field));
     res.status(204).end();
   });
   router.post('/reports/:messageId', ready, body, async (req, res) => {

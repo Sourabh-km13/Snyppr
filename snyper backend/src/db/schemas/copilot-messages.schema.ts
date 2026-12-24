@@ -1,4 +1,5 @@
-import { foreignKey, integer, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { foreignKey, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import type { ReplyPresentation } from '../../modules/copilot/copilot-reply.ts';
 import { copilotChats } from './copilot-chats.schema.ts';
 
 export const copilotMessageRole = pgEnum('copilot_message_role', ['user', 'assistant']);
@@ -10,6 +11,7 @@ export const copilotMessages = pgTable('copilot_messages', {
   sequence: integer('sequence').notNull(),
   role: copilotMessageRole('role').notNull(),
   content: text('content').notNull(),
+  presentation: jsonb('presentation').$type<ReplyPresentation>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, table => [
   foreignKey({ name: 'copilot_messages_chat_owner_fk', columns: [table.userId, table.chatId],

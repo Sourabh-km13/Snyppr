@@ -1,6 +1,7 @@
 import { authenticatedRequest, useAuthStore } from '../state/useAuthStore';
 import { ApiError } from './http';
 import { browserSessionId } from './session-identity';
+import type { MemoryChange, PreferenceField, ReplyPresentation, SavedPreference } from '../features/ai-copilot/chat/copilot-reply';
 
 export type CopilotAnswers = Record<string, string | string[]>;
 type Condition = { question: string; value: string };
@@ -27,11 +28,11 @@ export type CopilotBootstrap = {
 export type CopilotChat = { id: string; title: string; updatedAt: string };
 export type CopilotConversation = Omit<CopilotChat, 'updatedAt'> & {
   turns: number; tokens: number; nearLimit: boolean; locked: boolean; activeTurnId: string | null;
-  messages: { id: string; role: 'user' | 'assistant'; content: string; createdAt: string }[];
+  messages: { id: string; role: 'user' | 'assistant'; content: string; createdAt: string; presentation?: ReplyPresentation | null }[];
 };
 export type CopilotTurn = { id: string; chatId: string; state: 'queued' | 'working' | 'replied' | 'care' | 'redirected' | 'failed' | 'stopped';
   phase: 'waiting' | 'reasoning' | 'compacting' | 'searching' | 'using' | 'working' | 'retrying' | 'reviewing'; eventVersion: number;
-  reason: string | null; reply: string | null; replyId: string | null; updatedAt: string };
+  reason: string | null; reply: string | null; replyId: string | null; updatedAt: string; presentation?: ReplyPresentation | null };
 export type ChatNotice = { type: 'notice'; severity: 'care' | 'warning'; text: string };
 
 function request<T>(path: string, init?: RequestInit) {
@@ -102,9 +103,15 @@ export const getCopilotJournal = (signal?: AbortSignal) => request<{
 export const recordCopilotHabit = (record: { habit: Habit; requestKey: string; market?: JournalMarket; riskMultiple?: number }) =>
   request('/journal', { method: 'POST', body: JSON.stringify(record) });
 export const deleteCopilotHabit = (id: string) => request<void>(`/journal/${id}`, { method: 'DELETE' });
-export const getCopilotLearning = (signal?: AbortSignal) => request<{ enabled: boolean; preference: { focus: Habit | null } | null }>('/learning', { signal });
+export const getCopilotLearning = (signal?: AbortSignal) => request<{ enabled: boolean; preference: { focus: Habit | null; preferences?: SavedPreference[] } | null }>('/learning', { signal });
 export const saveCopilotLearning = (focus: Habit) => request<void>('/learning', { method: 'PUT', body: JSON.stringify({ consent: true, focus }) });
 export const deleteCopilotLearning = () => request<void>('/learning', { method: 'DELETE' });
+export const saveCopilotPreference = (change: MemoryChange, signal?: AbortSignal) =>
+  request<void>('/learning/preferences', { method: 'PATCH', body: JSON.stringify({ consent: true, change }), signal });
+export const deleteCopilotPreference = (field: PreferenceField, signal?: AbortSignal) =>
+  request<void>(`/learning/preferences/${field}`, { method: 'DELETE', signal });
+export const clearCopilotJournal = (signal?: AbortSignal) =>
+  request<void>('/journal', { method: 'DELETE', body: JSON.stringify({ confirm: true }), signal });
 export const reportCopilotReply = (id: string) =>
   request<void>(`/reports/${id}`, { method: 'POST', body: JSON.stringify({ consent: true }) });
 export const getCopilotReview = (signal?: AbortSignal) =>

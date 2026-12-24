@@ -12,9 +12,10 @@ import { DialogHeading, WorkspaceDialog } from '../../../components/workspace-ui
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../components/workspace-ui/dropdown-menu';
 import { CopilotDeleteDialog } from '../onboarding/CopilotProfileView';
 import { CopilotMarkdown } from './CopilotMarkdown';
+import { CopilotReplyBlocks, copyableReply } from './CopilotReplyBlocks';
 import { CopilotAvatar } from './CopilotAvatar';
 import { CopilotCalculators, CopilotJournal } from './CopilotUtilities';
-import { useCopilotReplyPlayback } from './useCopilotReplyPlayback';
+import { useCopilotReplyCue, useCopilotReplyPlayback } from './useCopilotReplyPlayback';
 import './copilot-chat.css';
 
 const prompts = ['Help me stick to my stop', 'Review my trading day', 'Help me size a trade'];
@@ -22,11 +23,29 @@ const dateLabel = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'num
 const messageTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 const creditsNumber = new Intl.NumberFormat();
 const historyLabels = ['Today', 'Yesterday', 'Previous 7 days', 'Older'];
+type ConversationMessage = Awaited<ReturnType<typeof getCopilotChat>>['messages'][number];
 const statusCopy = {
   waiting: 'Thinking…', reasoning: 'Thinking it through…', compacting: 'Summarising earlier messages…',
   searching: 'Checking my notes…', using: 'Running the numbers…', working: 'Writing your reply…',
   retrying: 'Retrying…', reviewing: 'Reviewing your reply…',
 } satisfies Record<CopilotTurn['phase'], string>;
+
+function CurrentReply({ message, reveal, queryKey, disabled, onChoice, onSkip, renderActions }: {
+  message: ConversationMessage; reveal: boolean; queryKey: string[]; disabled: boolean; onChoice: (text: string) => void;
+  onSkip: () => void; renderActions: (showFull?: () => void) => ReactNode;
+}) {
+  const playback = useCopilotReplyPlayback(message.content, reveal);
+  return <>
+    <article className="copilot-message-assistant" aria-label="Anchor reply" aria-busy={playback.playing || undefined}>
+      <span className="sr-only"><time dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time></span>
+      <CopilotMarkdown content={message.content} headingLevel={2} visibleCount={playback.visibleCount} fadeFrom={playback.fadeFrom} />
+      {!playback.playing && <CopilotReplyBlocks presentation={message.presentation} queryKey={queryKey} messageId={message.id}
+        reveal={reveal} disabled={disabled} onChoice={onChoice} />}
+    </article>
+    {renderActions(playback.playing ? () => { onSkip(); playback.finish(); } : undefined)}
+    {reveal && <span className="sr-only" role="status">{!playback.playing && 'New reply available.'}</span>}
+  </>;
+}
 
 function groupedHistory(chats: Awaited<ReturnType<typeof getCopilotChats>>) {
   const today = new Date();
@@ -228,6 +247,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
   const requestInFlight = useRef(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
+  const lane = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const programmaticTop = useRef<number | null>(null);
   const pendingRequest = useRef<{ fingerprint: string; key: string } | undefined>(undefined);
@@ -236,19 +256,19 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
   const activeTurn = queued ?? (latest && latest.id === chat.activeTurnId && !['working', 'queued'].includes(latest.state)
     ? undefined : chat.activeTurnId ?? undefined);
   const phase = activeTurn && latest?.id === activeTurn ? latest.phase : 'waiting';
-  const playback = useCopilotReplyPlayback(latest?.reply ?? undefined, latest?.replyId ?? undefined);
+  const replyCue = useCopilotReplyCue(latest?.reply ?? undefined, latest?.replyId ?? undefined);
   const reducedMotion = useReducedMotion();
   const messages = [...chat.messages];
   if (optimistic && messages.length <= optimistic.count) messages.push({ id: 'pending-message', role: 'user', content: optimistic.text, createdAt: new Date().toISOString() });
   if (latest?.replyId && latest.reply && !messages.some(message => message.id === latest.replyId)) {
-    messages.push({ id: latest.replyId, role: 'assistant', content: latest.reply, createdAt: latest.updatedAt });
+    messages.push({ id: latest.replyId, role: 'assistant', content: latest.reply, createdAt: latest.updatedAt, presentation: latest.presentation });
   }
   const empty = messages.length === 0 && !activeTurn && !sending && !notice;
   const lastMessage = messages.at(-1);
   const currentReply = lastMessage?.role === 'assistant' && !notice ? lastMessage : undefined;
   const priorMessages = currentReply ? messages.slice(0, -1) : messages;
   const working = Boolean(activeTurn || sending);
-  const orbPhase = playback.playing ? 'working' : activeTurn ? phase : sending ? pendingCarry ? 'carrying' : 'waiting' : 'idle';
+  const orbPhase = replyCue.settling ? 'working' : activeTurn ? phase : sending ? pendingCarry ? 'carrying' : 'waiting' : 'idle';
   const blocked = useBlocker(({ currentLocation, nextLocation }) => Boolean(draft.trim()) && !sending
     && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search));
 
@@ -259,35 +279,20 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
 
   useLayoutEffect(() => {
     const node = transcript.current;
-    if (!node || !follow.current) return;
-    let frame = 0;
-    const tick = () => {
+    const content = lane.current;
+    if (!node || !content) return;
+    const followContent = () => {
       if (!follow.current) return;
       const target = node.scrollHeight - node.clientHeight;
-      const distance = target - node.scrollTop;
-      if (Math.abs(distance) < 1 || reducedMotion) {
+      if (Math.abs(target - node.scrollTop) > 1) {
         node.scrollTop = target;
         programmaticTop.current = node.scrollTop;
-        return;
       }
-      node.scrollTop += distance * .2;
-      programmaticTop.current = node.scrollTop;
-      frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [messages.length, playback.text, working, jumpVisible, reducedMotion]);
-
-  useLayoutEffect(() => {
-    const node = transcript.current;
-    if (!node) return;
-    const observer = new ResizeObserver(() => {
-      if (follow.current) {
-        node.scrollTop = node.scrollHeight;
-        programmaticTop.current = node.scrollTop;
-      }
-    });
+    const observer = new ResizeObserver(followContent);
     observer.observe(node);
+    observer.observe(content);
+    followContent();
     return () => observer.disconnect();
   }, [loaded]);
 
@@ -324,9 +329,9 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
     return () => controller.abort();
   }, [activeTurn, chatId, client, reconnect, queryKey[1], queryKey[2]]);
 
-  async function send(event?: FormEvent, retryOf?: string) {
+  async function send(event?: FormEvent, retryOf?: string, suggestedPrompt?: string) {
     event?.preventDefault();
-    const text = draft.trim();
+    const text = (suggestedPrompt ?? draft).trim();
     if (requestInFlight.current || sending || activeTurn || chat?.locked) return;
     if (!retryOf && !text) { setError('Enter a message to continue.'); composer.current?.focus(); return; }
     if (new TextEncoder().encode(text).length > 2_000) { setError('Shorten this message to continue.'); composer.current?.focus(); return; }
@@ -360,7 +365,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
         void client.invalidateQueries({ queryKey: [...queryKey, 'chats'] });
         void client.invalidateQueries({ queryKey: [...queryKey, 'credits'] });
       }
-      if (!retryOf) setDraft('');
+      if (!retryOf && !suggestedPrompt) setDraft('');
     } catch (cause) {
       setOptimistic(undefined);
       setError(cause instanceof Error ? cause.message : 'Could not send the message.');
@@ -422,15 +427,33 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
       : <p role="status">Loading conversation…</p>}</div>
   </section>;
 
-  const replyActions = (message: (typeof messages)[number]) => <div className="copilot-reply-actions">
-    <Button variant="ghost" size="icon" type="button" title="Copy reply" aria-label={`Copy reply at ${messageTime.format(new Date(message.createdAt))}`}
-      onClick={async () => {
-        try { await navigator.clipboard.writeText(message.content); setCopied(message.id); }
-        catch { setFeedback('Copy failed. You can still select and copy the reply.'); }
-      }}><Copy aria-hidden="true" /></Button>
-    {copied === message.id && <span role="status">Copied</span>}
-    <Button variant="ghost" type="button" aria-label={`Report reply at ${messageTime.format(new Date(message.createdAt))}`}
-      onClick={() => { setDialogError(''); setReport(message.id); }}>Report reply…</Button>
+  function showFullReply() {
+    follow.current = false;
+    transcript.current?.focus({ preventScroll: true });
+    replyCue.finish();
+    requestAnimationFrame(() => {
+      const node = transcript.current;
+      if (!node) return;
+      follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+      setJumpVisible(!follow.current);
+    });
+  }
+
+  async function copyMessage(message: ConversationMessage) {
+    try {
+      await navigator.clipboard.writeText(copyableReply(message.content, message.presentation));
+      setCopied(message.id);
+    } catch { setFeedback('Copy failed. You can still select and copy the reply.'); }
+  }
+
+  const replyActions = (message: ConversationMessage, showFull?: () => void) => <div className="copilot-reply-actions">
+    <Button variant="ghost" type="button" aria-label={showFull ? undefined : `Copy reply at ${messageTime.format(new Date(message.createdAt))}`}
+      onClick={showFull ?? (() => void copyMessage(message))}>{showFull ? 'Show full reply' : <><Copy aria-hidden="true" />Copy</>}</Button>
+    {!showFull && <>
+      <Button variant="ghost" type="button" aria-label={`Report reply at ${messageTime.format(new Date(message.createdAt))}`}
+        onClick={() => { setDialogError(''); setReport(message.id); }}>Report…</Button>
+      {copied === message.id && <span role="status">Copied</span>}
+    </>}
   </div>;
 
   return <section className="copilot-thread" data-empty={empty} aria-label="Co-pilot conversation" onKeyDown={event => {
@@ -449,7 +472,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
           follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
           setJumpVisible(!follow.current);
         }}>
-        <div className="copilot-lane">
+        <div className="copilot-lane" ref={lane}>
         {priorMessages.length > 0 && <ol className="copilot-messages">{priorMessages.map(message => {
           const isAssistant = message.role === 'assistant';
           const time = messageTime.format(new Date(message.createdAt));
@@ -457,22 +480,21 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
             <span className="sr-only">{isAssistant ? 'Anchor' : 'You'}, <time dateTime={message.createdAt}>{time}</time></span>
             {isAssistant ? <CopilotMarkdown content={message.content} headingLevel={2} />
               : <p className="copilot-user-bubble" title={time}>{message.content}</p>}
+            {isAssistant && <CopilotReplyBlocks presentation={message.presentation} queryKey={queryKey} messageId={message.id}
+              disabled={working || chat.locked} onChoice={text => void send(undefined, undefined, text)} />}
             {isAssistant && replyActions(message)}
           </li>;
         })}</ol>}
         <div className="copilot-anchor-reply" data-empty={empty} data-has-reply={Boolean(currentReply)}>
-          <motion.div className="copilot-orb-position" layout={!reducedMotion && !playback.playing} transition={{ layout: { duration: .35, ease: [.23, 1, .32, 1] } }}>
-            <CopilotAvatar phase={orbPhase} size={empty ? 112 : 40} focused={empty && focused} streamingRate={playback.playing ? playback.rate : 0} />
+          <motion.div className="copilot-orb-position" layout={!reducedMotion && !replyCue.settling} transition={{ layout: { duration: .35, ease: [.23, 1, .32, 1] } }}>
+            <CopilotAvatar phase={orbPhase} size={empty ? 112 : 40} focused={empty && focused} streamingRate={replyCue.settling ? replyCue.rate : 0} />
           </motion.div>
           {empty ? <h2>What’s on your mind about your trading?</h2> : <div className="copilot-current-content">
-            {currentReply && <article className="copilot-message-assistant" aria-label="Anchor reply" aria-busy={playback.playing || undefined}>
-              <span className="sr-only"><time dateTime={currentReply.createdAt}>{messageTime.format(new Date(currentReply.createdAt))}</time></span>
-              <CopilotMarkdown content={currentReply.content} headingLevel={2} visibleCount={playback.playing ? playback.text?.length ?? 0 : undefined} />
-              {!playback.playing && replyActions(currentReply)}
-            </article>}
+            {currentReply && <CurrentReply key={currentReply.id} message={currentReply} reveal={latest?.replyId === currentReply.id && latest.state === 'replied'}
+              queryKey={queryKey} disabled={working || chat.locked} onChoice={text => void send(undefined, undefined, text)} onSkip={showFullReply}
+              renderActions={finish => replyActions(currentReply, finish)} />}
             {notice && <p className="copilot-notice" role="status">{notice}</p>}
             {working && <span key={orbPhase} className="copilot-anchor-status" role="status">{orbPhase === 'carrying' ? 'Carrying key points forward…' : statusCopy[orbPhase as CopilotTurn['phase']]}</span>}
-            {playback.playing && <Button type="button" variant="ghost" onClick={playback.finish}>Show full reply</Button>}
           </div>}
         </div>
         </div>
@@ -495,13 +517,13 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
       <p>No credits remaining. Urgent support is still available.</p><Button variant="outline" onClick={openWallet}>View credits</Button>
     </div>}
     <div className="copilot-reply-status" role="status">{!working && (latest?.state === 'failed' ? 'The reply couldn’t be completed.'
-        : latest?.state === 'stopped' ? 'Reply stopped.' : feedback || (latest?.state === 'replied' && !playback.playing ? <span className="sr-only">New reply available.</span> : ''))}</div>
+        : latest?.state === 'stopped' ? 'Reply stopped.' : feedback)}</div>
     {error && <div className="copilot-reply-status"><p className="copilot-error" role="status">{error}</p>
       {activeTurn && <Button variant="outline" onClick={() => { setError(''); setReconnect(value => value + 1); }}>Reconnect</Button>}</div>}
     {!activeTurn && (latest?.state === 'failed' || latest?.state === 'stopped') && !chat.locked && <div className="copilot-reply-status">
       <Button variant="outline" loading={sending} onClick={() => void send(undefined, latest.id)}>Retry reply</Button>
     </div>}
-    {!chat.locked && <motion.form layout={!reducedMotion && !playback.playing} transition={{ layout: { duration: .35, ease: [.23, 1, .32, 1] } }} className="copilot-composer" onSubmit={send} noValidate>
+    {!chat.locked && <motion.form layout={!reducedMotion && !replyCue.settling} transition={{ layout: { duration: .35, ease: [.23, 1, .32, 1] } }} className="copilot-composer" onSubmit={send} noValidate>
       <textarea aria-label="Message Anchor" name="message" autoComplete="off" ref={composer} value={draft} maxLength={2000} rows={1}
         placeholder="Message Anchor" onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing && (!event.shiftKey || event.ctrlKey || event.metaKey)) {

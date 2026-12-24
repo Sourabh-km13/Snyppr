@@ -14,7 +14,9 @@ import { currentCopilotProfile, deleteConversation, finalizeTurn, markTurnWorkin
 import { runNextCopilotJob } from './copilot-worker.ts';
 import { findFeatureAccess } from '../entitlements/entitlement.repository.ts';
 import { copilotFeature } from './copilot.config.ts';
-import { getLearning, listHabits } from './copilot-habits.ts';
+import { getLearning } from './copilot-habits.ts';
+import { journalContext } from './copilot-journal-context.ts';
+import { publicContext, type PublicDataFeeds } from './copilot-public-context.ts';
 import { lockCreditAccount } from './copilot-credits.ts';
 import { createKnowledgeRetriever, readLocalEmbeddings } from './copilot-semantic-knowledge.ts';
 
@@ -56,7 +58,7 @@ async function loadChatContext(db: Database, userId: string, chatId: string, pro
 }
 
 export function startCopilotChatWorker(db: Database, pool: Pool, config: EnabledCopilotConfig, logger: Logger,
-  provider = createCopilotChatProvider(config)) {
+  provider = createCopilotChatProvider(config), feeds: PublicDataFeeds = { news: [], calendar: [] }) {
   const checkpointer = createCopilotCheckpointer(pool);
   const retrieve = createKnowledgeRetriever(db, readLocalEmbeddings(process.env), () => logger.warn('Co-pilot local knowledge index unavailable'));
   let running: Promise<unknown> | undefined;
@@ -96,13 +98,15 @@ export function startCopilotChatWorker(db: Database, pool: Pool, config: Enabled
           carriedFrom = context.carriedFrom;
           const learning = config.learningEnabled ? await getLearning(db, job.userId) : null;
           result = await moderateChatTurn({ turnId: turn.id, chatId: job.chatId, provider, checkpointer, signal: activeSignal, retrieve,
-            context: { profile: profile.answers, history: context.history, summary: context.summary, learnedFocus: learning?.focus ?? undefined, onPhase },
-            async prepare(route) {
-              if (route !== 'journal') return;
+            readPublicData: (tool, text, asset) => publicContext(db, job.userId, feeds, tool, text, { asset }),
+            context: { profile: profile.answers, history: context.history, summary: context.summary, learnedFocus: learning?.focus ?? undefined,
+              learningEnabled: config.learningEnabled, preferences: learning?.preferences ?? [], onPhase },
+            async prepare(plan) {
+              if (!plan.intents.some(intent => intent === 'journal' || intent === 'performance' || intent === 'trade_review')) return;
               await onPhase('using');
-              const weekly = await listHabits(db, job.userId);
-              return 'The user can confirm new entries in Trading journal. No creation or deletion was performed. The following are aggregate records for the last seven days only. ' +
-                JSON.stringify({ aggregates: weekly.aggregate, score: weekly.score, total: weekly.total });
+              const text = context.history.at(-1)?.content ?? '';
+              if (plan.intents.includes('trade_review') && !/\b(?:last trade|my journal|recorded trade)\b/i.test(text)) return;
+              return journalContext(db, job.userId, text);
             },
           });
         } finally { clearInterval(probe); }

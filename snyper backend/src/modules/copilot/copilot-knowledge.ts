@@ -14,6 +14,22 @@ type Principle = {
 
 // These are original teaching notes. Each scenario is invented for education.
 export const principles: Principle[] = [
+  { id: 'diversification', tags: ['investing', 'diversification', 'asset allocation', 'portfolio', 'rebalancing', 'time horizon', 'correlation'],
+    concept: 'Diversification spreads exposure across holdings whose risks differ. Asset allocation sets the broad mix.',
+    applies: 'Several holdings depend on the same theme or market and may move together.',
+    mistake: 'Counting tickers as though unrelated risks were guaranteed.', example: 'Compare an illustrative sector-only portfolio with one spread across sectors and asset types. Review time horizon, fees and downside, without assuming any future return.' },
+  { id: 'business-fundamentals', tags: ['financial statements', 'valuation', 'cash flow', 'balance sheet', 'income statement', 'earnings'],
+    concept: 'Profit measures accounting results, cash flow tracks cash movements and the balance sheet shows assets and obligations at a date.',
+    applies: 'You are comparing companies or interpreting a valuation multiple.', mistake: 'Treating a low multiple or one quarter of growth as enough evidence.',
+    example: 'Compare two hypothetical companies with the same profit and different debt, operating cash flow and growth assumptions.' },
+  { id: 'market-structure', tags: ['market structure', 'support', 'resistance', 'breakout', 'false breakout', 'volume', 'higher high', 'trend', 'candle', 'moving average', 'chart'],
+    concept: 'Use a stated timeframe and distinguish the completed observation from a scenario that still needs confirmation.',
+    applies: 'You want to learn whether price is trending or moving within a range.', mistake: 'Treating a past level or an indicator as a price prediction.',
+    example: 'Mark the prior range and note a break that fails to hold. Returning inside the range is the key observation regardless of volume. Volume adds context, and neither a particular volume nor a number of bars guarantees confirmation.' },
+  { id: 'process-diagnosis', tags: ['overtrade', 'overtrading', 'revenge trade', 'loss mey', 'loss mein', 'loss recover', 'loss streak', 'profit jaldi', 'profit hold', 'stop loss'],
+    concept: 'Test whether the issue is a repeatable strategy, risk sizing, execution, or normal variance before assigning it to psychology.',
+    applies: 'The user describes recurring losses, early exits or loss-chasing.', mistake: 'Reading several losses as proof of a behavior problem, or assuming a profitable trade was executed well.',
+    example: 'Review a small set of paper trades and mark whether each entry, stop and exit followed the plan before comparing outcomes.' },
   { id: 'process-outcome', tags: ['probability', 'outcome bias', 'losing streak', 'bad trade', 'good trade', 'luck'],
     book: 'zone', concept: 'Score the actions you controlled before looking at the return.',
     applies: 'A result makes you doubt or overrate a repeatable process.',
@@ -77,7 +93,7 @@ export const principles: Principle[] = [
 ];
 
 function normalize(input: string) {
-  return ` ${input.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  return ` ${input.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `;
 }
 
 export function retrievePrinciples(input: string, experience?: string | string[]) {

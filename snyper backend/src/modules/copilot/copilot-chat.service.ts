@@ -13,6 +13,7 @@ import type { EnabledCopilotConfig } from './copilot.config.ts';
 import type { ClaimedCopilotJob } from './copilot.repository.ts';
 import { urgentCareResponse } from './copilot.safety.ts';
 import { lockCreditAccount, reserveCredit, resolveCredit } from './copilot-credits.ts';
+import { replyPresentationSchema, type ReplyPresentation } from './copilot-reply.ts';
 
 const now = sql`statement_timestamp()`;
 const activeStates = ['queued', 'working'] as const;
@@ -34,10 +35,6 @@ export function isTurnActive(state: TurnState) {
 export function immediateChatNotice(text: string) {
   const urgent = urgentCareResponse(text);
   if (urgent) return { type: 'notice' as const, severity: 'care' as const, text: urgent.text };
-  if (/\b(?:i (?:just )?got liquidated|i lost everything|borrowed money to trade|used (?:our |my )?family savings|sold (?:my |our )?assets to trade)\b/i.test(text)) {
-    return { type: 'notice' as const, severity: 'care' as const,
-      text: 'That sounds like a lot to carry. Pause trading for now and reach out to someone you trust. If you might hurt yourself or are in immediate danger, contact local emergency services now.' };
-  }
   const compact = text.normalize('NFKC').trim().replace(/\s+/g, ' ');
   if (secretPattern.test(compact) || candidateMnemonic.test(compact.toLowerCase()) && [12, 15, 18, 21, 24].includes(compact.split(' ').length)) {
     return { type: 'notice' as const, severity: 'warning' as const,
@@ -87,7 +84,8 @@ export function conversationTitle(text: string) {
 export async function readConversation(db: Database, config: EnabledCopilotConfig, userId: string, chatId: string) {
   const chat = await ownedChat(db, userId, chatId);
   const [messages, usage, active] = await Promise.all([
-    db.select({ id: copilotMessages.id, role: copilotMessages.role, content: copilotMessages.content, createdAt: copilotMessages.createdAt })
+    db.select({ id: copilotMessages.id, role: copilotMessages.role, content: copilotMessages.content, createdAt: copilotMessages.createdAt,
+      presentation: copilotMessages.presentation })
       .from(copilotMessages).where(and(eq(copilotMessages.userId, userId), eq(copilotMessages.chatId, chatId)))
       .orderBy(asc(copilotMessages.sequence)).limit(120),
     conversationUsage(db, userId, chatId, config),
@@ -198,7 +196,7 @@ export async function submitTurn(db: Database, config: EnabledCopilotConfig, use
 
 export async function readTurn(db: Database, userId: string, turnId: string) {
   const [turn] = await db.select({ id: copilotTurns.id, chatId: copilotTurns.chatId, state: copilotTurns.state, reason: copilotTurns.reason,
-    phase: copilotTurns.phase, eventVersion: copilotTurns.eventVersion, reply: copilotMessages.content,
+    phase: copilotTurns.phase, eventVersion: copilotTurns.eventVersion, reply: copilotMessages.content, presentation: copilotMessages.presentation,
     replyId: copilotTurns.replyId, updatedAt: copilotTurns.updatedAt }).from(copilotTurns)
     .leftJoin(copilotMessages, eq(copilotMessages.id, copilotTurns.replyId))
     .where(and(eq(copilotTurns.userId, userId), eq(copilotTurns.id, turnId)));
@@ -255,7 +253,7 @@ export async function deleteConversation(tx: Transaction, userId: string, chatId
 }
 
 export type ModeratedOutcome = { state: 'replied' | 'care' | 'redirected' | 'failed' | 'stopped'; text?: string; reason?: string;
-  inputTokens?: number; outputTokens?: number; model?: string; durationMs?: number };
+  inputTokens?: number; outputTokens?: number; model?: string; durationMs?: number; firstTokenMs?: number; billable?: boolean; presentation?: ReplyPresentation };
 
 export async function finalizeTurn(db: Database, job: ClaimedCopilotJob, turnId: string, result: ModeratedOutcome,
   context?: { profileRevision: string; carriedFrom: string | null }) {
@@ -278,12 +276,13 @@ export async function finalizeTurn(db: Database, job: ClaimedCopilotJob, turnId:
     let replyId: string | null = null;
     if (result.text) {
       const [reply] = await tx.insert(copilotMessages).values({ userId: job.userId, chatId: job.chatId,
-        role: 'assistant', content: result.text, sequence: await nextSequence(tx, job.chatId) }).returning({ id: copilotMessages.id });
+        role: 'assistant', content: result.text, presentation: replyPresentationSchema.safeParse(result.presentation).data,
+        sequence: await nextSequence(tx, job.chatId) }).returning({ id: copilotMessages.id });
       replyId = reply!.id;
     }
     await tx.update(copilotTurns).set({ state: result.state, replyId, reason: result.reason,
       inputTokens: result.inputTokens, outputTokens: result.outputTokens, durationMs: result.durationMs,
       model: result.model, eventVersion: sql`${copilotTurns.eventVersion} + 1`, updatedAt: now }).where(eq(copilotTurns.id, turnId));
-    await resolveCredit(tx, job.userId, turnId, result.state === 'replied');
+    await resolveCredit(tx, job.userId, turnId, result.state === 'replied' && result.billable !== false);
   });
 }

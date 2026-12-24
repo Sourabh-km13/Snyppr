@@ -190,6 +190,13 @@
       "when": 1797700238068,
       "tag": "0026_copilot_journal_trade_details",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798137171520,
+      "tag": "0027_copilot_reply_presentation_and_memory",
+      "breakpoints": true
     }
   ]
 }

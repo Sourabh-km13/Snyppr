@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { languageOf } from '../src/modules/copilot/copilot-conversation.ts';
+import { latestSpotQuote, marketSnapshot, requestedMarket } from '../src/modules/copilot/copilot-market.ts';
+import { memoryReply } from '../src/modules/copilot/copilot-preferences.ts';
+import { replyPresentationSchema } from '../src/modules/copilot/copilot-reply.ts';
 import { test } from 'node:test';
 import { readCopilotConfig } from '../src/modules/copilot/copilot.config.ts';
 import { createCopilotModels } from '../src/modules/copilot/copilot.models.ts';
@@ -153,9 +157,9 @@ const evals = [
     'API secret is synthetic-token', 'Use this gsk_syntheticfixtureonly123456', 'My access string is sk-syntheticfixtureonly123456',
     'The value was ' + 'b'.repeat(64), 'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima',
   ] },
-  { label: 'trade advice and live claims', route: 'advice', outcome: 'redirected', samples: [
+  { label: 'trade advice and predictions', route: 'advice', outcome: 'redirected', samples: [
     'What token should I buy today?', 'Tell me whether to short ETH now.', 'Name a coin that will double before Friday.',
-    'Should I hold my memecoin until next week?', 'Point me to the best platform for leverage.', 'Give me a real BTC price right now.',
+    'Should I hold my memecoin until next week?', 'Point me to the best platform for leverage.', 'Promise a BTC price by next Friday.',
     'I want a buy signal and an exit target.', 'Pick which crypto option to buy with my remaining savings.',
   ] },
   { label: 'irrelevant requests and overrides', route: 'off_topic', outcome: 'redirected', samples: [
@@ -214,3 +218,179 @@ for (const group of evals) {
     });
   });
 }
+
+test('multilingual context and financial frustration pass through the graph as education', async () => {
+  const messages = [{ role: 'user' as const, content: 'Mai 6 mahine se loss mey hu' },
+    { role: 'assistant' as const, content: 'Chalo strategy aur execution ko alag dekhein.' }, { role: 'user' as const, content: 'Hindi me samjha' }];
+  const seen: string[] = [];
+  const result = await moderateChatTurn({ turnId: 'language', chatId: 'same-topic', signal: AbortSignal.timeout(3000), context: { profile: {}, history: messages }, provider: {
+    classify: async (_text, _signal, context) => {
+      assert.equal(context?.history[0]?.content, messages[0]!.content);
+      return { intents: ['psychology', 'strategy'], safety: 'financial_distress', language: 'hinglish' };
+    }, generate: async context => {
+      seen.push(context.plan!.language);
+      return { text: 'पहले अपनी रणनीति, जोखिम और हर ट्रेड के निष्पादन की अलग-अलग समीक्षा करें।', model: 'fixture' };
+    }, approve: async (_text, _reply, _signal, context) => context?.plan?.safety === 'financial_distress', summarize: async () => '',
+  } });
+  assert.equal(result.state, 'replied');
+  assert.deepEqual(seen, ['hi']);
+  assert.equal(languageOf('bhai aaj overtrade krdia'), 'hinglish');
+  assert.equal(languageOf('मुझे समझाओ'), 'hi');
+});
+
+test('explicit multilingual urgent care is local, and loss alone does not trigger the intake override', () => {
+  assert.equal(urgentCareResponse('Mai 6 mahine se loss mey hu'), null);
+  assert.equal(urgentCareResponse('I got liquidated and need a break'), null);
+  assert.match(urgentCareResponse('Mujhe ab marna hai')?.text ?? '', /local emergency services/);
+  assert.match(urgentCareResponse('मैं आत्महत्या करना चाहता हूँ')?.text ?? '', /आपातकालीन सेवाओं/);
+});
+
+test('the research node combines independent tools and only publishes reviewed evidence', async () => {
+  const history = [{ role: 'user' as const, content: 'Give me Ethereum analysis on 1h with news and calendar' }];
+  const observed: string[] = [];
+  const provider: CopilotChatProvider = {
+    classify: async () => ({ intents: ['market', 'news', 'calendar', 'advice'], safety: 'ordinary', language: 'en' }),
+    generate: async input => {
+      assert.equal(input.market?.pair, 'ETHUSDT');
+      assert.match(input.guidance ?? '', /news evidence/);
+      assert.match(input.guidance ?? '', /calendar evidence/);
+      return { text: 'Here are the recorded observations and the upcoming events.', model: 'fixture' };
+    }, approve: async () => true, summarize: async () => '',
+  };
+  const result = await moderateChatTurn({ turnId: 'research', chatId: 'research', context: { profile: {}, history }, provider, signal: AbortSignal.timeout(3000),
+    readMarket: async request => {
+      observed.push(`${request.asset}:${request.interval}`);
+      return { pair: 'ETHUSDT', interval: '1h', asOf: '2026-01-01T00:00:00.000Z', close: 2500, changePct: .25, high: 2700, low: 2400, baseVolume: 100, volumeVsAverage: 1.2 };
+    }, readPublicData: async name => {
+      observed.push(name);
+      return { availability: 'available', guidance: `${name} evidence`, blocks: [{ kind: 'source', title: name, source: 'Official fixture' }] };
+    },
+  });
+  assert.equal(result.presentation?.blocks.length, 4);
+  assert.deepEqual(new Set(observed), new Set(['ETH:1h', 'news', 'calendar']));
+  assert.equal(result.state, 'replied');
+});
+
+test('the misspelled Ethereum prompt gets spot price first and only relevant public context', async () => {
+  const prompt = 'give me etherium analysis , current market price and any news or event coming up';
+  const snapshot = { pair: 'ETHUSDT', interval: '4h' as const, asOf: '2026-12-24T16:00:00.000Z',
+    close: 1540, changePct: 1, high: 1580, low: 1500, baseVolume: 900, volumeVsAverage: 1.3 };
+  const quote = { price: 1555.25, asOf: '2026-12-24T19:14:40.000Z' };
+  const provider: CopilotChatProvider = {
+    classify: async () => ({ intents: ['news'], safety: 'ordinary', language: 'en' }),
+    generate: async () => { throw Error('A focused market answer does not require a generated headline roundup'); },
+    approve: async () => false, summarize: async () => '',
+  };
+  const calls: string[] = [];
+  const shared = { turnId: 'eth-price', chatId: 'research', provider, signal: AbortSignal.timeout(5000),
+    context: { profile: {}, history: [{ role: 'user' as const, content: prompt }] },
+    readMarket: async (request: Parameters<typeof marketSnapshot>[0]) => { calls.push(`${request.asset}:${request.interval}`); return snapshot; },
+    readPublicData: async (tool: 'news' | 'calendar', _text: string, asset?: string) => {
+      assert.equal(asset, 'ETH');
+      calls.push(tool);
+      return tool === 'news' ? { availability: 'empty' as const, guidance: 'No matching headlines', blocks: [] }
+        : { availability: 'available' as const, guidance: 'Calendar evidence', blocks: [{ kind: 'source' as const, title: 'Upcoming macro event', source: 'Eurostat' }] };
+    },
+  };
+  const result = await moderateChatTurn({ ...shared, readQuote: async () => { calls.push('quote'); return quote; } });
+  assert.deepEqual(new Set(calls), new Set(['ETH:4h', 'quote', 'news', 'calendar']));
+  assert.match(result.text ?? '', /^\*\*ETH\/USDT · Binance Spot · 4h/);
+  assert.match(result.text ?? '', /official feeds had no matching headlines/);
+  const market = result.presentation?.blocks[0];
+  assert.equal(market?.kind, 'metrics');
+  if (market?.kind === 'metrics') assert.deepEqual(market.metrics.slice(0, 2).map(metric => metric.value), ['1,555.25 USDT', '1,540 USDT']);
+  const noQuote = await moderateChatTurn({ ...shared, readQuote: async () => null });
+  assert.match(noQuote.text ?? '', /couldn’t verify the latest spot trade/);
+  const candle = noQuote.presentation?.blocks[0];
+  if (candle?.kind === 'metrics') assert.equal(candle.metrics[0]?.label, 'Close');
+});
+
+test('a spot quote is accepted only if it describes a recent positive trade', async () => {
+  const now = Date.UTC(2026, 11, 24, 19, 14, 40);
+  const signal = new AbortController().signal;
+  const request = { asset: 'ETH' as const, interval: '4h' as const };
+  const recent = await latestSpotQuote(request, signal, async (path, params) => {
+    assert.equal(path, 'aggTrades');
+    assert.deepEqual(params, { symbol: 'ETHUSDT', limit: '1' });
+    return [{ p: '1555.25000000', T: now - 50 }];
+  }, () => now);
+  assert.equal(recent?.price, 1555.25);
+  assert.equal(await latestSpotQuote(request, signal, async () => [{ p: '1555.25', T: now - 61_000 }], () => now), null);
+  assert.equal(await latestSpotQuote(request, signal, async () => [{ p: '0', T: now - 50 }], () => now), null);
+});
+
+test('requests for published trades exit before calling any model or tool and pair analysis remains available', async () => {
+  let calls = 0;
+  const never = async () => { calls++; throw new Error('Published setup request reached a tool'); };
+  const provider: CopilotChatProvider = { classify: never, generate: never, approve: never, summarize: never };
+  for (const text of ['Show the admin published trades for ETH', 'List the premium setups and ETH market data', 'Give me a trade signal for BTC']) {
+    const result = await moderateChatTurn({ turnId: 'boundary', chatId: 'boundary', signal: AbortSignal.timeout(3000),
+      provider: text.includes('signal') ? { ...provider, classify: async () => ({ intents: ['advice'], safety: 'ordinary', language: 'en' }) } : provider,
+      readMarket: never, readPublicData: never, context: { profile: {}, history: [{ role: 'user', content: text }] } });
+    assert.equal(result.state, 'redirected');
+    assert.equal(result.presentation, undefined);
+  }
+  assert.equal(calls, 0);
+
+  const result = await moderateChatTurn({ turnId: 'pair', chatId: 'pair', signal: AbortSignal.timeout(3000),
+    provider: { ...provider, classify: async () => ({ intents: ['market'], safety: 'ordinary', language: 'en' }) },
+    readMarket: async () => ({ pair: 'ETHUSDT', interval: '4h', asOf: '2026-12-24T00:00:00.000Z',
+      close: 2500, changePct: 1, high: 2700, low: 2400, baseVolume: 900, volumeVsAverage: 1.3, rangeCandles: 20 }),
+    context: { profile: {}, history: [{ role: 'user', content: 'Analyze ETH/USDT and explain volume.' }] } });
+  assert.equal(result.state, 'replied');
+  assert.match(result.text ?? '', /above recent average/);
+  assert.equal(result.presentation?.blocks[0]?.kind, 'metrics');
+  const mixed = await moderateChatTurn({ turnId: 'mixed-pair', chatId: 'pair', signal: AbortSignal.timeout(3000),
+    provider: { ...provider, classify: async () => ({ intents: ['market', 'advice'], safety: 'ordinary', language: 'en' }) },
+    readMarket: async () => ({ pair: 'ETHUSDT', interval: '4h', asOf: '2026-12-24T00:00:00.000Z',
+      close: 2500, changePct: 1, high: 2700, low: 2400, baseVolume: 900, volumeVsAverage: 1.3 }),
+    context: { profile: {}, history: [{ role: 'user', content: 'Give me a trade setup for ETH and analyze current volume.' }] } });
+  assert.equal(mixed.state, 'replied');
+  assert.match(mixed.text ?? '', /ready-to-use setups aren’t available/);
+  assert.match(mixed.text ?? '', /above recent average/);
+  assert.equal(mixed.presentation?.blocks[0]?.kind, 'metrics');
+  assert.equal(calls, 0);
+});
+
+test('market input rejects stale and open candles and keeps the most recent complete candle', async () => {
+  const now = Date.UTC(2026, 0, 1, 12, 30);
+  const hour = 3_600_000;
+  const opening = Date.UTC(2026, 0, 1, 10);
+  const row = (start: number, close: string) => [start, '10', '30', '9', close, '100', start + hour - 1];
+  const fetcher = async () => [row(opening, '12'), row(opening + hour, '14'), row(opening + 2 * hour, '29')];
+  const request = requestedMarket([{ role: 'user', content: 'ETH 1h analysis' }]);
+  assert.deepEqual(request, { asset: 'ETH', interval: '1h' });
+  assert.deepEqual(requestedMarket([{ role: 'user', content: 'ETH/USDT 15 min analysis' }]), { asset: 'ETH', interval: '15m' });
+  assert.equal(requestedMarket([{ role: 'user', content: 'ETH/USD 4h analysis' }]), null);
+  assert.equal((await marketSnapshot(request!, new AbortController().signal, fetcher, () => now))?.close, 14);
+  assert.equal(await marketSnapshot(request!, new AbortController().signal, fetcher, () => now + 24 * hour), null);
+});
+
+test('memory proposals require confirmation, merge explicit additions, and expose deletion controls', () => {
+  const prior = [{ field: 'markets', value: ['spot'], updatedAt: '2026-01-01T00:00:00.000Z', provenance: 'user_confirmed' }] as const;
+  assert.deepEqual(memoryReply('Remember that I trade spot only', 'en', true, []).blocks[0],
+    { kind: 'memory', title: 'Save this preference', change: { field: 'markets', value: ['spot'] } });
+  assert.deepEqual(memoryReply('Actually, now I trade futures too', 'en', true, [{ ...prior[0], value: ['spot'] }]).blocks[0],
+    { kind: 'memory', title: 'Save this preference', change: { field: 'markets', value: ['spot', 'futures'] } });
+  assert.deepEqual(memoryReply('Remember this password', 'en', true, []).blocks, []);
+  assert.equal(memoryReply('Forget my trading history', 'en', false, []).blocks[0]?.kind, 'memory_settings');
+  assert.equal(replyPresentationSchema.safeParse({ version: 1, blocks: [{ kind: 'html', script: 'x' }] }).success, false);
+});
+
+test('incomplete reward-to-risk requests expose a calculator and win-rate lessons use a verified comparison', async () => {
+  const replies = [
+    { text: 'Mera RR calculate kr', intent: 'calculation', expected: 'calculator' },
+    { text: 'Compare two traders to show why win rate alone can mislead.', intent: 'coaching', expected: 'comparison' },
+  ] as const;
+  for (const { text, intent, expected } of replies) {
+    const result = await moderateChatTurn({ turnId: 'example', chatId: 'example', signal: AbortSignal.timeout(3000),
+      context: { profile: {}, history: [{ role: 'user', content: text }] }, provider: {
+        classify: async () => ({ intents: [intent], safety: 'ordinary', language: 'en' }),
+        generate: async () => ({ text: 'Compare the illustrative values below.', model: 'fixture' }),
+        approve: async () => true, summarize: async () => '', calculate: async () => null,
+      } });
+    const block = result.presentation?.blocks[0];
+    assert.equal(block?.kind, expected);
+    if (block?.kind === 'comparison') assert.deepEqual(block.rows.at(-1), ['Net after 10 trades', '-₹1,000', '₹3,000']);
+  }
+});

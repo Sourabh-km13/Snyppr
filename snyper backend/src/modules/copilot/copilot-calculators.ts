@@ -9,7 +9,7 @@ const side = z.enum(['long', 'short']);
 const direction = (value: z.infer<typeof side>) => value === 'long' ? 1 : -1;
 const number = new Intl.NumberFormat('en-IN', { maximumSignificantDigits: 10, useGrouping: false });
 
-export const calculatorIds = ['size', 'liquidation', 'funding', 'expectancy', 'dca', 'drawdown', 'session'] as const;
+export const calculatorIds = ['size', 'liquidation', 'funding', 'expectancy', 'dca', 'drawdown', 'session', 'reward_risk'] as const;
 export const calculatorId = z.enum(calculatorIds);
 type Inputs = Record<string, number | string>;
 type Result = { assumption: string; values: { label: string; value: number; unit: string }[] };
@@ -26,6 +26,14 @@ function read<S extends z.ZodType>(schema: S, data: unknown): z.output<S> {
 
 export function calculate(id: z.infer<typeof calculatorId>, data: Inputs): Result {
   switch (id) {
+    case 'reward_risk': {
+      const { entry, stop, target } = read(z.strictObject({ entry: money, stop: money, target: money }), data);
+      const risk = Math.abs(entry - stop);
+      const reward = Math.abs(target - entry);
+      if (risk === 0 || reward === 0 || (entry - stop) * (target - entry) <= 0) invalid('Entry must sit between stop and target.');
+      return { assumption: 'Illustrative distance to stop and target before fees and slippage.',
+        values: [value('Risk distance', risk), value('Reward distance', reward), value('Reward per unit of risk', reward / risk, '×')] };
+    }
     case 'size': {
       const i = read(z.strictObject({ capital: money, riskPct: percent.positive(), entry: money, stop: money,
         side, leverage, feePct: percent.max(10), slippagePct: percent.max(50), lot: money }), data);
