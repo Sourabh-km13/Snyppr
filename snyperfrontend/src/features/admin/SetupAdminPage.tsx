@@ -487,9 +487,8 @@ export default function SetupAdminPage() {
       <MarketChart quoteInRail market={market} interval={interval} current={current} change={feed.stream?.change} freshness={freshness} at={at}
         onMarketChange={selectMarket}
         onIntervalChange={selectInterval}
-        bars={feed.history.data} tick={feed.stream?.candle} terms={terms} termsKey={setup && setup.id + ':' + setup.termsRevision}
+        terms={terms} termsKey={setup && setup.id + ':' + setup.termsRevision}
         waitZones={!terms ? (waitMode ? wait?.draft?.zones : undefined) ?? wait?.published?.zones : undefined}
-        onLoadEarlier={feed.loadEarlier} loading={feed.history.isPending} error={feed.history.isError}
         onRetry={retryChart} />
       <a className="analysis-jump" href="#admin-setup">View trade setup <ArrowDown size={16} aria-hidden="true" /></a>
       <aside id="admin-setup" className="analysis-rail analysis-admin-rail" aria-label="Market quote and setup management">

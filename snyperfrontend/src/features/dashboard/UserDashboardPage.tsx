@@ -276,11 +276,9 @@ export default function UserDashboardPage() {
       <div className="analysis-chart-grid">
         <MarketChart quoteInRail market={market} interval={interval} current={current} change={change} freshness={freshness} at={feed.stream?.tickerAt ?? feed.stream?.at}
           archiveEnd={archiveEnd} onMarketChange={selectMarket} onIntervalChange={selectInterval}
-          bars={feed.history.data} tick={feed.stream?.candle}
           terms={wait ? undefined : setup}
           waitZones={wait?.zones}
-          termsKey={setup && `${setup.id}:${setup.termsRevision}`} onLoadEarlier={feed.loadEarlier}
-          loading={feed.history.isPending} error={feed.history.isError} onRetry={retryChart} />
+          termsKey={setup && `${setup.id}:${setup.termsRevision}`} onRetry={retryChart} />
         <a className="analysis-jump" href="#trade-analysis">View market &amp; setup analysis <ArrowDown size={16} aria-hidden="true" /></a>
         <aside id="trade-analysis" className="analysis-rail" aria-label="Market quote and trade setup">
           <section className="analysis-panel analysis-market-summary">

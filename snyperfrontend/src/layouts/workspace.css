@@ -392,8 +392,9 @@
 .chart-loading-spinner { width: 24px; height: 24px; border: 2px solid var(--desk-border); border-top-color: var(--desk-purple); border-radius: 50%; animation: chart-spin .8s linear infinite; }
 @keyframes chart-spin { to { transform: rotate(360deg); } }
 .chart-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; line-height: 20px; padding: 12px 16px; color: var(--desk-muted); background: var(--chart-elevated); border-top: 1px solid var(--desk-border); }
-.chart-fallback-notice { border: 1px solid var(--desk-border); border-radius: 12px; }
-.chart-fallback-notice strong { color: var(--desk-text); font-weight: 500; }
+.chart-unavailable { display: grid; place-content: center; justify-items: center; gap: 12px; padding: 16px; text-align: center; background: var(--desk-canvas); }
+.chart-unavailable h2 { color: var(--desk-text); font-size: 1rem; font-weight: 600; }
+.chart-unavailable p { max-inline-size: 44ch; margin-block-start: 4px; color: var(--desk-muted); font-size: .875rem; overflow-wrap: anywhere; }
 .instrument-dialog { width: min(calc(100vw - 32px), 480px); max-height: min(88dvh, 640px); margin: auto; padding: 16px; overflow: hidden; overscroll-behavior: contain; border: 1px solid var(--desk-border); border-radius: 16px; background: var(--desk-panel); color: var(--desk-text); box-shadow: 0 12px 32px #0003; }
 .instrument-dialog[open] { display: flex; flex-direction: column; }
 .instrument-dialog::backdrop { background: #0008; }

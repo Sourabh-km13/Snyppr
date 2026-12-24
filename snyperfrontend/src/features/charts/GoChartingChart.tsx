@@ -8,7 +8,7 @@ import type { MarketChartProps } from './chart-props';
 import { setupPricePrecision } from './setup-api';
 import { InstrumentQuote } from './InstrumentControls';
 import { createGoChartingDatafeed } from './gocharting-datafeed';
-import { demoLicenseKey, loadGoChartingDemo, subscribeToEvent, type GoChartingWidget, type ShapeInput } from './gocharting-loader';
+import { loadGoCharting, subscribeToEvent, type GoChartingConfig, type GoChartingWidget, type ShapeInput } from './gocharting-loader';
 import { setupDrawingPane, syncSetupDrawings } from './gocharting-setup-drawings';
 import { persistErasedDrawings, personalDrawingState, preferenceKey, readPreference, restorePersonalDrawings, validateLineTools, writePreference } from './gocharting-persistence';
 import { createChartStartup } from './gocharting-startup';
@@ -17,7 +17,7 @@ import { findMarket, formatPrice, resolveInterval, sdkInterval, sdkSymbol, type 
 import { setupLevelColor, setupLevelPalette, setupLevels, waitZoneColors } from './setup-levels';
 import { ChartSkeleton } from './ChartLoading';
 
-type Props = MarketChartProps & { onFailure: (message: string) => void; fullscreenRoot: RefObject<HTMLDivElement | null>; recovering: boolean };
+type Props = MarketChartProps & { sdkConfig: GoChartingConfig; onFailure: (message: string) => void; fullscreenRoot: RefObject<HTMLDivElement | null>; recovering: boolean };
 function primaryChart(widget: GoChartingWidget) { return widget.chart(0) ?? widget.activeChart(); }
 
 function syncWebsiteTheme(widget: GoChartingWidget, theme: 'neo-dark' | 'neo-light') {
@@ -29,6 +29,7 @@ function syncWebsiteTheme(widget: GoChartingWidget, theme: 'neo-dark' | 'neo-lig
 /** SDK lifecycle and data use the public API; a scoped adapter replaces only the theme and focus controls. */
 const GoChartingChart = memo(function GoChartingChart(props: Props) {
   const { market, interval, archiveEnd, terms, termsKey, waitZones, fullscreenRoot } = props;
+  const { scriptUrl, licenseKey } = props.sdkConfig;
   const theme = useUIStore(state => state.theme);
   const userId = useAuthStore(state => state.currentUser?.id);
   const mode = props.onIntervalChange ? 'chart' : 'admin';
@@ -309,9 +310,9 @@ const GoChartingChart = memo(function GoChartingChart(props: Props) {
       if (disposed || failed) return;
       failed = true;
       startup?.dispose();
-      latest.current.onFailure(message);
+      latest.current.onFailure(message.replaceAll(licenseKey, '[redacted]'));
     };
-    void loadGoChartingDemo().then(sdk => {
+    void loadGoCharting(scriptUrl).then(sdk => {
       if (disposed || !host.current) return;
       const current = latest.current;
       startup = createChartStartup({
@@ -323,7 +324,7 @@ const GoChartingChart = memo(function GoChartingChart(props: Props) {
           try {
             const api = primaryChart(widget);
             if (!api || typeof api.setSymbol !== 'function' || typeof api.setInterval !== 'function' || typeof api.createShape !== 'function' || typeof api.removeEntity !== 'function' || typeof api.getLineToolsState !== 'function' || typeof api.applyLineToolsState !== 'function' || typeof api.removeAllShapes !== 'function' || typeof api.dataReady !== 'function') {
-              throw new Error('The current GoCharting demo does not expose the required analytical drawing and lifecycle APIs yet.');
+              throw new Error('The GoCharting SDK is missing required chart tools.');
             }
             // Merely receiving a chart wrapper does not prove the backing chart store exists.
             if (!findMarket(api.symbol()) || !resolveInterval(api.interval())) throw new Error(startupError || 'GoCharting chart store is not ready.');
@@ -350,7 +351,7 @@ const GoChartingChart = memo(function GoChartingChart(props: Props) {
         },
       });
       widget = sdk.createChart('#' + hostId, {
-        symbol: sdkSymbol(current.market), interval: sdkInterval(current.interval), datafeed: datafeed.feed, licenseKey: demoLicenseKey,
+        symbol: sdkSymbol(current.market), interval: sdkInterval(current.interval), datafeed: datafeed.feed, licenseKey,
         ...chartThemeOptions(latestTheme.current),
         custom_font_family: 'IBM Plex Sans, system-ui, sans-serif', autosize: true, timezone: 'Etc/UTC',
         disableSearch: true, disableCompare: true, hideDrawingToolBar: false, header_widget_buttons_mode: 'adaptive',
@@ -372,10 +373,10 @@ const GoChartingChart = memo(function GoChartingChart(props: Props) {
           const message = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : 'GoCharting reported an error.';
           if (disposed || failed) return;
           if (!initialized) { startupError = message; startup?.reportError(message); }
-          else setHistoryError(message);
+          else setHistoryError(message.replaceAll(licenseKey, '[redacted]'));
         },
       });
-    }).catch(cause => fail(cause instanceof Error ? cause.message : 'The GoCharting demo could not be loaded.'));
+    }).catch(cause => fail(cause instanceof Error ? cause.message : 'GoCharting could not start.'));
 
     return () => {
       startup?.dispose(); clearTimeout(drawingTimer); clearTimeout(intervalTimer); clearTimeout(historyTimer); clearTimeout(layoutTimer);
@@ -386,7 +387,7 @@ const GoChartingChart = memo(function GoChartingChart(props: Props) {
       try { widget?.destroy(); } catch (cause) { console.warn('GoCharting widget cleanup failed', cause); }
       finally { widgetRef.current = null; updateRef.current = null; applyOverlaysRef.current = null; eraseRef.current = null; }
     };
-  }, [archiveEnd, hostId, userId, mode, retry]);
+  }, [archiveEnd, hostId, userId, mode, retry, scriptUrl, licenseKey]);
 
   useEffect(() => {
     if (!ready) return;

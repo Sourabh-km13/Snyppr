@@ -26,11 +26,18 @@ With `COPILOT_ENABLED=true` in the backend, signup offers Co-pilot setup or **Sk
 
 In local development, **Administration → Users** shows each account's name, email, phone number, role, status, current plan, and join date. The Subscriptions and Activity tabs use the same contact details to identify the account. The revocation confirmation shows whose subscription is being ended.
 
-## GoCharting local prototype
+## GoCharting setup
 
-In the normal Vite development server on `localhost` or `127.0.0.1`, the Charts workspace attempts to initialise the public GoCharting SDK demo documented in its Quick Start. No private npm token, payment, or additional configuration is needed to start that evaluation. Use seeded local development accounts. An early SDK readiness callback or transient store error is retried on the same widget first; up to three initialization attempts are made before the existing chart is shown with the final error and an explicit retry. The chart toolbar's eraser clears personal drawings for the current chart and persists the removal on this device; published setup levels are retained. The expand action enters an in-page chart focus mode on `/dashboard`, leaving pair selection and analytical tools visible. The website theme controls the chart background and the SDK's separate theme and Compare controls are removed. Setting `VITE_GOCHARTING_DEMO=false` in a local frontend environment file uses the incumbent renderer instead.
+The Charts workspace uses GoCharting. Local Vite development uses GoCharting's public evaluation bundle on loopback hosts such as `localhost` or `127.0.0.1`. A hosted build also uses that public demo bundle by default, including on Vercel. Use seeded local accounts. Set `VITE_GOCHARTING_DEMO=false` to require the configured SDK instead of the public demo.
 
-The demo SDK is not loaded from a production build or a public host, and its credential must not be used for a wider deployment. See [Charts integration and verification](docs/CHARTS.md) for the data contracts, capability gates and acceptance checks.
+For Vercel, the public demo works without build variables. To use a licensed SDK instead, set these frontend build variables in **Production** and in any authorized **Preview** environment, then redeploy.
+
+| Variable | Value |
+| --- | --- |
+| `VITE_GOCHARTING_SDK_URL` | HTTPS URL or same-origin path of the approved browser script that exposes `window.GoChartingSDK.createChart`. |
+| `VITE_GOCHARTING_LICENSE_KEY` | GoCharting's browser license key for the deployed hostname. |
+
+Vite includes both values in the browser build. Use the browser credential supplied by GoCharting. Keep private package registry tokens and other secrets out of `VITE_` variables. If the demo is disabled, or only one licensed value is configured, Charts shows its unavailable state. Transient SDK failures are retried automatically, followed by a **Retry chart** button. [Charts integration and verification](docs/CHARTS.md)
 
 ## Consultations
 

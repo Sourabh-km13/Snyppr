@@ -46,12 +46,14 @@ test('a missing ready callback times out, but disposing cancels all probes', t =
   t.mock.timers.tick(30_000);
 });
 
-test('lightweight fallback is selected only on the third exhausted attempt', () => {
+test('the chart reports a terminal error only on the third exhausted attempt', () => {
   let state = { attempt: 0, error: '' };
   state = afterChartStartupFailure(state, 'first');
   assert.deepEqual(state, { attempt: 1, error: '' });
   state = afterChartStartupFailure(state, 'second');
   assert.deepEqual(state, { attempt: 2, error: '' });
+  assert.equal(afterChartStartupFailure(state, '').error, 'GoCharting could not start.');
   state = afterChartStartupFailure(state, 'third');
   assert.deepEqual(state, { attempt: 2, error: 'third' });
+  assert.equal(afterChartStartupFailure(state, 'late callback'), state);
 });

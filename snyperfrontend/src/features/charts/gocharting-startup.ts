@@ -51,5 +51,5 @@ export function afterChartStartupFailure(state: { attempt: number; error: string
   if (state.error) return state;
   return state.attempt + 1 < MAX_GOCHARTING_ATTEMPTS
     ? { attempt: state.attempt + 1, error: '' }
-    : { ...state, error: message };
+    : { ...state, error: message.trim() || 'GoCharting could not start.' };
 }
