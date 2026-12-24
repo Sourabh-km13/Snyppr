@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { lazy, Suspense, useRef, useState, useId } from 'react';
-import { ArrowRight, Menu, X, Check, Send, AlertCircle } from 'lucide-react';
+import { ArrowRight, Menu, X, Check, Send, AlertCircle, UserRound } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { ThemeToggle } from '../../components/ui/ThemeToggle';
@@ -38,7 +38,7 @@ function FAQRow({ question, answer }: { question: string; answer: string }) {
 
 function PricingSection() {
   const navigate = useNavigate();
-  const { currentUser } = useAuthStore();
+  const { currentUser, restoring } = useAuthStore();
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
 
   // Define pricing tiers with Indian Rupee prices
@@ -128,6 +128,7 @@ function PricingSection() {
                 variant={plan.isPopular ? 'primary' : 'outline'}
                 size="lg"
                 className="w-full"
+                disabled={restoring}
                 rightIcon={<ArrowRight size={16} className="action-arrow" aria-hidden="true" />}
                 onClick={() => navigate(currentUser?.role === 'ADMIN' ? '/dashboard' : currentUser ? '/subscriptions' : '/signup')}
               >
@@ -296,6 +297,8 @@ export default function LandingPage() {
   const missionRef = useRef<HTMLElement>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const signedIn = useAuthStore(state => state.currentUser !== null);
+  const restoring = useAuthStore(state => state.restoring);
+  const showGuestActions = !restoring && !signedIn;
 
   return (
     <div className="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)] overflow-x-clip">
@@ -345,17 +348,20 @@ export default function LandingPage() {
               )}
             </nav>
 
-            {/* RIGHT: ThemeToggle · Sign In · Sign Up */}
+            {/* Account and display controls */}
             <div className="flex items-center gap-2 flex-shrink-0">
               <ThemeToggle />
-              <div className="hidden md:flex items-center gap-2">
-                <Link to="/login">
-                  <button className="px-4 py-2 rounded-full text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/10 transition-all duration-200">
-                    Sign In
-                  </button>
+              {signedIn && (
+                <Link to="/dashboard" aria-label="Open dashboard" className="motion-button inline-flex size-11 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--brand-glow)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                  <UserRound size={18} aria-hidden="true" />
                 </Link>
-                <Link to="/signup">
-                  <button
+              )}
+              {showGuestActions && (
+                <div className="hidden md:flex items-center gap-2">
+                  <Link to="/login" className="px-4 py-2 rounded-full text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/10 transition-all duration-200">
+                    Sign In
+                  </Link>
+                  <Link to="/signup"
                     className="px-4 py-2 rounded-full text-sm font-semibold text-white flex items-center gap-1.5 transition-all duration-200 hover:opacity-90"
                     style={{
                       background: 'linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-vivid) 100%)',
@@ -363,9 +369,9 @@ export default function LandingPage() {
                     }}
                   >
                     Sign Up <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </Link>
-              </div>
+                  </Link>
+                </div>
+              )}
 
               {/* Mobile hamburger */}
               <button
@@ -404,21 +410,23 @@ export default function LandingPage() {
                     {item.label}
                   </a>
                 ))}
-                <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-col gap-2">
-                  <Link to="/login" onClick={() => setMobileMenuOpen(false)}>
-                    <Button variant="ghost" size="sm" className="w-full justify-center">Sign In</Button>
-                  </Link>
-                  <Link to="/signup" onClick={() => setMobileMenuOpen(false)}>
-                    <Button variant="primary" size="sm" className="w-full justify-center">Sign Up</Button>
-                  </Link>
-                </div>
+                {showGuestActions && (
+                  <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-col gap-2">
+                    <Link to="/login" className="block rounded-xl px-3 py-2 text-center text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                      Sign In
+                    </Link>
+                    <Link to="/signup" className="block rounded-xl bg-[var(--brand-primary)] px-3 py-2 text-center text-sm font-medium text-white">
+                      Sign Up
+                    </Link>
+                  </div>
+                )}
               </div>
             </nav>
           )}
         </header>
 
         <LoomTicker />
-        <SignalLoom signedIn={signedIn} />
+        <SignalLoom signedIn={signedIn} showGuestActions={showGuestActions} />
       </div>
       <FeatureShowcase missionRef={missionRef} />
       <div className="lower-home">
@@ -440,7 +448,7 @@ export default function LandingPage() {
               </p>
               <div className="mission-links">
                 <Link className="home-link" to="/about">Learn more about us <ArrowRight size={16} /></Link>
-                <Link className="home-link" to="/signup">Start free trial <ArrowRight size={16} /></Link>
+                {showGuestActions && <Link className="home-link" to="/signup">Start free trial <ArrowRight size={16} /></Link>}
               </div>
             </div>
             <dl className="mission-values">
@@ -478,7 +486,7 @@ export default function LandingPage() {
       </div>
 
       {/* ── CTA ── */}
-      <section className="px-6 py-20 text-center">
+      {showGuestActions && <section className="px-6 py-20 text-center">
         <GlassCard className="max-w-2xl mx-auto py-12 px-8">
           <h2 className="text-3xl font-extrabold mb-3">Ready to study smarter?</h2>
           <p className="text-[var(--text-muted)] mb-8">Join members who study structured analyst setups and track historical outcomes transparently. For educational purposes only.</p>
@@ -488,7 +496,7 @@ export default function LandingPage() {
             </Button>
           </div>
         </GlassCard>
-      </section>
+      </section>}
 
       {/* ── Community & Socials ── */}
       <section id="community" className="px-6 py-16 max-w-6xl mx-auto scroll-mt-24">
@@ -556,8 +564,10 @@ export default function LandingPage() {
           <Link to="/terms" className="hover:text-[var(--text-primary)] transition-colors">Terms &amp; Conditions</Link>
           <Link to="/privacy" className="hover:text-[var(--text-primary)] transition-colors">Privacy Policy</Link>
           <Link to="/risk-disclosure" className="hover:text-[var(--text-primary)] transition-colors">Risk Disclosure</Link>
-          <Link to="/login" className="hover:text-[var(--text-primary)] transition-colors">Sign In</Link>
-          <Link to="/signup" className="hover:text-[var(--text-primary)] transition-colors">Create Account</Link>
+          {showGuestActions && <>
+            <Link to="/login" className="hover:text-[var(--text-primary)] transition-colors">Sign In</Link>
+            <Link to="/signup" className="hover:text-[var(--text-primary)] transition-colors">Create Account</Link>
+          </>}
         </nav>
         <p className="max-w-3xl mx-auto leading-relaxed text-[11px] text-[var(--text-muted)]">
           © {new Date().getFullYear()} Snyprr.ai. All rights reserved. Snyprr.ai provides market analysis setups for educational and informational purposes only.
