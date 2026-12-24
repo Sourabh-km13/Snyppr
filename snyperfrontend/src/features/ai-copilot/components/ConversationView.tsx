@@ -1,10 +1,11 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import {
-  Sparkles, Send, User, Plus, RotateCcw,
+  Send, User, Plus, RotateCcw,
   TrendingUp, Target, Shield, LineChart,
   Copy, Check, ThumbsUp, ThumbsDown, ArrowRight, Mic,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { LogoMark } from '../../../components/ui/Logo';
 
 // ── Shared types ───────────────────────────────────────────────────────────────
 export interface Message {
@@ -155,9 +156,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             <div className={`flex gap-2 max-w-[88%] ${msg.sender === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
               {/* Avatar */}
               {msg.sender === 'ai' && (
-                <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-[var(--brand-primary)] to-[var(--brand-vivid)] text-white flex items-center justify-center flex-shrink-0 mt-0.5 shadow-sm">
-                  <Sparkles className="w-3.5 h-3.5" />
-                </div>
+                <LogoMark className="mt-0.5 size-7 shrink-0 object-contain" />
               )}
               {msg.sender === 'user' && (
                 <div className="w-7 h-7 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -214,9 +213,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         {/* Typing indicator */}
         {isTyping && (
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-[var(--brand-primary)] to-[var(--brand-vivid)] text-white flex items-center justify-center flex-shrink-0">
-              <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-            </div>
+            <LogoMark className="size-7 shrink-0 object-contain" />
             <div className="px-4 py-3 rounded-2xl rounded-tl-sm bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center gap-1.5">
               {[0, 1, 2].map((i) => (
                 <span key={i} className="w-1.5 h-1.5 rounded-full bg-[var(--brand-primary)] animate-bounce" style={{ animationDelay: `${i * 140}ms` }} />

@@ -39,7 +39,6 @@ const TermsPage = lazy(() => import('../../features/landing/TermsPage'));
 const PrivacyPage = lazy(() => import('../../features/landing/PrivacyPage'));
 const RefundPage = lazy(() => import('../../features/landing/RefundPage'));
 const NewsPage = lazy(() => import('../../features/news/NewsPage'));
-const AICopilotPage = lazy(() => import('../../features/ai-copilot/AICopilotPage'));
 const CopilotOnboardingPage = lazy(() => import('../../features/ai-copilot/onboarding/CopilotOnboardingPage'));
 
 const PageLoader = () => (
@@ -238,7 +237,7 @@ const router = createBrowserRouter([
             { path: 'news', element: <NewsPage /> },
             { path: 'calendar', element: <CalendarPage /> },
             { path: 'consultations', element: <Navigate to="/admin?view=consultations" replace /> },
-            { path: 'ai-copilot', element: <AICopilotPage /> },
+            { path: 'ai-copilot', element: <Navigate to="/ai-copilot" replace /> },
             { path: 'performance', element: <PerformancePage /> },
             { path: 'development', element: <Navigate to="/admin" replace /> },
           ] },

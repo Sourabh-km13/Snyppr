@@ -24,6 +24,8 @@ Use the [motion design system](docs/motion-design-system.md) for shared interact
 
 With `COPILOT_ENABLED=true` in the backend, signup offers Co-pilot setup or **Skip for now**. **Save and exit** stores partial answers after consent. The trading profile offers edit, download and deletion. Once setup is complete and `COPILOT_CHAT_ENABLED=true`, **AI Copilot** opens the Anchor workspace beneath the shared website navigation, with owned chat history, moderated replies, credits, calculators and the trading journal. The chat uses the DESIGN.md palette in both themes and self-hosted Newsreader for mentor prose. The empty composer is centered, and a new chat is created when the user sends. Anchor's single avatar appears alongside the latest reply, uses idle/blink when ready or waiting, and crossfades between processing phases. Users can pause the avatar, and reduced motion automatically pauses the orb and shows complete replies immediately. Run `npm run test:copilot` for branch and progress logic. [Co-pilot API](../snyper%20backend/docs/AUTH.md#co-pilot-foundation)
 
+The legacy `/admin/ai-copilot` URL redirects authorized admins to the shared Anchor workspace at `/ai-copilot`. Co-pilot review and credit grants are available from `/admin` when chat is enabled.
+
 In local development, **Administration → Users** shows each account's name, email, phone number, role, status, current plan, and join date. The Subscriptions and Activity tabs use the same contact details to identify the account. The revocation confirmation shows whose subscription is being ended.
 
 ## GoCharting setup
