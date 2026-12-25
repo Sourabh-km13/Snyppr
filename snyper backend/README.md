@@ -30,6 +30,8 @@ The default health endpoint is `http://127.0.0.1:4000/health`. It returns `200` 
 
 Set the root directory to `snyper backend`, build with `npm ci --include=dev && npm run build`, and start with `npm start`. Use Node.js 24 and set the health check path to `/health`. The API recognizes Render web services from `RENDER` and `RENDER_SERVICE_TYPE`, binds to `0.0.0.0`, and uses Render's `PORT`. On older builds, set `HOST=0.0.0.0` explicitly. [Render port binding](https://render.com/docs/web-services#port-binding)
 
+For Co-pilot structured replies, apply the reply-presentation migration to the database used by Render and confirm the live service includes the updated Co-pilot code. The migration adds storage for `presentation`, and the running API populates it on new replies that carry structured blocks. Existing replies without `presentation` remain text-only.
+
 ## Migrations and seeds
 
 For a schema change, update the corresponding table file under `src/db/schemas/` and run `npm run db:generate -- --name=describe_change`. Review the generated SQL and include it with the Drizzle metadata when committing the change. Apply committed migrations with `npm run db:migrate`. The custom overlap migration uses PostgreSQL's `btree_gist` extension. The database migration account needs permission to install it. [Drizzle migrations](https://orm.drizzle.team/docs/migrations)
