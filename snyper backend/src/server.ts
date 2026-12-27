@@ -4,7 +4,7 @@ import { allowsDevelopmentAdmin } from './modules/admin/admin-development.config
 import { createAdminRouter } from './modules/admin/admin.routes.ts';
 import { createApp } from './app.ts';
 import { readAuthConfig } from './modules/auth/auth.config.ts';
-import { createGmailTransport, createResendTransport } from './modules/email/email.transport.ts';
+import { createResendTransport } from './modules/email/email.transport.ts';
 import { createOtpMailer } from './modules/auth/utils/otp-email.util.ts';
 import { createAuthRouter } from './modules/auth/auth.routes.ts';
 import { createAuthService } from './modules/auth/services/auth.service.ts';
@@ -50,10 +50,7 @@ async function start() {
   const { db, pool } = createDatabase(config.databaseUrl);
   pool.on('error', () => logger.error('An idle PostgreSQL connection failed'));
 
-  const delivery = authConfig.emailDelivery;
-  const transport = delivery.provider === 'gmail'
-    ? createGmailTransport(delivery.appPassword, authConfig.emailFrom)
-    : createResendTransport(delivery.apiKey);
+  const transport = createResendTransport(authConfig.resendApiKey);
   const mailer = createOtpMailer(transport, authConfig.emailFrom);
   const developmentAdmin = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl);
   const adminPolicy = readAdminPolicy(process.env, authConfig.origin, developmentAdmin);

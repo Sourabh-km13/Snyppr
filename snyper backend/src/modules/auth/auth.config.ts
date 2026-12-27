@@ -1,4 +1,3 @@
-import { readEmailDelivery } from '../email/email.config.ts';
 import { isEmail } from '../email/email.validator.ts';
 
 export function readAuthConfig(env: NodeJS.ProcessEnv) {
@@ -28,6 +27,8 @@ export function readAuthConfig(env: NodeJS.ProcessEnv) {
 
   const emailFrom = env.AUTH_EMAIL_FROM?.trim() ?? '';
   if (!isEmail(emailFrom)) throw new Error('AUTH_EMAIL_FROM must be a sender email address');
+  const resendApiKey = env.RESEND_API_KEY?.trim();
+  if (!resendApiKey) throw new Error('RESEND_API_KEY is required');
 
   return {
     origin: origin.origin,
@@ -36,6 +37,6 @@ export function readAuthConfig(env: NodeJS.ProcessEnv) {
     otpSecret: Buffer.from(secret, 'hex'),
     accessSecret: Buffer.from(accessSecret, 'hex'),
     emailFrom,
-    emailDelivery: readEmailDelivery(env, emailFrom),
+    resendApiKey,
   };
 }

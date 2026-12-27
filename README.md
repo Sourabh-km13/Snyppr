@@ -29,7 +29,7 @@ npm run dev
 
 Docker starts PostgreSQL 17 on `127.0.0.1:55432` and stores its data in a named volume. The example `DATABASE_URL` uses database `snyper`, user `snyper`, and password `snyper-local`. The seed inserts the reference roles and plans, the demo accounts, and subscription history. Rerunning it preserves existing accounts and grants. Keep `.env` local to each developer.
 
-The setup block configures email placeholders so developers can sign in with the seeded accounts immediately. To receive signup and password-reset codes, configure a verified Resend sender or Gmail SMTP in your local `.env` before starting the API. [Backend configuration](snyper%20backend/README.md#local-setup)
+The setup block configures email placeholders so developers can sign in with the seeded accounts immediately. To receive signup and password-reset codes, configure a verified Resend sender in your local `.env` before starting the API. [Backend configuration](snyper%20backend/README.md#local-setup)
 
 ## 2. Start the frontend
 
