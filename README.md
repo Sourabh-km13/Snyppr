@@ -66,3 +66,9 @@ Set `CALENDAR_ENABLED=true` in `snyper backend/.env`, restart the API, and sign 
 `CALENDAR_SOURCES` selects which schedules to display and import. The default includes BEA, ONS, Eurostat, the Federal Reserve, EIA and seven reviewed central bank decision schedules. If the local database already holds imported releases, you can view them with `CALENDAR_SYNC_ENABLED=false`. To populate a fresh database or refresh from publishers, follow the [calendar activation guide](snyper%20backend/docs/CALENDAR.md#activation-and-rollback). Sync needs `CALENDAR_SYNC_ENABLED=true` and your organisation's public HTTPS contact page as `CALENDAR_CONTACT_URL`.
 
 Add `fred` to `CALENDAR_SOURCES` and set `FRED_API_KEY` to opt in to U.S. CPI and Employment Situation schedules at 8:30 a.m. Eastern. Figures for those releases come from the BLS API.
+
+## Deploy the frontend to Vercel
+
+The [frontend deployment workflow](.github/workflows/deploy-frontend.yml) deploys to Vercel when a push to `main` changes `snyperfrontend/` or the workflow itself. To deploy the latest `main` manually, select **Deploy frontend to Vercel → Run workflow** in GitHub Actions. Render handles backend deployments independently.
+
+Use a Vercel project with the Git connection and Root Directory unset. Add `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, and a deployment token named `VERCEL_TOKEN` under the GitHub repository's Actions secrets. Configure the frontend's production environment variables in Vercel. The workflow builds from `snyperfrontend/` and uploads the build output to that project.

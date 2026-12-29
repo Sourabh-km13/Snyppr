@@ -16,40 +16,41 @@ import { ConsultationCalendar } from './ConsultationCalendar';
 import { ConsultationAction } from './ConsultationAction';
 import { ConsultationDatePicker } from './ConsultationDatePicker';
 import { AdminConsultationStatus, ConsultationError, ConsultationPagination, ConsultationSkeleton } from './ConsultationUI';
-import { dayWindow, meetingDate, meetingTimes } from './consultation-time';
+import { consultationDeadline, dayWindow, meetingDate, meetingTimes, requestAge } from './consultation-time';
 
-const sections: Record<Section, string> = { requested: 'Requested', upcoming: 'Upcoming', awaiting: 'Awaiting completion', history: 'History' };
+const sections: Record<Section, string> = { requested: 'Awaiting scheduling', upcoming: 'Upcoming', awaiting: 'Awaiting outcome', history: 'History' };
 const sectionKeys = Object.keys(sections) as Section[];
 const sortOptions = [
   { value: '', label: 'Queue default' }, { value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' },
 ];
 const emptyTitle: Record<Section, string> = {
-  requested: 'No meetings requested yet', upcoming: 'No upcoming consultations', awaiting: 'No meetings awaiting completion', history: 'No consultation history',
+  requested: 'No meetings requested yet', upcoming: 'No upcoming consultations', awaiting: 'No meetings awaiting an outcome', history: 'No consultation history',
 };
 const empty: Record<Section, string> = {
   requested: 'New Premium consultation requests will appear here.',
   upcoming: 'Scheduled and in-progress meetings will appear here.',
-  awaiting: 'Meetings that have ended will appear here for completion.',
-  history: 'Completed, rejected, and cancelled consultations will appear here.',
+  awaiting: 'Ended meetings will appear here for the team to review.',
+  history: 'Closed requests and recorded meeting outcomes will appear here.',
 };
 const savedLabels: Record<Decision, string> = {
-  schedule: 'Meeting scheduled', reject: 'Consultation rejected', cancel: 'Consultation cancelled',
-  complete: 'Consultation completed', 'retry-email': 'Notification sent',
+  schedule: 'Meeting scheduled', reject: 'Consultation declined', cancel: 'Consultation cancelled',
+  complete: 'Consultation completed', 'did-not-take-place': 'Outcome recorded', 'retry-email': 'Notification sent',
 };
 type Act = (record: AdminConsultation, decision: Decision, trigger: HTMLButtonElement) => void;
 type Action = { record: AdminConsultation; decision: Decision };
 type Overlay = { id: string } | Action;
 
 function ConsultationActions({ record, act }: { record: AdminConsultation; act: Act }) {
-  const ended = record.endAt && Date.parse(record.endAt) <= Date.now();
   return <div className="consult-row-actions">
     {record.status === 'REQUESTED' && <>
       <Button className="consult-button" variant="secondary" onClick={event => act(record, 'schedule', event.currentTarget)}>Schedule</Button>
-      <Button className="consult-button" variant="outline" onClick={event => act(record, 'reject', event.currentTarget)}>Reject</Button>
+      <Button className="consult-button" variant="outline" onClick={event => act(record, 'reject', event.currentTarget)}>Decline</Button>
     </>}
-    {record.status === 'SCHEDULED' && <>
-      {ended && <Button className="consult-button" variant="secondary" onClick={event => act(record, 'complete', event.currentTarget)}>Complete</Button>}
-      <Button className="consult-button" variant="outline" onClick={event => act(record, 'cancel', event.currentTarget)}>Cancel</Button>
+    {record.status === 'SCHEDULED' &&
+      <Button className="consult-button" variant="outline" onClick={event => act(record, 'cancel', event.currentTarget)}>Cancel</Button>}
+    {record.status === 'AWAITING_OUTCOME' && <>
+      <Button className="consult-button" variant="secondary" onClick={event => act(record, 'complete', event.currentTarget)}>Confirm completed</Button>
+      <Button className="consult-button" variant="outline" onClick={event => act(record, 'did-not-take-place', event.currentTarget)}>Mark did not take place</Button>
     </>}
     {(record.emailStatus === 'failed' || record.emailStatus === 'pending') &&
       <Button className="consult-button" variant="outline" onClick={event => act(record, 'retry-email', event.currentTarget)}>Retry email</Button>}
@@ -61,6 +62,8 @@ function AdminDetails({ account, id, zone, open, act }: { account: string | unde
   const query = useQuery({ ...adminRefresh, queryKey: [...adminConsultationKey(account), 'detail', id],
     queryFn: ({ signal }) => getAdminConsultation(id, signal), enabled: open, gcTime: 0 });
   const record = query.data?.consultation;
+  const reason = record?.didNotTakePlaceReason ?? record?.rejectionReason ?? record?.cancellationReason;
+  const decisionAt = record?.didNotTakePlaceAt ?? record?.completedAt;
   return <>
     <DialogHeading title={record?.user.name ?? 'Consultation details'} description="Account and consultation information" />
     {query.isPending && <ConsultationSkeleton label="Loading consultation details" />}
@@ -74,7 +77,11 @@ function AdminDetails({ account, id, zone, open, act }: { account: string | unde
         <div><dt>Topic</dt><dd>{record.userNote || 'No topic provided'}</dd></div>
         {record.startAt && record.endAt && <div><dt>Meeting</dt><dd>{meetingDate(record.startAt, zone)} · {meetingTimes(record.startAt, record.endAt, zone)} · IST</dd></div>}
         {record.meetingUrl && record.status === 'SCHEDULED' && <div><dt>Meeting link</dt><dd><a href={record.meetingUrl} target="_blank" rel="noopener noreferrer">Open Google Meet</a></dd></div>}
-        {(record.rejectionReason || record.cancellationReason) && <div><dt>Reason</dt><dd>{record.rejectionReason || record.cancellationReason}</dd></div>}
+        {record.status === 'REQUESTED' && record.requestExpiresAt && <div><dt>Request age</dt><dd>{requestAge(record.createdAt, record.serverTime)}</dd></div>}
+        {record.status === 'REQUESTED' && record.requestExpiresAt && <div><dt>Expires</dt><dd>{consultationDeadline(record.requestExpiresAt, zone)} IST</dd></div>}
+        {record.status === 'AWAITING_OUTCOME' && record.outcomeDueAt && <div><dt>Review deadline</dt><dd>{consultationDeadline(record.outcomeDueAt, zone)} IST</dd></div>}
+        {decisionAt && <div><dt>Outcome recorded</dt><dd>{consultationDeadline(decisionAt, zone)} IST</dd></div>}
+        {reason && <div><dt>Reason</dt><dd>{reason}</dd></div>}
         {record.emailStatus && <div><dt>Email</dt><dd className="capitalize">{record.emailStatus}</dd></div>}
       </dl>
       <ConsultationActions record={record} act={act} />
@@ -98,7 +105,9 @@ export default function AdminConsultationsPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const returnFocus = useRef<HTMLButtonElement>(null);
   const [updated, setUpdated] = useState<{ id: string; revision: number; exitScope?: string }>();
+  const fixedOrder = section === 'requested' || section === 'awaiting';
   const params = new URLSearchParams(filters);
+  if (fixedOrder) params.delete('sort');
   params.set('section', section);
   params.set('page', String(page));
   const queue = useQuery({ ...adminRefresh, queryKey: [...key, 'list', params.toString()],
@@ -169,12 +178,12 @@ export default function AdminConsultationsPage() {
           count: summary.data ? <AnimatedNumber value={summary.data.counts[value]} animateOnMount /> : '—' }))}>
       <section className="consult-panel consult-queue" aria-labelledby="consult-queue-heading">
         <div className="consult-queue-header"><h2 id="consult-queue-heading">{sections[section]}</h2>
-          {section === 'awaiting' && <p className="consult-secondary">Confirm completion or cancel the meeting so the user can request another consultation.</p>}
-          <form className="consult-filters" onSubmit={filter}>
+          {section === 'awaiting' && <p className="consult-secondary">Record the outcome after checking with the host.</p>}
+          <form className="consult-filters" data-fixed-order={fixedOrder} onSubmit={filter}>
             <label>Search<input type="search" name="search" maxLength={120} placeholder="Name or email" /></label>
             <ConsultationDatePicker label="From" value={from} onChange={setFrom} zone={zone} />
             <ConsultationDatePicker label="Through" value={through} onChange={setThrough} zone={zone} />
-            <div className="consult-field">
+            {!fixedOrder && <div className="consult-field">
               <span className="consult-field-label">Sort</span>
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
@@ -188,7 +197,7 @@ export default function AdminConsultationsPage() {
                   </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
-            </div>
+            </div>}
             <Button className="consult-button" variant="outline" type="submit">Apply filters</Button>
           </form>
         </div>
@@ -202,6 +211,10 @@ export default function AdminConsultationsPage() {
             </div>
             <div className="consult-row-information"><div><span className={`consult-plan${record.user.plan === 'PREMIUM' ? ' consult-premium' : ''}`}>{record.user.plan}</span><AdminConsultationStatus record={record} /></div>
               <small>{record.startAt && record.endAt ? `${meetingDate(record.startAt, zone)} · ${meetingTimes(record.startAt, record.endAt, zone)} IST` : `Requested ${meetingDate(record.createdAt, zone)}`}</small>
+              {record.status === 'REQUESTED' && record.requestExpiresAt &&
+                <small>Waiting {requestAge(record.createdAt, record.serverTime)} · Expires <time dateTime={record.requestExpiresAt}>{consultationDeadline(record.requestExpiresAt, zone)} IST</time></small>}
+              {record.status === 'AWAITING_OUTCOME' && record.outcomeDueAt &&
+                <small>Review by <time dateTime={record.outcomeDueAt}>{consultationDeadline(record.outcomeDueAt, zone)} IST</time></small>}
               {record.userNote && <p>{record.userNote}</p>}
               {record.emailStatus === 'failed' && <small className="consult-email-failed">Email delivery failed</small>}
             </div>

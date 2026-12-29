@@ -8,13 +8,13 @@ import { useUIStore } from '../state/useUIStore';
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useLocation().pathname;
   const isConsultations = pathname === '/consultations';
-  const title = ({ '/dashboard': 'Charts', '/performance': 'Performance', '/ai-copilot': 'AI Copilot', '/news': 'News', '/calendar': 'Calendar', '/admin': 'Admin Dashboard', '/admin/charts': 'Admin Charts', '/admin/news': 'News', '/admin/calendar': 'Calendar', '/admin/ai-copilot': 'AI Copilot', '/admin/performance': 'Performance', '/settings/telegram': 'Telegram alerts' } as Record<string, string>)[pathname] ?? 'Workspace';
+  const title = ({ '/dashboard': 'Charts', '/performance': 'Performance', '/ai-copilot': 'AI Copilot', '/news': 'News', '/calendar': 'Calendar', '/admin': 'Admin Dashboard', '/admin/charts': 'Admin Charts', '/admin/news': 'News', '/admin/calendar': 'Calendar', '/admin/performance': 'Performance', '/settings/telegram': 'Telegram alerts' } as Record<string, string>)[pathname] ?? 'Workspace';
   const isCharts = pathname === '/dashboard' || pathname === '/admin/charts';
   const isResults = pathname === '/performance' || pathname === '/admin/performance';
   const isCalendar = pathname === '/calendar' || pathname === '/admin/calendar';
   const isNews = pathname === '/news' || pathname === '/admin/news';
   const isCopilot = /^\/ai-copilot\/?$/.test(pathname);
-  const isAccount = ['/profile', '/subscriptions', '/settings', '/settings/telegram'].includes(pathname);
+  const isAccount = ['/profile', '/settings', '/settings/telegram'].includes(pathname);
   const { entry, targetOne, targetTwo } = useUIStore(state => setupLevelPalette[state.theme]);
   const setupColors = { '--setup-entry': entry, '--setup-target-one': targetOne, '--setup-target-two': targetTwo } as CSSProperties;
   useEffect(() => { document.title = `${isConsultations ? 'Consultations' : title} · Snypper AI`; }, [isConsultations, title]);

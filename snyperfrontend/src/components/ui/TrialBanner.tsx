@@ -50,11 +50,11 @@ export function TrialBanner() {
                     </div>
                 </div>
                 <button
-                    onClick={() => navigate('/subscriptions')}
+                    onClick={() => navigate('/profile')}
                     className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--color-danger)] text-white text-xs font-bold hover:opacity-90 transition-all flex-shrink-0 cursor-pointer"
                 >
                     <Sparkles className="w-3.5 h-3.5" />
-                    Upgrade Now
+                    View current plan
                 </button>
             </div>
         );
@@ -78,11 +78,11 @@ export function TrialBanner() {
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
                 <button
-                    onClick={() => navigate('/subscriptions')}
+                    onClick={() => navigate('/profile')}
                     className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-400 transition-all cursor-pointer"
                 >
                     <Sparkles className="w-3.5 h-3.5" />
-                    Upgrade
+                    View current plan
                 </button>
                 <button
                     onClick={() => setDismissed(true)}

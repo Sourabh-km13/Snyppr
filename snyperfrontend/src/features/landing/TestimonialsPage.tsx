@@ -92,7 +92,7 @@ export default function TestimonialsPage() {
                 <div className="text-center pt-4">
                     <GlassCard className="max-w-xl mx-auto py-10 px-8">
                         <h2 className="text-xl font-extrabold mb-2">Join our growing community</h2>
-                        <p className="text-sm text-[var(--text-muted)] mb-6">Start your free trial and study structured market setups today. See the Subscriptions page for current trial terms.</p>
+                        <p className="text-sm text-[var(--text-muted)] mb-6">Start your free trial and study structured market setups today. See the pricing section for current trial terms.</p>
                         <Link to="/signup">
                             <Button variant="primary" size="lg">Start Free Trial</Button>
                         </Link>

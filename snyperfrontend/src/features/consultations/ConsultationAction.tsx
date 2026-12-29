@@ -10,12 +10,13 @@ import { ConsultationDatePicker } from './ConsultationDatePicker';
 import { ConsultationError } from './ConsultationUI';
 import { dayWindow, meetingDate, meetingEnd, meetingInstant, meetingTime, meetingTimes, overlaps } from './consultation-time';
 
-const labels: Record<Decision, string> = { schedule: 'Schedule consultation', reject: 'Reject request', cancel: 'Cancel consultation', complete: 'Confirm completion', 'retry-email': 'Retry notification' };
+const labels: Record<Decision, string> = { schedule: 'Schedule consultation', reject: 'Decline request', cancel: 'Cancel consultation', complete: 'Confirm completed', 'did-not-take-place': 'Mark did not take place', 'retry-email': 'Retry notification' };
 const descriptions: Record<Decision, string> = {
   schedule: 'Choose a time in India Standard Time and add the Google Meet link.',
   reject: 'The requester will receive an email with your reason.',
   cancel: 'The calendar will release this time and the requester will receive your reason.',
-  complete: 'Confirm that the meeting took place. The consultation will move to history.',
+  complete: 'Confirm completion after the host verifies that the session took place. The customer will receive the outcome.',
+  'did-not-take-place': 'The customer will receive the outcome and your reason.',
   'retry-email': 'Try delivering the notification for the current consultation status again.',
 };
 
@@ -31,6 +32,7 @@ export function ConsultationAction({ account, record, action, summary, close, sa
   const [url, setUrl] = useState('');
   const [reason, setReason] = useState('');
   const scheduling = action === 'schedule';
+  const requiresReason = action === 'reject' || action === 'cancel' || action === 'did-not-take-place';
   const start = time && day ? meetingInstant(day, time) : '';
   const end = start ? meetingEnd(start, duration) : null;
   const endDay = end && Number.isFinite(+end) ? localDay(+end, zone) : day;
@@ -46,11 +48,10 @@ export function ConsultationAction({ account, record, action, summary, close, sa
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !valid) return;
+    if (pending || !valid || (requiresReason && !reason.trim())) return;
     save(scheduling ? { startAt: start, durationMinutes: duration, meetingUrl: url.trim() }
-      : action === 'reject' || action === 'cancel' ? { reason: reason.trim() } : {});
+      : requiresReason ? { reason: reason.trim() } : {});
   }
-  const relyingOnReason = action === 'reject' || action === 'cancel';
   return <>
     <DialogHeading title={labels[action]} description={descriptions[action]} busy={pending} focusOnMount />
     <div className="consult-dialog-account"><strong>{record.user.name}</strong><span>{record.user.email} · {record.user.plan}</span>
@@ -76,12 +77,12 @@ export function ConsultationAction({ account, record, action, summary, close, sa
         </details>}
         <label>Google Meet URL<input type="url" autoComplete="off" required maxLength={512} placeholder="https://meet.google.com/abc-defg-hij" value={url} onChange={event => setUrl(event.target.value)} /></label>
       </>}
-      {relyingOnReason && <label>Reason<textarea rows={3} maxLength={500} required value={reason} onChange={event => setReason(event.target.value)} /></label>}
+      {requiresReason && <label>Reason<textarea rows={3} maxLength={500} required value={reason} onChange={event => setReason(event.target.value)} /></label>}
       {error && <ConsultationError error={error} />}
       <footer className="consult-dialog-footer">
         <Button variant="outline" className="consult-button" type="button" onClick={close} disabled={pending}>Back</Button>
-        <Button className="consult-button" variant={relyingOnReason ? 'destructive' : 'default'} type="submit"
-          loading={pending} loadingText="Saving…" disabled={!valid || (relyingOnReason && !reason.trim())}>
+        <Button className="consult-button" variant={requiresReason ? 'destructive' : 'default'} type="submit"
+          loading={pending} loadingText="Saving…" disabled={!valid || (requiresReason && !reason.trim())}>
           {scheduling ? 'Schedule and send confirmation' : labels[action]}
         </Button>
       </footer>

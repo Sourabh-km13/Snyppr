@@ -82,7 +82,7 @@ export default function AboutPage() {
 
       <section className="about-section about-cta">
         <div><EditorialHeading lines={['Ready to join us?']} />
-          <p>Start your free trial. See the Subscriptions page for current trial terms. No credit card required.</p></div>
+          <p>Start your free trial. See the pricing section for current trial terms. No credit card required.</p></div>
         <div className="about-actions">
           <Link className="about-button about-button-primary" to="/signup">Start Free Trial</Link>
           <Link className="about-link" to="/contact-us">Get in Touch <span aria-hidden>↗</span></Link>

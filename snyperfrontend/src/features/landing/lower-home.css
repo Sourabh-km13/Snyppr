@@ -151,16 +151,15 @@
   background: var(--brand-primary); opacity: 0; pointer-events: none;
 }
 .comparison-plan:is(:hover, :focus-within)::before { opacity: 1; }
-.footer-links a, .motion-underline { position: relative; }
-.footer-links a::after, .motion-underline::after {
+.footer-links a { position: relative; }
+.footer-links a::after {
   content: ""; position: absolute; inset: auto 0 -.2em; height: 1px;
   background: var(--brand-primary); transform: scaleX(0); transform-origin: left;
 }
-.footer-links a:is(:focus-visible,:hover)::after,
-.social-link:is(:focus-visible,:hover) .motion-underline::after { transform: scaleX(1); }
-.social-link:focus-visible, .footer-links a:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 4px; }
+.footer-links a:is(:focus-visible,:hover)::after { transform: scaleX(1); }
+.footer-links a:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 4px; }
 @media (prefers-reduced-motion: no-preference) {
-  .faq-row::before, .faq-sign::after, .footer-links a::after, .motion-underline::after, .action-arrow {
+  .faq-row::before, .faq-sign::after, .footer-links a::after, .action-arrow {
     transition: transform var(--motion-normal) var(--motion-ease-standard);
   }
   .faq-answer {
@@ -170,7 +169,7 @@
   .faq-answer p { transform: translateY(-4px); transition: transform var(--motion-normal) var(--motion-ease-standard); }
   .faq-row[data-open="true"] .faq-answer p { transform: none; }
   .comparison-plan::before { transition: opacity var(--motion-normal) var(--motion-ease-standard); }
-  :is(.comparison-plan button,.social-link):is(:hover,:focus-visible) .action-arrow { transform: translateX(3px); }
+  .comparison-plan button:is(:hover,:focus-visible) .action-arrow { transform: translateX(3px); }
 }
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   .plan-comparison { perspective: 1200px; }

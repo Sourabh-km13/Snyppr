@@ -12,18 +12,13 @@ import { Button } from '@/components/workspace-ui/button';
 // Lazy-loaded pages
 const AuthLayout = lazy(() => import('../../layouts/AuthLayout').then(module => ({ default: module.AuthLayout })));
 const LandingPage = lazy(() => import('../../features/landing/LandingPage'));
-const PricingPage = lazy(() => import('../../features/pricing/PricingPage'));
 const LoginPage = lazy(() => import('../../features/auth/LoginPage'));
 const SignupPage = lazy(() => import('../../features/auth/SignupPage'));
 const SignupEmailPage = lazy(() => import('../../features/auth/SignupEmailPage'));
 const AdminPage = lazy(() => import('../../features/admin/AdminPage'));
 const OTPVerificationPage = lazy(() => import('../../features/auth/OTPVerificationPage'));
 const UserDashboardPage = lazy(() => import('../../features/dashboard/UserDashboardPage'));
-const TradersDirectoryPage = lazy(() => import('../../features/traders/TradersDirectoryPage'));
-const TraderProfilePage = lazy(() => import('../../features/traders/TraderProfilePage'));
-const WatchlistPage = lazy(() => import('../../features/watchlist/WatchlistPage'));
 const NotificationsPage = lazy(() => import('../../features/notifications/NotificationsPage'));
-const SubscriptionsPage = lazy(() => import('../../features/subscriptions/SubscriptionsPage'));
 const ConsultationsPage = lazy(() => import('../../features/consultations/ConsultationsPage'));
 const CalendarPage = lazy(() => import('../../features/calendar/CalendarPage'));
 const ProfilePage = lazy(() => import('../../features/profile/ProfilePage'));
@@ -37,7 +32,6 @@ const TestimonialsPage = lazy(() => import('../../features/landing/TestimonialsP
 const PublicContactPage = lazy(() => import('../../features/landing/PublicContactPage'));
 const TermsPage = lazy(() => import('../../features/landing/TermsPage'));
 const PrivacyPage = lazy(() => import('../../features/landing/PrivacyPage'));
-const RefundPage = lazy(() => import('../../features/landing/RefundPage'));
 const NewsPage = lazy(() => import('../../features/news/NewsPage'));
 const CopilotOnboardingPage = lazy(() => import('../../features/ai-copilot/onboarding/CopilotOnboardingPage'));
 
@@ -171,11 +165,6 @@ function ChartsRoute() {
   }
   return <UserDashboardPage />;
 }
-function LegacySetupRoute() {
-  const { search } = useLocation();
-  return <Navigate to={'/admin/charts' + search} replace />;
-}
-
 const router = createBrowserRouter([
   {
     element: <RootLayout />,
@@ -184,10 +173,6 @@ const router = createBrowserRouter([
       {
         path: '/',
         element: <Suspense fallback={<PageLoader />}><LandingPage /></Suspense>,
-      },
-      {
-        path: '/pricing',
-        element: <Suspense fallback={<PageLoader />}><PricingPage /></Suspense>,
       },
       {
         element: <Suspense fallback={<PageLoader />}><AuthLayout /></Suspense>,
@@ -220,10 +205,6 @@ const router = createBrowserRouter([
         path: '/privacy',
         element: <Suspense fallback={<PageLoader />}><PrivacyPage /></Suspense>,
       },
-      {
-        path: '/refund',
-        element: <Suspense fallback={<PageLoader />}><RefundPage /></Suspense>,
-      },
 
       // App routes
       {
@@ -233,52 +214,42 @@ const router = createBrowserRouter([
           { path: '/admin', element: <AdminRoute />, children: [
             { index: true, element: <AdminPage />, errorElement: <WorkspaceRouteError title="Administration could not load" /> },
             { path: 'charts', element: <SetupAdminPage /> },
-            { path: 'setups', element: <LegacySetupRoute /> },
             { path: 'news', element: <NewsPage /> },
             { path: 'calendar', element: <CalendarPage /> },
-            { path: 'consultations', element: <Navigate to="/admin?view=consultations" replace /> },
-            { path: 'ai-copilot', element: <Navigate to="/ai-copilot" replace /> },
             { path: 'performance', element: <PerformancePage /> },
-            { path: 'development', element: <Navigate to="/admin" replace /> },
           ] },
-          { path: '/traders', element: <TradersDirectoryPage /> },
-          { path: '/traders/:id', element: <TraderProfilePage /> },
-          { path: '/watchlist', element: <WatchlistPage /> },
           { path: '/notifications', element: <NotificationsPage /> },
-          { path: '/analytics', element: <Navigate to="/performance" replace /> },
           { path: '/performance', element: <PerformancePage /> },
           { path: '/calendar', element: <CalendarPage /> },
           { path: '/consultations', element: <ConsultationsPage />, errorElement: <WorkspaceRouteError title="Consultations could not load" /> },
+          { path: '/subscriptions', element: <Navigate to="/profile" replace /> },
           { element: <AccountLayout />, children: [
             { path: '/profile', element: <ProfilePage /> },
-            { path: '/subscriptions', element: <SubscriptionsPage /> },
             { path: '/settings/telegram', element: <TelegramSetupPage /> },
             { path: '/settings', element: <SettingsPage /> },
           ] },
           { path: '/contact', element: <ContactPage /> },
           { path: '/news', element: <NewsPage /> },
           { path: '/ai-copilot', element: <CopilotOnboardingPage /> },
-
-          // Catch-all 404
-          {
-            path: '*',
-            element: (
-              <div className="flex flex-col items-center justify-center min-h-[60vh] text-center gap-4 p-8">
-                <p className="text-7xl font-extrabold text-[var(--brand-primary)] font-mono-num">404</p>
-                <h2 className="text-2xl font-bold text-[var(--text-primary)]">Page Not Found</h2>
-                <p className="text-sm text-[var(--text-muted)] max-w-sm">
-                  The page you're looking for doesn't exist or has been moved.
-                </p>
-                <Link
-                  to="/"
-                  className="mt-2 px-5 py-2.5 rounded-xl bg-[var(--brand-primary)] text-white text-sm font-semibold hover:bg-[var(--brand-vivid)] transition-all"
-                >
-                  Back to Home
-                </Link>
-              </div>
-            ),
-          },
         ],
+      },
+      {
+        path: '*',
+        element: (
+          <main className="flex flex-col items-center justify-center min-h-[60vh] text-center gap-4 p-8">
+            <p className="text-7xl font-extrabold text-[var(--brand-primary)] font-mono-num">404</p>
+            <h1 className="text-2xl font-bold text-[var(--text-primary)]">Page Not Found</h1>
+            <p className="text-sm text-[var(--text-muted)] max-w-sm">
+              The page you're looking for doesn't exist or has been moved.
+            </p>
+            <Link
+              to="/"
+              className="mt-2 px-5 py-2.5 rounded-xl bg-[var(--brand-primary)] text-white text-sm font-semibold hover:bg-[var(--brand-vivid)] transition-all"
+            >
+              Back to Home
+            </Link>
+          </main>
+        ),
       },
     ],
   },

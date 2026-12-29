@@ -1,6 +1,12 @@
 async page => {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   const root = 'http://127.0.0.1:5173';
+  await page.goto('about:blank');
+  await page.goto(root + '/#pricing');
+  await page.waitForFunction(() => {
+    const heading = document.querySelector('#pricing h2')?.getBoundingClientRect();
+    return heading && heading.top >= 0 && heading.bottom <= innerHeight;
+  });
   await page.goto(root);
   await page.locator('#about').waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -111,8 +117,12 @@ async page => {
         check((await quote.textContent()).includes('Priya'), 'Arc arrow navigation');
         await scene.press('ArrowLeft');
         check(await quote.textContent() === author, 'Reverse with keyboard');
-        await page.locator('#community a').first().focus();
-        check(await page.locator('#community a').first().evaluate(el => el.matches(':focus')), 'Focusable social link');
+        const socialLinks = page.locator('a[href^="https://x.com/"], a[href^="https://www.instagram.com/"], a[href^="https://www.facebook.com/"]');
+        check(await socialLinks.count() === 3, 'One link per social platform');
+        check(await page.locator('footer#community a[target="_blank"]').count() === 3, 'Social links in the footer');
+        const twitter = page.locator('footer#community').getByRole('link', {name:'Twitter', exact:true});
+        await twitter.focus();
+        check(await twitter.evaluate(el => el.matches(':focus')), 'Focusable footer social link');
         await page.locator('.footer-links a').first().focus();
         check(await page.locator('.footer-links a').first().getAttribute('href') === '#pricing', 'Footer pricing anchor');
         for (const [cycle,prices] of [['Yearly','₹0|₹10,999|₹15,999'],['Monthly','₹0|₹999|₹1,499']]) {
@@ -145,5 +155,13 @@ async page => {
     await page.goBack();
     await page.locator('#pricing').waitFor();
   }
-  return 'Passed FAQ, preview form, quote wraparound, prices, guest CTAs and reversible handoff in all 12 layout/theme/motion combinations';
+  for (const path of ['/traders', '/traders/example', '/watchlist', '/refund', '/pricing', '/analytics', '/admin/setups', '/admin/development', '/admin/consultations', '/admin/ai-copilot']) {
+    await page.goto(root + path);
+    await page.getByRole('heading', {name:'Page Not Found'}).waitFor();
+    check(new URL(page.url()).pathname === path, 'Retired URL no longer redirects: ' + path);
+  }
+  await page.goto(root + '/terms');
+  await page.getByRole('link', {name:'contact support', exact:true}).click();
+  await page.waitForURL(root + '/contact-us');
+  return 'Passed FAQ, preview form, quote wraparound, prices, guest CTAs, reversible handoff, retired routes and refund support navigation';
 }
