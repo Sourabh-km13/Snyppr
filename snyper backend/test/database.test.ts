@@ -162,7 +162,16 @@ test('consultation permissions use the effective plan and overlapping writes can
   ]);
   assert.equal(competing.filter(result => result.status === 'fulfilled').length, 1);
   const losing = competing.find(result => result.status === 'rejected');
-  assert.ok(violates('consultations_no_overlap')(losing?.reason));
+  const cause = (losing?.reason as Error | undefined)?.cause as { code?: string } | undefined;
+  if (cause?.code === '40P01') {
+    // GiST exclusion checks can deadlock when both inserts reach the index together.
+    // The rejected insert must still collide after the winning transaction has committed.
+    const rejectedUser = competing[0]?.status === 'rejected' ? premium : standard;
+    await assert.rejects(db.insert(consultations).values({ ...meeting, userId: rejectedUser.id }).execute(),
+      violates('consultations_no_overlap'));
+  } else {
+    assert.ok(violates('consultations_no_overlap')(losing?.reason), `Unexpected overlap rejection SQLSTATE: ${cause?.code ?? 'unknown'}`);
+  }
 });
 
 test('local consultation examples are idempotent and never enqueue mail', async () => {

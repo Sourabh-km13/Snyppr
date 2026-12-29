@@ -85,8 +85,9 @@ export const sendCopilotTurn = (id: string, input: { requestKey: string } & ({ t
 export const cancelCopilotTurn = (id: string) => request<{ state: CopilotTurn['state'] }>(`/turns/${id}/cancel`, { method: 'POST' });
 export const getCopilotTurn = (id: string, signal?: AbortSignal) => request<CopilotTurn>(`/turns/${id}`, { signal });
 export const getCopilotSupport = (signal?: AbortSignal) => request<{ text: string }>('/support', { signal });
-export const checkCopilotSupport = (text: string) => request<{ notice: ChatNotice | null }>('/support/check', {
-  method: 'POST', body: JSON.stringify({ text }),
+export const checkCopilotSupport = (text: string, chatId?: string, establishConversation = false) =>
+  request<{ notice: ChatNotice | null; chatId?: string }>('/support/check', {
+  method: 'POST', body: JSON.stringify({ text, chatId, ...(establishConversation ? { establishConversation } : {}) }),
 });
 export const getCopilotCredits = (signal?: AbortSignal) => request<{ available: number; includedExpiresAt: string | null; rechargeAvailable: boolean }>('/credits', { signal });
 export const grantCopilotCreditsByEmail = (email: string, amount: number, requestKey: string) =>

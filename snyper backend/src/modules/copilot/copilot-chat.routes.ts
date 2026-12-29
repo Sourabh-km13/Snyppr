@@ -11,7 +11,7 @@ import type { AuthenticatedHandler } from '../auth/auth.middleware.ts';
 import type { SessionService } from '../auth/services/session.service.ts';
 import { createCopilotCheckpointer } from './copilot-checkpoint.ts';
 import type { EnabledCopilotConfig } from './copilot.config.ts';
-import { carryoverPreview, createConversation, currentCopilotProfile, deleteConversation, immediateChatNotice, isTurnActive, listConversations,
+import { carryoverPreview, checkConversationNotice, createConversation, currentCopilotProfile, deleteConversation, immediateChatNotice, isTurnActive, listConversations,
   needsOnboarding, ownedChat, readConversation, readTurn, stopTurn, submitTurn } from './copilot-chat.service.ts';
 import { lockCreditAccount } from './copilot-credits.ts';
 import { submitReport } from './copilot-review.ts';
@@ -22,6 +22,8 @@ import { memoryChange, preferenceField } from './copilot-reply.ts';
 const id = z.uuid();
 const draftText = z.string().trim().min(1).max(2_000).refine(text => Buffer.byteLength(text, 'utf8') <= 2_000);
 const turnInput = z.xor([z.strictObject({ requestKey: id, text: draftText }), z.strictObject({ requestKey: id, retryOf: id })]);
+const supportInput = z.strictObject({ text: draftText, chatId: id.optional(), establishConversation: z.literal(true).optional() })
+  .refine(input => !input.chatId || !input.establishConversation);
 const titleInput = z.strictObject({ title: z.string().trim().min(1).max(80) });
 const createInput = z.strictObject({ carry: z.strictObject({ from: id, revision: z.string().regex(/^[a-f0-9]{64}$/) }).optional() });
 const supportCopy = 'If you might hurt yourself or are in immediate danger, contact local emergency services. If you can, reach out to a trusted person and ask them to stay with you.';
@@ -41,9 +43,25 @@ export function registerCopilotChatRoutes(router: Router, db: Database, sessions
     next();
   };
   const support: AuthenticatedHandler = (_req, res) => { res.json({ text: supportCopy }); };
-  const help: AuthenticatedHandler = (req, res) => {
-    const input = parse(z.strictObject({ text: draftText }), req.body);
-    res.json({ notice: immediateChatNotice(input.text) });
+  const help: AuthenticatedHandler = async (req, res) => {
+    const input = parse(supportInput, req.body);
+    const { userId } = res.locals.auth;
+    if (input.chatId) {
+      res.json({ notice: await checkConversationNotice(db, userId, input.chatId, input.text) });
+      return;
+    }
+    const notice = immediateChatNotice(input.text);
+    if (notice?.severity === 'care' && input.establishConversation && config.chatEnabled) {
+      try {
+        const chat = await createConversation(db, userId);
+        await checkConversationNotice(db, userId, chat.id, input.text);
+        res.json({ notice, chatId: chat.id });
+        return;
+      } catch (error) {
+        if (!(error instanceof AuthError) || !['COPILOT_ONBOARDING_REQUIRED', 'COPILOT_CHAT_CAPACITY'].includes(error.code)) throw error;
+      }
+    }
+    res.json({ notice });
   };
   router.get('/support', support);
   router.post('/support/check', body, help);
@@ -125,11 +143,8 @@ export function registerCopilotChatRoutes(router: Router, db: Database, sessions
   };
   const submit: AuthenticatedHandler = async (req, res) => {
     const input = parse(turnInput, req.body);
-    if ('text' in input) {
-      const notice = immediateChatNotice(input.text);
-      if (notice) { res.json(notice); return; }
-    }
-    res.status(202).json(await submitTurn(db, config, res.locals.auth.userId, parse(id, req.params.chatId), input));
+    const result = await submitTurn(db, config, res.locals.auth.userId, parse(id, req.params.chatId), input, true);
+    res.status('type' in result ? 200 : 202).json(result);
   };
   const turn: AuthenticatedHandler = async (req, res) => {
     res.json(await readTurn(db, res.locals.auth.userId, parse(id, req.params.turnId)));

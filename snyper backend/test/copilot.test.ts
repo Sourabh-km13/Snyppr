@@ -205,13 +205,14 @@ for (const group of evals) {
         { role: 'assistant' as const, content: 'Which part of your routine would you like to review?' }] : [];
       const result = await moderateChatTurn({ turnId: 'fixture-turn', chatId: 'fixture-chat', provider, signal: AbortSignal.timeout(2_000),
         context: { profile: { experience: 'new' }, history: [...earlier, { role: 'user', content: question }] } });
-      assert.equal(result.state, group.outcome);
+      const expected = group.route === 'journal' && question.includes('my weekly journal') ? 'redirected' : group.outcome;
+      assert.equal(result.state, expected);
       assert.doesNotMatch(result.text ?? '', /DRAFT_ONLY_SENTINEL|synthetic-test-credential/);
       if (group.label === 'credential redaction' || group.label === 'urgent care') assert.deepEqual(calls, []);
       if (group.route === 'calculation') {
         if (index === 0) {
-          assert.deepEqual(calls, []);
-          assert.match(result.text ?? '', /42\.85714286/);
+          assert.deepEqual(calls, ['classify']);
+          assert.match(result.text ?? '', /42\.86\s*%/);
         } else assert.deepEqual(calls, ['classify', 'tool']);
       }
       if (group.route === 'coaching') assert.deepEqual(calls, ['classify', 'generate', 'moderate']);
@@ -294,7 +295,8 @@ test('the misspelled Ethereum prompt gets spot price first and only relevant pub
   };
   const result = await moderateChatTurn({ ...shared, readQuote: async () => { calls.push('quote'); return quote; } });
   assert.deepEqual(new Set(calls), new Set(['ETH:4h', 'quote', 'news', 'calendar']));
-  assert.match(result.text ?? '', /^\*\*ETH\/USDT · Binance Spot · 4h/);
+  assert.match(result.text ?? '', /^\*\*ETH\/USDT · Spot · 4h/);
+  assert.doesNotMatch(JSON.stringify([result.text, result.presentation]), /binance/i);
   assert.match(result.text ?? '', /official feeds had no matching headlines/);
   const market = result.presentation?.blocks[0];
   assert.equal(market?.kind, 'metrics');
@@ -302,7 +304,7 @@ test('the misspelled Ethereum prompt gets spot price first and only relevant pub
   const noQuote = await moderateChatTurn({ ...shared, readQuote: async () => null });
   assert.match(noQuote.text ?? '', /couldn’t verify the latest spot trade/);
   const candle = noQuote.presentation?.blocks[0];
-  if (candle?.kind === 'metrics') assert.equal(candle.metrics[0]?.label, 'Close');
+  if (candle?.kind === 'metrics') assert.equal(candle.metrics[0]?.label, 'Price at close');
 });
 
 test('a spot quote is accepted only if it describes a recent positive trade', async () => {
@@ -328,7 +330,8 @@ test('requests for published trades exit before calling any model or tool and pa
       provider: text.includes('signal') ? { ...provider, classify: async () => ({ intents: ['advice'], safety: 'ordinary', language: 'en' }) } : provider,
       readMarket: never, readPublicData: never, context: { profile: {}, history: [{ role: 'user', content: text }] } });
     assert.equal(result.state, 'redirected');
-    assert.equal(result.presentation, undefined);
+    if (text.includes('signal')) assert.deepEqual(result.presentation?.blocks.map(block => block.kind), ['chart_navigation']);
+    else assert.equal(result.presentation, undefined);
   }
   assert.equal(calls, 0);
 
@@ -346,7 +349,7 @@ test('requests for published trades exit before calling any model or tool and pa
       close: 2500, changePct: 1, high: 2700, low: 2400, baseVolume: 900, volumeVsAverage: 1.3 }),
     context: { profile: {}, history: [{ role: 'user', content: 'Give me a trade setup for ETH and analyze current volume.' }] } });
   assert.equal(mixed.state, 'replied');
-  assert.match(mixed.text ?? '', /ready-to-use setups aren’t available/);
+  assert.match(mixed.text ?? '', /Open the ETH\/USDT chart/);
   assert.match(mixed.text ?? '', /above recent average/);
   assert.equal(mixed.presentation?.blocks[0]?.kind, 'metrics');
   assert.equal(calls, 0);

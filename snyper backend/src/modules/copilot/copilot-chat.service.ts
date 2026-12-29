@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, asc, desc, eq, gt, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, notExists, or, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.ts';
 import { copilotChats } from '../../db/schemas/copilot-chats.schema.ts';
 import { copilotJobs } from '../../db/schemas/copilot-jobs.schema.ts';
@@ -11,7 +11,7 @@ import { AuthError, invalidSession } from '../auth/auth.errors.ts';
 import { bankVersion, consentVersion } from './copilot-onboarding.bank.ts';
 import type { EnabledCopilotConfig } from './copilot.config.ts';
 import type { ClaimedCopilotJob } from './copilot.repository.ts';
-import { urgentCareResponse } from './copilot.safety.ts';
+import { careFollowup, carePendingMs, pendingCareActive, removedCareMessage, urgentCareResponse } from './copilot.safety.ts';
 import { lockCreditAccount, reserveCredit, resolveCredit } from './copilot-credits.ts';
 import { replyPresentationSchema, type ReplyPresentation } from './copilot-reply.ts';
 
@@ -70,6 +70,36 @@ export async function ownedChat(db: Database | Transaction, userId: string, chat
   return chat;
 }
 
+type ChatNotice = NonNullable<ReturnType<typeof immediateChatNotice>>;
+
+async function recordCareState(tx: Transaction, userId: string, chatId: string, pending: boolean) {
+  await tx.update(copilotChats).set({ carePendingUntil: pending ? new Date(Date.now() + carePendingMs) : null })
+    .where(and(eq(copilotChats.id, chatId), eq(copilotChats.userId, userId)));
+}
+
+async function screenOwnedChat(tx: Transaction, chat: Awaited<ReturnType<typeof ownedChat>>, text = ''): Promise<ChatNotice | null> {
+  const immediate = text ? immediateChatNotice(text) : null;
+  if (immediate?.severity === 'care') {
+    await recordCareState(tx, chat.userId, chat.id, true);
+    return immediate;
+  }
+  if (immediate || !pendingCareActive(chat.carePendingUntil)) return immediate;
+  const followup = careFollowup(text);
+  if (followup.state === 'resolved') await recordCareState(tx, chat.userId, chat.id, false);
+  return { type: 'notice', severity: 'care', text: followup.text };
+}
+
+export async function checkConversationNotice(db: Database, userId: string, chatId: string, text: string) {
+  return db.transaction(async tx => screenOwnedChat(tx, await ownedChat(tx, userId, chatId, true), text));
+}
+
+export function notCareMessage(db: Database | Transaction) {
+  return notExists(db.select({ id: copilotTurns.id }).from(copilotTurns).where(and(
+    eq(copilotTurns.userId, copilotMessages.userId), eq(copilotTurns.chatId, copilotMessages.chatId), eq(copilotTurns.state, 'care'),
+    or(eq(copilotTurns.messageId, copilotMessages.id), eq(copilotTurns.replyId, copilotMessages.id)),
+  )));
+}
+
 async function nextSequence(tx: Transaction, chatId: string) {
   const [row] = await tx.select({ sequence: sql<number>`coalesce(max(${copilotMessages.sequence}), 0)`.mapWith(Number) })
     .from(copilotMessages).where(eq(copilotMessages.chatId, chatId));
@@ -111,10 +141,11 @@ export async function listConversations(db: Database, userId: string) {
 export async function carryoverPreview(db: Database | Transaction, userId: string, chatId: string) {
   const chat = await ownedChat(db, userId, chatId);
   const records = await db.select({ content: copilotMessages.content }).from(copilotMessages)
-    .where(and(eq(copilotMessages.userId, userId), eq(copilotMessages.chatId, chatId), eq(copilotMessages.role, 'user')))
+    .where(and(eq(copilotMessages.userId, userId), eq(copilotMessages.chatId, chatId), eq(copilotMessages.role, 'user'), notCareMessage(db)))
     .orderBy(desc(copilotMessages.sequence)).limit(3);
-  const recent = records.reverse().map(row => row.content.slice(0, 300)).join('\n\n');
-  const summary = [chat.summary?.slice(0, 700), recent].filter(Boolean).join('\n\n').slice(0, 1_500);
+  const recent = records.reverse().filter(row => !urgentCareResponse(row.content)).map(row => row.content.slice(0, 300)).join('\n\n');
+  const prior = chat.summary && !urgentCareResponse(chat.summary) ? chat.summary.slice(0, 700) : '';
+  const summary = [prior, recent].filter(Boolean).join('\n\n').slice(0, 1_500);
   return { summary, revision: createHash('sha256').update(summary).digest('hex') };
 }
 
@@ -125,6 +156,7 @@ export async function createConversation(db: Database, userId: string, carry?: {
     if (!carry) {
       const [existing] = await tx.select({ id: copilotChats.id, title: copilotChats.title }).from(copilotChats)
         .where(and(eq(copilotChats.userId, userId), eq(copilotChats.title, 'New conversation'),
+          sql`(${copilotChats.carePendingUntil} is null or ${copilotChats.carePendingUntil} <= statement_timestamp())`,
           sql`${copilotChats.carriedContext} is null and not exists
             (select 1 from ${copilotMessages} where ${copilotMessages.chatId} = ${copilotChats.id})`))
         .orderBy(desc(copilotChats.updatedAt)).limit(1);
@@ -143,18 +175,29 @@ export async function createConversation(db: Database, userId: string, carry?: {
   });
 }
 
+type TurnSubmission = { requestKey: string; text?: string; retryOf?: string };
+type QueuedTurn = { turnId: string };
+
+export function submitTurn(db: Database, config: EnabledCopilotConfig, userId: string, chatId: string, input: TurnSubmission): Promise<QueuedTurn>;
+export function submitTurn(db: Database, config: EnabledCopilotConfig, userId: string, chatId: string,
+  input: TurnSubmission, screenCare: true): Promise<QueuedTurn | ChatNotice>;
 export async function submitTurn(db: Database, config: EnabledCopilotConfig, userId: string, chatId: string,
-  input: { requestKey: string; text?: string; retryOf?: string }) {
+  input: TurnSubmission, screenCare = false) {
   return db.transaction(async tx => {
     const [account] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, userId), eq(users.status, 'ACTIVE'))).for('update');
     if (!account) throw invalidSession();
+    const screenedChat = screenCare ? await ownedChat(tx, userId, chatId, true) : undefined;
+    if (screenedChat) {
+      const notice = await screenOwnedChat(tx, screenedChat, input.text);
+      if (notice) return notice;
+    }
     if (!await currentCopilotProfile(tx, userId)) throw needsOnboarding();
-    const chat = await ownedChat(tx, userId, chatId, true);
-    const [seen] = await tx.select({ id: copilotTurns.id, chatId: copilotTurns.chatId, content: copilotMessages.content,
+    const chat = screenedChat ?? await ownedChat(tx, userId, chatId, true);
+    const [seen] = await tx.select({ id: copilotTurns.id, chatId: copilotTurns.chatId, content: copilotMessages.content, state: copilotTurns.state,
       messageId: copilotTurns.messageId }).from(copilotTurns).innerJoin(copilotMessages, eq(copilotMessages.id, copilotTurns.messageId))
       .where(and(eq(copilotTurns.userId, userId), eq(copilotTurns.requestKey, input.requestKey)));
     if (seen) {
-      if (seen.chatId !== chatId || (input.text !== undefined && seen.content !== input.text)) {
+      if (seen.chatId !== chatId || (seen.state !== 'care' && input.text !== undefined && seen.content !== input.text)) {
         throw new AuthError(409, 'COPILOT_REQUEST_CONFLICT', 'This request key has already been used.');
       }
       return { turnId: seen.id };
@@ -253,7 +296,8 @@ export async function deleteConversation(tx: Transaction, userId: string, chatId
 }
 
 export type ModeratedOutcome = { state: 'replied' | 'care' | 'redirected' | 'failed' | 'stopped'; text?: string; reason?: string;
-  inputTokens?: number; outputTokens?: number; model?: string; durationMs?: number; firstTokenMs?: number; billable?: boolean; presentation?: ReplyPresentation };
+  inputTokens?: number; outputTokens?: number; model?: string; durationMs?: number; firstTokenMs?: number; billable?: boolean; presentation?: ReplyPresentation;
+  execution?: { modelStages: number; toolReads: number; invalidPresentation: boolean } };
 
 export async function finalizeTurn(db: Database, job: ClaimedCopilotJob, turnId: string, result: ModeratedOutcome,
   context?: { profileRevision: string; carriedFrom: string | null }) {
@@ -272,6 +316,19 @@ export async function finalizeTurn(db: Database, job: ClaimedCopilotJob, turnId:
       if (profile.revision !== context.profileRevision || chat?.carriedFrom !== context.carriedFrom) {
         result = { state: 'stopped', reason: 'CONTEXT_CHANGED' };
       }
+    }
+    if (result.state === 'care') {
+      if (result.reason === 'CARE_RESOLVED') await recordCareState(tx, job.userId, job.chatId, false);
+      else if (result.reason !== 'CARE_PENDING') await recordCareState(tx, job.userId, job.chatId, true);
+
+      const [first] = await tx.select({ id: copilotMessages.id, content: copilotMessages.content }).from(copilotMessages)
+        .where(and(eq(copilotMessages.chatId, job.chatId), eq(copilotMessages.userId, job.userId), eq(copilotMessages.role, 'user')))
+        .orderBy(asc(copilotMessages.sequence)).limit(1);
+      // Replace a generated title derived from the first disclosure. An unrelated custom title can remain.
+      if (first?.id === turn.messageId) await tx.update(copilotChats).set({ title: 'Trading discussion' })
+        .where(and(eq(copilotChats.id, job.chatId), eq(copilotChats.userId, job.userId), eq(copilotChats.title, conversationTitle(first.content))));
+      await tx.update(copilotMessages).set({ content: removedCareMessage }).where(and(eq(copilotMessages.id, turn.messageId),
+        eq(copilotMessages.chatId, job.chatId), eq(copilotMessages.userId, job.userId)));
     }
     let replyId: string | null = null;
     if (result.text) {

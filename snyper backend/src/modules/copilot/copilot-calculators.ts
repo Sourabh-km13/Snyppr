@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AuthError } from '../auth/auth.errors.ts';
+import { readableDigits } from './copilot-format.ts';
 
 const money = z.number().finite().min(.00000001).max(1e12);
 const nonnegative = z.number().finite().min(0).max(1e12);
@@ -7,9 +8,9 @@ const percent = z.number().finite().min(0).max(100);
 const leverage = z.number().finite().min(1).max(200);
 const side = z.enum(['long', 'short']);
 const direction = (value: z.infer<typeof side>) => value === 'long' ? 1 : -1;
-const number = new Intl.NumberFormat('en-IN', { maximumSignificantDigits: 10, useGrouping: false });
 
-export const calculatorIds = ['size', 'liquidation', 'funding', 'expectancy', 'dca', 'drawdown', 'session', 'reward_risk'] as const;
+export const interactiveCalculatorIds = ['reward_risk', 'drawdown', 'size', 'expectancy', 'partial_exit', 'break_even', 'fee_pnl', 'exposure'] as const;
+export const calculatorIds = [...interactiveCalculatorIds, 'liquidation', 'funding', 'dca', 'session'] as const;
 export const calculatorId = z.enum(calculatorIds);
 type Inputs = Record<string, number | string>;
 type Result = { assumption: string; values: { label: string; value: number; unit: string }[] };
@@ -22,6 +23,21 @@ function invalid(message = 'Check the calculator inputs and try again.'): never 
 function read<S extends z.ZodType>(schema: S, data: unknown): z.output<S> {
   const parsed = schema.safeParse(data);
   return parsed.success ? parsed.data : invalid();
+}
+
+export function requestedCalculator(text: string) {
+  const catalog = [
+    ['partial_exit', 'Explore a partial exit', /\b(?:partial (?:exit|profit|book)|scale out|kitna book)\b/i],
+    ['expectancy', 'Explore trading expectancy', /\b(?:expectancy|win rate|\d+\s*%?\s+accuracy)\b/i],
+    ['drawdown', 'Explore drawdown recovery', /\b(?:drawdown|loss|down)\b.*\b(?:recover|recovery|wapas|break[ -]?even)\b/i],
+    ['break_even', 'Calculate break-even after fees', /\bbreak[ -]?even\b.*\b(?:fees?|costs?)\b|\b(?:fees?|costs?)\b.*\bbreak[ -]?even\b/i],
+    ['fee_pnl', 'Calculate fee-adjusted P&L', /\b(?:net profit|profit after fees|fee[ -]adjusted|net p[&n]l)\b/i],
+    ['exposure', 'Explore leverage and exposure', /\b(?:leverage|collateral)\b.*\b(?:exposure|notional|calculate)\b|\b(?:exposure|notional|calculate)\b.*\bleverage\b/i],
+    ['size', 'Calculate position size', /\b(?:position siz(?:e|ing)|how (?:much|many) (?:units|coins))\b/i],
+    ['reward_risk', 'Try a reward-to-risk example', /\b(?:rr|r:r|risk[ -]reward|reward[ -]risk)\b/i],
+  ] as const;
+  const match = catalog.find(([, , pattern]) => pattern.test(text));
+  return match ? { calculator: match[0], title: match[1] } : undefined;
 }
 
 export function calculate(id: z.infer<typeof calculatorId>, data: Inputs): Result {
@@ -75,7 +91,43 @@ export function calculate(id: z.infer<typeof calculatorId>, data: Inputs): Resul
       const p = i.winPct / 100;
       return { assumption: 'Uses your assumed or recorded outcomes. Return distributions, costs and hit rates can change.',
         values: [value('Reward per unit of loss before costs', i.averageWin / i.averageLoss, '×'),
-          value('Expected outcome per trade after costs', p * i.averageWin - (1 - p) * i.averageLoss - i.roundTripCost)] };
+          value('Expected outcome per trade after costs', p * i.averageWin - (1 - p) * i.averageLoss - i.roundTripCost),
+          ...(p > 0 ? [value('Average win required to break even', ((1 - p) * i.averageLoss + i.roundTripCost) / p)] : [])] };
+    }
+    case 'partial_exit': {
+      const i = read(z.strictObject({ entry: money, quantity: money, firstExit: money, firstPct: percent,
+        finalExit: money, side, feePct: percent.max(10) }), data);
+      const firstQuantity = i.quantity * i.firstPct / 100;
+      const remaining = i.quantity - firstQuantity;
+      const proceeds = firstQuantity * i.firstExit + remaining * i.finalExit;
+      const entryNotional = i.quantity * i.entry;
+      const fees = (entryNotional + proceeds) * i.feePct / 100;
+      return { assumption: 'Two hypothetical fills on a linear position. Fees apply to entry and both exits. Funding, slippage and liquidation are excluded.',
+        values: [value('First exit quantity', firstQuantity, 'base units'), value('Remaining after first exit', remaining, 'base units'),
+          value('Weighted exit price', proceeds / i.quantity, 'quote per base unit'), value('Total fees', fees),
+          value('Modeled net P&L', direction(i.side) * (proceeds - entryNotional) - fees)] };
+    }
+    case 'break_even': {
+      const i = read(z.strictObject({ entry: money, side, feePct: percent.max(10) }), data);
+      const sign = direction(i.side);
+      const rate = i.feePct / 100;
+      return { assumption: 'Same proportional fee per side on a single linear position. Excludes funding and slippage.',
+        values: [value('Fee-adjusted break-even price', i.entry * (1 + sign * rate) / (1 - sign * rate), 'quote per base unit')] };
+    }
+    case 'fee_pnl': {
+      const i = read(z.strictObject({ entry: money, exit: money, quantity: money, side, feePct: percent.max(10) }), data);
+      const gross = direction(i.side) * (i.exit - i.entry) * i.quantity;
+      const fees = (i.entry + i.exit) * i.quantity * i.feePct / 100;
+      return { assumption: 'Single hypothetical linear position with proportional fees on both fills. Excludes funding and slippage.',
+        values: [value('Gross P&L', gross), value('Total fees', fees), value('Modeled net P&L', gross - fees)] };
+    }
+    case 'exposure': {
+      const i = read(z.strictObject({ collateral: money, leverage, changePct: z.number().finite().min(-100).max(10000), side }), data);
+      const notional = i.collateral * i.leverage;
+      const pnl = direction(i.side) * notional * i.changePct / 100;
+      return { assumption: 'Fixed initial collateral and linear exposure. The modeled move excludes fees, funding and liquidation.',
+        values: [value('Initial notional', notional), value('Modeled price move P&L', pnl),
+          value('Modeled change relative to collateral', 100 * pnl / i.collateral, '%')] };
     }
     case 'dca': {
       const i = read(z.strictObject({ firstPrice: money, firstSpend: money, addPrice: money, unplannedAdd: nonnegative, plannedAdd: nonnegative,
@@ -107,5 +159,9 @@ export function calculate(id: z.infer<typeof calculatorId>, data: Inputs): Resul
 }
 
 export function calculatorMarkdown(result: Result) {
-  return [result.assumption, ...result.values.map(item => `- **${item.label}** ${number.format(item.value)} ${item.unit}`)].join('\n');
+  return [result.assumption, ...result.values.map(item => {
+    const amount = new Intl.NumberFormat('en-IN', { maximumFractionDigits: readableDigits(item.value), useGrouping: false }).format(item.value);
+    const unit = item.unit === 'quote currency' ? 'in the currency you entered' : item.unit;
+    return `- **${item.label}** ${amount} ${unit}`;
+  })].join('\n');
 }

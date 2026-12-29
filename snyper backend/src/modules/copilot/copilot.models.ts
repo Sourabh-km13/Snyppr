@@ -11,6 +11,6 @@ export function createCopilotModels(config: EnabledCopilotConfig, transport?: ty
   } as const;
   return {
     main: new ChatGroq({ ...options, model: config.mainModel, timeout: 8_000, maxTokens: 900 }),
-    fast: new ChatGroq({ ...options, model: config.fastModel, timeout: 3_000, maxTokens: 1_000 }),
+    fast: new ChatGroq({ ...options, model: config.fastModel, timeout: 5_000, maxTokens: 1_000 }),
   };
 }

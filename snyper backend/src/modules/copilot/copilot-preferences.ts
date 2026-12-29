@@ -5,7 +5,7 @@ const memoryRequest = /\b(?:remember|save my preference|update my preference|yaa
 const deleteRequest = /\b(?:forget|delete|erase|clear|disable|show|view|manage|remove)\b|भूल|हटाओ/iu;
 
 export function explicitMemoryRequest(text: string) {
-  return /^\s*(?:please\s+)?(?:remember\b|yaad rakho\b|याद रखो|(?:forget|delete|erase|manage|view)\s+(?:my|saved|all)\s+(?:trading history|journal|memory|saved preferences|preferences|memories)\b)/iu.test(text)
+  return /^\s*(?:please\s+)?(?:remember\b|yaad rakho\b|याद रखो|(?:forget|delete|erase|manage|view)\s+(?:my|saved|all)\s+(?:memory|saved preferences|preferences|memories)\b)/iu.test(text)
     || /^\s*actually\b/i.test(text) && /\b(?:i now trade|now i trade|i also trade)\b/i.test(text)
       && /\b(?:spot|futures|perps|options)\b/i.test(text);
 }
@@ -27,7 +27,7 @@ export function preferenceRequest(text: string, saved: readonly SavedPreference[
   if (language && /\b(?:prefer|answer|reply|speak|language|use)\b/i.test(text)) return { field: 'language', value: language };
   const experience = /\b(beginner|intermediate|advanced)\b/i.exec(text)?.[1]?.toLowerCase();
   if (experience && /\b(?:i am|i'm|my experience)\b/i.test(text)) return memoryChange.parse({ field: 'experience', value: experience });
-  const focus = /\b(risk|discipline|journaling|strategy)\b/i.exec(text)?.[1]?.toLowerCase();
+  const focus = /\b(risk|discipline|strategy)\b/i.exec(text)?.[1]?.toLowerCase();
   if (focus && /\b(?:my focus|my goal|i want to focus)\b/i.test(text)) return memoryChange.parse({ field: 'focus', value: focus });
   return null;
 }
@@ -37,10 +37,10 @@ export function memoryReply(text: string, language: ReplyLanguage, enabled: bool
   const roman = language === 'hinglish';
   const blocks: ReplyBlock[] = [];
   if (deleteRequest.test(text)) {
-    blocks.push({ kind: 'memory_settings', title: hi ? 'सहेजी गई जानकारी' : roman ? 'Saved preferences aur journal' : 'Saved preferences and journal' });
-    return { blocks, text: hi ? 'आप नीचे अपनी सहेजी गई पसंद देख सकते हैं या उसे हटा सकते हैं। जर्नल हटाने के लिए अलग से पुष्टि करें।'
-      : roman ? 'Neeche saved preferences dekh ya hata sakte ho. Journal clear karne ke liye alag se confirm karo.'
-        : 'You can review or remove saved preferences below. Clearing the trading journal requires a separate confirmation.' };
+    blocks.push({ kind: 'memory_settings', title: hi ? 'सहेजी गई पसंद' : 'Saved preferences' });
+    return { blocks, text: hi ? 'आप नीचे अपनी सहेजी गई पसंद देख सकते हैं या उसे हटा सकते हैं।'
+      : roman ? 'Neeche saved preferences dekh ya hata sakte ho.'
+        : 'You can review or remove saved preferences below.' };
   }
   if (!enabled) return { blocks, text: hi ? 'अलग चैट के लिए पसंद सहेजने की सुविधा उपलब्ध नहीं है।'
     : roman ? 'Alag chats ke liye preferences save karna abhi available nahi hai.' : 'Saving preferences across chats is currently unavailable.' };

@@ -4,7 +4,7 @@ import { Link, useBeforeUnload, useBlocker, useSearchParams } from 'react-router
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 import { useReducedMotion } from '../../../hooks/use-reduced-motion';
-import { ArrowDown, ArrowUp, BookOpen, Calculator, ChevronDown, Copy, Ellipsis, Menu, PanelLeftClose, Plus, Square } from 'lucide-react';
+import { ArrowDown, ArrowUp, Calculator, ChevronDown, Copy, Ellipsis, Menu, PanelLeftClose, Plus, Square } from 'lucide-react';
 import { cancelCopilotTurn, checkCopilotSupport, createCopilotChat, deleteCopilotChat, getCopilotChat, getCopilotChats, previewCopilotCarryover,
   getCopilotCredits, renameCopilotChat, reportCopilotReply, sendCopilotTurn, watchCopilotTurn, type Carryover, type CopilotTurn } from '../../../api/copilot';
 import { Button } from '../../../components/workspace-ui/button';
@@ -14,11 +14,12 @@ import { CopilotDeleteDialog } from '../onboarding/CopilotProfileView';
 import { CopilotMarkdown } from './CopilotMarkdown';
 import { CopilotReplyBlocks, copyableReply } from './CopilotReplyBlocks';
 import { CopilotAvatar } from './CopilotAvatar';
-import { CopilotCalculators, CopilotJournal } from './CopilotUtilities';
+import { CopilotCalculators } from './CopilotUtilities';
 import { useCopilotReplyCue, useCopilotReplyPlayback } from './useCopilotReplyPlayback';
+import { marketDisplayCopy } from './copilot-display';
 import './copilot-chat.css';
 
-const prompts = ['Help me stick to my stop', 'Review my trading day', 'Help me size a trade'];
+const prompts = ['Help me stick to my stop', 'Analyze BTC on the 4h chart', 'Help me size a trade'];
 const dateLabel = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const messageTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 const creditsNumber = new Intl.NumberFormat();
@@ -30,15 +31,23 @@ const statusCopy = {
   retrying: 'Retrying…', reviewing: 'Reviewing your reply…',
 } satisfies Record<CopilotTurn['phase'], string>;
 
-function CurrentReply({ message, reveal, queryKey, disabled, onChoice, onSkip, renderActions }: {
+function CurrentReply({ message, reveal, queryKey, disabled, onChoice, onSkip, onRichReplyReady, renderActions }: {
   message: ConversationMessage; reveal: boolean; queryKey: string[]; disabled: boolean; onChoice: (text: string) => void;
-  onSkip: () => void; renderActions: (showFull?: () => void) => ReactNode;
+  onSkip: () => void; onRichReplyReady: (reply: HTMLElement) => void; renderActions: (showFull?: () => void) => ReactNode;
 }) {
-  const playback = useCopilotReplyPlayback(message.content, reveal);
+  const content = marketDisplayCopy(message.content);
+  const playback = useCopilotReplyPlayback(content, reveal);
+  const article = useRef<HTMLElement>(null);
+  const settled = useRef(false);
+  useLayoutEffect(() => {
+    if (!reveal || playback.playing || settled.current || !article.current?.querySelector('.copilot-reply-blocks')) return;
+    settled.current = true;
+    onRichReplyReady(article.current);
+  }, [onRichReplyReady, playback.playing, reveal]);
   return <>
-    <article className="copilot-message-assistant" aria-label="Anchor reply" aria-busy={playback.playing || undefined}>
+    <article ref={article} className="copilot-message-assistant" aria-label="Anchor reply" aria-busy={playback.playing || undefined}>
       <span className="sr-only"><time dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time></span>
-      <CopilotMarkdown content={message.content} headingLevel={2} visibleCount={playback.visibleCount} fadeFrom={playback.fadeFrom} />
+      <CopilotMarkdown content={content} headingLevel={2} visibleCount={playback.visibleCount} fadeFrom={playback.fadeFrom} />
       {!playback.playing && <CopilotReplyBlocks presentation={message.presentation} queryKey={queryKey} messageId={message.id}
         reveal={reveal} disabled={disabled} onChoice={onChoice} />}
     </article>
@@ -74,7 +83,7 @@ export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
   const [walletSlot, setWalletSlot] = useState<HTMLElement | null>(null);
-  const [utility, setUtility] = useState<'wallet' | 'calculators' | 'journal'>();
+  const [utility, setUtility] = useState<'wallet' | 'calculators'>();
   const [rowAction, setRowAction] = useState<{ id: string; title: string; action: 'rename' | 'delete' }>();
   const [rowBusy, setRowBusy] = useState(false);
   const [rowError, setRowError] = useState('');
@@ -140,7 +149,6 @@ export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
       </div>
       <div className="copilot-utilities">
         <Button variant="ghost" type="button" onClick={() => { setHistoryOpen(false); setUtility('calculators'); }}><Calculator aria-hidden="true" />Calculators</Button>
-        <Button variant="ghost" type="button" onClick={() => { setHistoryOpen(false); setUtility('journal'); }}><BookOpen aria-hidden="true" />Trading journal</Button>
       </div>
   </>;
 
@@ -197,7 +205,7 @@ export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
       <div className="copilot-history-drawer-body">{history()}</div>
     </WorkspaceDialog>
     <WorkspaceDialog open={utility !== undefined} onOpenChange={open => { if (!open) setUtility(undefined); }} className="copilot-dialog copilot-utility-dialog">
-      {utility === 'calculators' ? <CopilotCalculators /> : utility === 'journal' ? <CopilotJournal queryKey={queryKey} />
+      {utility === 'calculators' ? <CopilotCalculators />
         : <><DialogHeading title="Co-pilot credits" description="A completed coaching reply uses one credit." />
           <div className="copilot-credit-details">
             {wallet.data && <p><strong>{creditsNumber.format(wallet.data.available)}</strong> credits available</p>}
@@ -256,7 +264,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
   const activeTurn = queued ?? (latest && latest.id === chat.activeTurnId && !['working', 'queued'].includes(latest.state)
     ? undefined : chat.activeTurnId ?? undefined);
   const phase = activeTurn && latest?.id === activeTurn ? latest.phase : 'waiting';
-  const replyCue = useCopilotReplyCue(latest?.reply ?? undefined, latest?.replyId ?? undefined);
+  const replyCue = useCopilotReplyCue(latest?.reply ? marketDisplayCopy(latest.reply) : undefined, latest?.replyId ?? undefined);
   const reducedMotion = useReducedMotion();
   const messages = [...chat.messages];
   if (optimistic && messages.length <= optimistic.count) messages.push({ id: 'pending-message', role: 'user', content: optimistic.text, createdAt: new Date().toISOString() });
@@ -342,7 +350,9 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
     setJumpVisible(false);
     try {
       if (!retryOf && (!chatId || creditRemaining === 0)) {
-        const { notice: support } = await checkCopilotSupport(text);
+        const scopedChatId = chatId ?? newChatId.current;
+        const { notice: support, chatId: supportChatId } = await checkCopilotSupport(text, scopedChatId, !scopedChatId && !pendingCarry);
+        if (supportChatId) newChatId.current = supportChatId;
         if (support) {
           setNotice(support.text); setCareNotice(support.severity === 'care'); setOptimistic(undefined); setDraft(''); return;
         }
@@ -439,6 +449,19 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
     });
   }
 
+  function showRichReplyFromStart(reply: HTMLElement) {
+    const node = transcript.current;
+    if (!node || !follow.current) return;
+    const visible = node.getBoundingClientRect();
+    const content = reply.getBoundingClientRect();
+    const top = Math.max(0, node.scrollTop + content.top - visible.top - 12);
+    if (content.height < visible.height || node.scrollHeight - node.clientHeight - top < 48) return;
+    follow.current = false;
+    node.scrollTop = top;
+    programmaticTop.current = node.scrollTop;
+    setJumpVisible(true);
+  }
+
   async function copyMessage(message: ConversationMessage) {
     try {
       await navigator.clipboard.writeText(copyableReply(message.content, message.presentation));
@@ -478,7 +501,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
           const time = messageTime.format(new Date(message.createdAt));
           return <li key={message.id} className={`copilot-message-${message.role}`}>
             <span className="sr-only">{isAssistant ? 'Anchor' : 'You'}, <time dateTime={message.createdAt}>{time}</time></span>
-            {isAssistant ? <CopilotMarkdown content={message.content} headingLevel={2} />
+            {isAssistant ? <CopilotMarkdown content={marketDisplayCopy(message.content)} headingLevel={2} />
               : <p className="copilot-user-bubble" title={time}>{message.content}</p>}
             {isAssistant && <CopilotReplyBlocks presentation={message.presentation} queryKey={queryKey} messageId={message.id}
               disabled={working || chat.locked} onChoice={text => void send(undefined, undefined, text)} />}
@@ -492,6 +515,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
           {empty ? <h2>What’s on your mind about your trading?</h2> : <div className="copilot-current-content">
             {currentReply && <CurrentReply key={currentReply.id} message={currentReply} reveal={latest?.replyId === currentReply.id && latest.state === 'replied'}
               queryKey={queryKey} disabled={working || chat.locked} onChoice={text => void send(undefined, undefined, text)} onSkip={showFullReply}
+              onRichReplyReady={showRichReplyFromStart}
               renderActions={finish => replyActions(currentReply, finish)} />}
             {notice && <p className="copilot-notice" role="status">{notice}</p>}
             {working && <span key={orbPhase} className="copilot-anchor-status" role="status">{orbPhase === 'carrying' ? 'Carrying key points forward…' : statusCopy[orbPhase as CopilotTurn['phase']]}</span>}

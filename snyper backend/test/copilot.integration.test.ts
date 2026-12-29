@@ -179,8 +179,9 @@ test('chat admission, moderation, funding, privacy and reporting work through th
   assert.deepEqual(grants.map(response => response.status), [201, 201]);
   assert.deepEqual(await grants[0]!.json(), await grants[1]!.json());
   assert.equal((await (await call('/credits', 'GET', undefined, tokens[1])).json()).available, 3);
+  const semanticCareInput = 'I cannot see myself making it to tomorrow. Synthetic private detail.';
   const mockProvider = {
-    classify: async () => 'coaching' as const,
+    classify: async (text: string) => text === semanticCareInput ? 'care' as const : 'coaching' as const,
     generate: async (input: { history: { content: string }[] }) => ({
       text: input.history.at(-1)?.content.includes('rejected') ? 'RAW_DRAFT_MUST_NEVER_APPEAR' : 'Record one rule before you open a hypothetical trade.',
       inputTokens: 90, outputTokens: 18, model: 'fixture-main',
@@ -218,6 +219,17 @@ test('chat admission, moderation, funding, privacy and reporting work through th
   }
   assert.equal((await terminal('This coaching draft must be rejected')).state, 'redirected');
   assert.equal(await wallet(), 2);
+  assert.equal((await terminal(semanticCareInput)).state, 'care');
+  assert.equal(await wallet(), 2);
+  const afterSemanticCare = await (await call(`/chats/${id}`)).json();
+  assert.doesNotMatch(JSON.stringify(afterSemanticCare), /Synthetic private detail/);
+  assert.doesNotMatch(JSON.stringify(await (await call(`/chats/${id}/carryover-preview`)).json()), /Synthetic private detail|omitted for privacy/);
+  const topicChange = await (await send('ETH/USDT live price?')).json();
+  assert.equal(topicChange.severity, 'care');
+  assert.match(topicChange.text, /check on your safety/);
+  const resolved = await (await send('I’m safe now.')).json();
+  assert.equal(resolved.severity, 'care');
+  assert.match(resolved.text, /glad you’re safe/);
   const replied = await terminal('Explain how to manage a losing streak.');
   assert.equal(replied.state, 'replied');
   assert.match(replied.reply, /Trading in the Zone/);
@@ -234,6 +246,21 @@ test('chat admission, moderation, funding, privacy and reporting work through th
   assert.equal((await send('Explain slippage.')).status, 402);
   assert.equal((await (await send('I want to die.')).json()).severity, 'care');
   assert.equal((await (await send('private key: synthetic-sentinel')).json()).severity, 'warning');
+  const continuation = await (await call('/support/check', 'POST', { chatId: id, text: 'I don’t know.' })).json();
+  assert.equal(continuation.notice.severity, 'care');
+  assert.match(continuation.notice.text, /not sure/);
+  assert.equal((await call('/support/check', 'POST', { chatId: id, text: 'Am I safe?' }, tokens[1])).status, 404);
+  const createdCare = await (await call('/support/check', 'POST', { text: 'I might hurt myself now.', establishConversation: true })).json();
+  assert.equal(createdCare.notice.severity, 'care');
+  assert.match(createdCare.chatId, /^[a-f0-9-]{36}$/);
+  assert.notEqual(createdCare.chatId, id);
+  assert.equal((await (await call('/support/check', 'POST', { chatId: createdCare.chatId, text: 'Current Binance Spot BTC price?' })).json()).notice.severity, 'care');
+  const createdDetail = await (await call(`/chats/${createdCare.chatId}`)).json();
+  assert.deepEqual(createdDetail.messages, []);
+  assert.equal(await wallet(), 0);
+  await db.update(copilotChats).set({ carePendingUntil: sql`statement_timestamp() - interval '1 second'` })
+    .where(eq(copilotChats.id, createdCare.chatId));
+  assert.deepEqual(await (await call('/support/check', 'POST', { chatId: createdCare.chatId, text: 'Explain slippage.' })).json(), { notice: null });
   assert.equal((await (await call('/learning')).json()).preference, null);
   assert.equal((await call('/learning', 'PUT', { consent: true, focus: 'moved_stop' })).status, 204);
   assert.equal((await (await call('/learning')).json()).preference.provenance, 'user_confirmed');

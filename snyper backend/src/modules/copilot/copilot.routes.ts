@@ -84,7 +84,7 @@ export function createCopilotRouter(db: Database, sessions: SessionService, conf
       db.select().from(copilotReports).where(eq(copilotReports.userId, userId)),
     ]);
     res.setHeader('Content-Disposition', 'attachment; filename="snyprr-copilot-data.json"');
-    res.json({ profile, draft, chats, messages, journal, learning, reports });
+    res.json({ profile, draft, chats: chats.map(({ carePendingUntil: _carePendingUntil, ...chat }) => chat), messages, journal, learning, reports });
   };
   const wallet: AuthenticatedHandler = async (_req, res) => {
     res.json(await readCredits(db, config, res.locals.auth.userId));

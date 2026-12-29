@@ -10,6 +10,7 @@ export const copilotChats = pgTable('copilot_chats', {
   summarizedThrough: integer('summarized_through').notNull().default(0),
   carriedContext: text('carried_context'),
   carriedFrom: uuid('carried_from'),
+  carePendingUntil: timestamp('care_pending_until', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, table => [
   unique('copilot_chats_owner_id_unique').on(table.userId, table.id),
