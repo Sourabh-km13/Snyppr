@@ -10,7 +10,9 @@ GoCharting defaults to Indian Standard Time (`Asia/Kolkata`) for the clock and t
 
 ## Customer setup ticket
 
-The selected pair shows availability until the account explicitly unlocks the published signal. Unlocks cost three credits on Free and are included with eligible paid access. Wait uses the shared setup ticket with a yellow status card, approved AI analysis, and a table of marked ranges. GoCharting shows named zone boundaries. An authenticated status request follows published revisions, clearing the Wait card and zone overlays when the admin replaces or removes it. Each replacement requires its own unlock. Unlocked directional setups retain live tracking and remain openable in the archive.
+The selected pair uses the same **Find Setup** action before a check, regardless of whether a published signal is available. The result appears after the check. Unlocks cost three credits on Free and are included with eligible paid access. Wait uses the shared setup ticket with a yellow status card, approved AI analysis, and a table of marked ranges. GoCharting shows named zone boundaries. An authenticated status request follows published revisions, clearing the Wait card and zone overlays when the admin replaces or removes it. Each replacement requires its own unlock. Unlocked directional setups retain live tracking and remain openable in the archive.
+
+With local Vite running, `playwright-cli run-code --filename test/chart-setup-discovery.browser.js` checks this flow using browser-local API fixtures.
 
 During an API interruption, the customer and admin panels display the last confirmed status and retry their status reads after three and six seconds. If admin analysis fails, **Retry analysis** runs the same saved draft again. An overdue draft can also be retried or discarded from the same panel. A Groq rate limit shows when the manual action becomes available.
 
