@@ -28,11 +28,11 @@ export async function seedConsultationDemo(db: Database) {
       meetingUrl: 'https://meet.google.com/aaa-bbbb-ccc', updatedAt: scheduledAt,
     });
     const sample = await tx.insert(consultations).values([
-      { id: '2c8474e1-edc1-43a2-97dc-e4c47d3c2031', userId: premium.id, status: 'REQUESTED',
+      { id: '2c8474e1-edc1-43a2-97dc-e4c47d3c2031', userId: premium.id, status: 'REQUESTED', createdAt: new Date(now - 6 * 60 * minute),
         userNote: 'Demo request · Review a chart research routine.' },
       { id: '2c8474e1-edc1-43a2-97dc-e4c47d3c2032', userId: standard.id, status: 'SCHEDULED', ...meeting(2),
         userNote: 'Demo meeting · Walk through saved alerts and watchlists.' },
-      { id: '2c8474e1-edc1-43a2-97dc-e4c47d3c2033', userId: expired.id, status: 'SCHEDULED', ...meeting(-1),
+      { id: '2c8474e1-edc1-43a2-97dc-e4c47d3c2033', userId: expired.id, status: 'AWAITING_OUTCOME', ...meeting(-1),
         userNote: 'Demo meeting · Review notification preferences and account settings.' },
       { id: '2c8474e1-edc1-43a2-97dc-e4c47d3c2034', userId: premium.id, status: 'COMPLETED', ...meeting(-3),
         completedAt: new Date(now - 2 * day), updatedAt: new Date(now - 2 * day), userNote: 'Demo history · Initial platform walkthrough.' },

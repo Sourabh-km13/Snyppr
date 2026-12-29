@@ -10,6 +10,7 @@ import { consultationFeature } from './consultation.constants.ts';
 import { createConsultationController } from './consultation.controller.ts';
 import { createConsultationEmail } from './consultation.email.ts';
 import { createConsultationNotificationController } from './consultation-notification.controller.ts';
+import { maintainConsultations } from './consultation-lifecycle.ts';
 import { createConsultationService } from './consultation.service.ts';
 
 export function createConsultationRouters(db: Database, sessions: SessionService, transport: EmailTransport, from: string, reportFailure: () => void) {
@@ -37,7 +38,8 @@ export function createConsultationRouters(db: Database, sessions: SessionService
   admin.patch('/:id/schedule', write, body, controller.schedule);
   admin.patch('/:id/reject', write, body, controller.decide('reject'));
   admin.patch('/:id/complete', write, body, controller.complete);
+  admin.patch('/:id/did-not-take-place', write, body, controller.decide('did-not-take-place'));
   admin.patch('/:id/cancel', write, body, controller.decide('cancel'));
   admin.post('/:id/retry-email', write, body, controller.retry);
-  return { user, admin };
+  return { user, admin, maintain: () => maintainConsultations(db, deliver) };
 }

@@ -81,7 +81,7 @@ async function start() {
   const server = app.listen(config.port, config.host);
   server.once('listening', () => {
     statusFeed.start();
-    stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram);
+    stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram, consultationRouters.maintain);
     if (copilot.enabled) stopCopilotOnboarding = copilotModules?.[1].startCopilotOnboardingMaintenance(db, copilot, logger);
     if (copilot.enabled && chatWorker) stopCopilotChat = chatWorker.startCopilotChatWorker(db, pool, copilot, logger, undefined,
       { news: news.enabled ? news.feeds : [], calendar: calendar.enabled ? calendar.sources : [] });
