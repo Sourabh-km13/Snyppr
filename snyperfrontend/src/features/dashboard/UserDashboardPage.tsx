@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUpRight, Coins, FileSearch, LoaderCircle, ScanSearch } from 'lucide-react';
+import { ArrowDown, Coins, FileSearch, LoaderCircle, ScanSearch } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '@/api/http';
 import { Button } from '@/components/workspace-ui/button';
@@ -93,7 +93,6 @@ export default function UserDashboardPage() {
   });
   const status = liveStatus.data;
   const statusRevision = status?.revision;
-  const offerLocked = alertId ? status?.kind !== 'SETUP' || status.id !== alertId : status?.kind === 'LOCKED';
   useEffect(() => {
     if (!statusRevision) return;
     void client.invalidateQueries({ queryKey: [...accessKey(userId), market.symbol] });
@@ -289,7 +288,7 @@ export default function UserDashboardPage() {
             <h2 id="setup-analysis-heading">Trade setup</h2>
           </header>
           <div className="setup-panel-body" data-stage={stage}>
-            {(liveStatus.isError || liveStatus.failureCount > 0) && status && !archived && <p className="ticket-warning" role="status">Live updates interrupted. Showing the last confirmed status.</p>}
+            {(liveStatus.isError || liveStatus.failureCount > 0) && (setup || wait) && !archived && <p className="ticket-warning" role="status">Live updates interrupted. Showing the last confirmed status.</p>}
             <AnimatedContent mode="fade" transitionKey={stage} className="setup-stage-content">
             {wait ? <div key={wait.revision} ref={resultPanel} tabIndex={-1}><WaitCard wait={wait} market={market} /></div> : setup ? <div key={setup.id} ref={resultPanel} tabIndex={-1} className="setup-result space-y-3.5">
               {definition.isError && <p className="ticket-warning" role="status">Showing the last confirmed setup. The latest update could not be loaded.</p>}
@@ -322,18 +321,18 @@ export default function UserDashboardPage() {
                     : knownError ? <><p className="text-sm font-semibold">Could not open setup</p><p className="mt-1 text-sm text-muted-foreground">{knownError}</p>
                       <Button variant="outline" className="mt-3 min-h-11" onClick={() => { void definition.refetch(); }}>Retry opening setup</Button>
                       <Button variant="ghost" className="mt-3 min-h-11" onClick={clearSetup}>Return to current market</Button></>
-                    : check?.state === 'empty' && status?.kind === 'NONE' ? <div role="status"><h3>No open setup for {market.coin}/USDT</h3><p className="setup-description">Switch pairs or check again later.</p></div>
+                    : check?.state === 'empty' ? <div role="status"><h3>No open setup for {market.coin}/USDT</h3><p className="setup-description">Switch pairs or check again later.</p></div>
                     : check?.state === 'error' ? <div role="status"><h3>Could not check for a setup</h3><p className="setup-description">{check.message}</p></div>
                     : !status && liveStatus.isError && !alertId ? <div role="status"><h3>Could not load setup status</h3><Button variant="outline" className="mt-3 min-h-11" onClick={() => { void liveStatus.refetch(); }}>Retry loading status</Button></div>
-                    : <>{status && <p className="setup-live-label" role="status">{status.kind === 'NONE' ? 'No setup' : 'Signal available'}</p>}<SetupIntro coin={market.coin} /></>}
+                    : <SetupIntro coin={market.coin} />}
                 </div>
               </div>
             )}
             </AnimatedContent>
           </div>
           {!wait && !setup && !setupId && <footer className="setup-panel-footer">
-            <Button ref={checkButton} className="setup-check-button h-11 w-full justify-between px-4" aria-busy={check?.state === 'busy'} disabled={check?.state === 'busy' || !access.data || (!openableSetup && !status && !alertId) || (!openableSetup && offerLocked && !access.data.included && access.data.balance < 3 && check?.state !== 'error')} onClick={() => { void runCheck(); }}>
-                    {openableSetup ? 'Open setup' : offerLocked ? 'Unlock signal' : alertId || status?.kind === 'SETUP' ? 'Open setup' : 'Find setup'} {check?.state === 'busy' ? <LoaderCircle size={16} className="setup-check-spinner motion-safe:animate-spin" aria-hidden="true" /> : openableSetup || alertId ? <ArrowUpRight size={16} aria-hidden="true" /> : <ScanSearch size={17} aria-hidden="true" />}
+            <Button ref={checkButton} className="setup-check-button h-11 w-full justify-between px-4" aria-busy={check?.state === 'busy'} disabled={check?.state === 'busy' || !access.data || (!openableSetup && !status && !alertId)} onClick={() => { void runCheck(); }}>
+                    Find Setup {check?.state === 'busy' ? <LoaderCircle size={16} className="setup-check-spinner motion-safe:animate-spin" aria-hidden="true" /> : <ScanSearch size={17} aria-hidden="true" />}
                   </Button>
             {access.isError ? <Button variant="outline" onClick={() => { void access.refetch(); }}>Retry loading access</Button>
               : fromTelegram && unlocked ? <span>You’ve already unlocked this setup.</span>

@@ -13,7 +13,7 @@
     "calendar:sync": "node src/modules/calendar/run-sync.ts",
     "news:sync": "node src/modules/news/run-news-sync.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/app.test.ts test/config.test.ts test/calendar.test.ts test/setup-analysis.test.ts test/news.test.ts test/setup-telegram.test.ts test/copilot.test.ts",
+    "test": "node --test test/app.test.ts test/config.test.ts test/calendar.test.ts test/setup-analysis.test.ts test/news.test.ts test/setup-telegram.test.ts test/copilot.test.ts test/copilot-conversations.test.ts test/copilot-market-upgrade.test.ts test/copilot-safety-upgrade.test.ts",
     "test:integration": "node --test test/database.test.ts test/auth.test.ts test/sessions.test.ts test/authorization.test.ts test/admin.test.ts test/admin-signin.test.ts test/trade-setups.test.ts test/calendar.integration.test.ts test/consultations.integration.test.ts test/news.integration.test.ts test/setup-telegram.integration.test.ts test/setup-telegram-upgrade.integration.test.mjs test/copilot.integration.test.ts",
     "test:telegram-load": "node --test test/setup-telegram.load.test.mjs",
     "db:generate": "drizzle-kit generate",

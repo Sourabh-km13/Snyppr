@@ -7,6 +7,7 @@ const headingMarker = /^(#{1,6})\s+/;
 const fenceMarker = /^(?:`{3,}|~{3,})/;
 const quoteMarker = /^>\s*/;
 const tableRule = /^:?-{3,}:?$/;
+const inlineMarker = /\\(?<escaped>[\\*`])|\*\*(?<bold>[^*]+)\*\*|\*(?<italic>[^*\n]+)\*|`(?<code>[^`]+)`/g;
 const cells = (line: string) => line.replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'));
 const numericCell = /^[+−-]?\s*\p{Sc}?\s*\d[\d.,]*(?:\s*(?:%|\p{Sc}|[A-Z]{3}))?$/u;
 
@@ -75,15 +76,19 @@ function inline(value: string, visible: number, fadeFrom = Infinity): ReactNode[
     const available = Math.min(text.length, Math.max(0, visible - start));
     if (available > 0) result.push(reveal(text.slice(0, available), start));
   };
-  for (const match of value.matchAll(/(\*\*([^*]+)\*\*|\*([^*\n]+)\*|`([^`]+)`)/g)) {
+  for (const match of value.matchAll(inlineMarker)) {
     addText(value.slice(offset, match.index), offset);
-    const markerSize = match[2] ? 2 : 1;
-    const content = match[2] ?? match[3] ?? match[4] ?? '';
-    const shown = content.slice(0, Math.max(0, visible - match.index - markerSize));
-    if (shown) {
-      if (match[2]) result.push(<strong key={match.index}>{reveal(shown, match.index + markerSize)}</strong>);
-      else if (match[3]) result.push(<em key={match.index}>{reveal(shown, match.index + markerSize)}</em>);
-      else result.push(<code key={match.index}>{reveal(shown, match.index + markerSize)}</code>);
+    const { escaped, bold, italic, code } = match.groups!;
+    if (escaped) addText(escaped, match.index + 1);
+    else {
+      const start = match.index + (bold ? 2 : 1);
+      const content = bold ?? italic ?? code ?? '';
+      const shown = content.slice(0, Math.max(0, visible - start));
+      if (shown) {
+        if (bold) result.push(<strong key={match.index}>{reveal(shown, start)}</strong>);
+        else if (italic) result.push(<em key={match.index}>{reveal(shown, start)}</em>);
+        else result.push(<code key={match.index}>{reveal(shown, start)}</code>);
+      }
     }
     offset = match.index + match[0].length;
     if (offset >= visible) return result;

@@ -1,0 +1,1 @@
+ALTER TABLE "copilot_chats" ADD COLUMN "care_pending_until" timestamp with time zone;

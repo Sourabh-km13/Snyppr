@@ -33,6 +33,7 @@ import { createSetupStatusFeed } from './modules/trade-setups/setup-status.ts';
 import { readSetupTelegram } from './modules/trade-setups/setup-telegram.config.ts';
 import { startSetupTelegram } from './modules/trade-setups/setup-telegram-worker.ts';
 import { readCopilotConfig } from './modules/copilot/copilot.config.ts';
+import { createSpotQuoteReader } from './modules/copilot/copilot-market.ts';
 
 loadEnvironment({ quiet: true });
 
@@ -82,13 +83,16 @@ async function start() {
   server.once('listening', () => {
     statusFeed.start();
     stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram, consultationRouters.maintain);
+    const setupWorkersEnabled = process.env.SETUP_WORKERS_ENABLED !== 'false';
+    const tracking = setupWorkersEnabled ? startSetupTracking(db, logger) : undefined;
+    stopTracking = tracking?.stop;
     if (copilot.enabled) stopCopilotOnboarding = copilotModules?.[1].startCopilotOnboardingMaintenance(db, copilot, logger);
     if (copilot.enabled && chatWorker) stopCopilotChat = chatWorker.startCopilotChatWorker(db, pool, copilot, logger, undefined,
-      { news: news.enabled ? news.feeds : [], calendar: calendar.enabled ? calendar.sources : [] });
+      { news: news.enabled ? news.feeds : [], calendar: calendar.enabled ? calendar.sources : [] },
+      tracking ? createSpotQuoteReader(tracking.readLatestTrade) : undefined);
     if (calendar.sync) stopCalendar = startCalendar(db, logger, calendar.sources, calendarReader(calendar.agent, calendar.fredApiKey), calendar.marketEvents);
     if (news.sync) stopNews = startNews(db, logger, news.feeds, newsReader(news.agent));
-    if (process.env.SETUP_WORKERS_ENABLED !== 'false') {
-      stopTracking = startSetupTracking(db, logger);
+    if (setupWorkersEnabled) {
       stopAnalysis = startSetupAnalysis(db, logger, process.env);
       stopTelegram = startSetupTelegram(db, pool, logger, telegram);
     }

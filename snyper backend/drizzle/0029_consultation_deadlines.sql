@@ -47,9 +47,7 @@ ALTER TABLE "consultations" ADD CONSTRAINT "consultations_lifecycle_valid" CHECK
     AND ("consultations"."completed_at" IS NULL OR "consultations"."completed_at" BETWEEN "consultations"."created_at" AND "consultations"."updated_at")
     AND ("consultations"."rejected_at" IS NULL OR "consultations"."rejected_at" BETWEEN "consultations"."created_at" AND "consultations"."updated_at")
     AND ("consultations"."cancelled_at" IS NULL OR "consultations"."cancelled_at" BETWEEN "consultations"."created_at" AND "consultations"."updated_at"));
---> statement-breakpoint
--- Give meetings that ended before rollout a full outcome review window.
-UPDATE consultations
+    UPDATE consultations
 SET status = 'AWAITING_OUTCOME',
     review_deadline_override_at = statement_timestamp() + interval '72 hours',
     updated_at = statement_timestamp()

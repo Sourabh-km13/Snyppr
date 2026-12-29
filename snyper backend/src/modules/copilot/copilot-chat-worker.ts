@@ -10,12 +10,14 @@ import type { Pool } from 'pg';
 import { createCopilotCheckpointer } from './copilot-checkpoint.ts';
 import type { EnabledCopilotConfig } from './copilot.config.ts';
 import { createCopilotChatProvider, moderateChatTurn, type CopilotChatProvider } from './copilot-chat-engine.ts';
-import { currentCopilotProfile, deleteConversation, finalizeTurn, markTurnWorking, updateTurnPhase, type TurnPhase } from './copilot-chat.service.ts';
+import { currentCopilotProfile, deleteConversation, finalizeTurn, markTurnWorking, notCareMessage, updateTurnPhase, type TurnPhase } from './copilot-chat.service.ts';
 import { runNextCopilotJob } from './copilot-worker.ts';
 import { findFeatureAccess } from '../entitlements/entitlement.repository.ts';
 import { copilotFeature } from './copilot.config.ts';
 import { getLearning } from './copilot-habits.ts';
-import { journalContext } from './copilot-journal-context.ts';
+import { createSnapshotReader, latestSpotQuote } from './copilot-market.ts';
+import { createFuturesReader } from './copilot-futures.ts';
+import { pendingCareActive } from './copilot.safety.ts';
 import { publicContext, type PublicDataFeeds } from './copilot-public-context.ts';
 import { lockCreditAccount } from './copilot-credits.ts';
 import { createKnowledgeRetriever, readLocalEmbeddings } from './copilot-semantic-knowledge.ts';
@@ -27,9 +29,14 @@ async function loadChatContext(db: Database, userId: string, chatId: string, pro
   onPhase: (phase: TurnPhase) => Promise<void>) {
   const [chat] = await db.select().from(copilotChats).where(and(eq(copilotChats.userId, userId), eq(copilotChats.id, chatId)));
   if (!chat) return;
-  const messages = (await db.select({ sequence: copilotMessages.sequence, role: copilotMessages.role, content: copilotMessages.content })
-    .from(copilotMessages).where(eq(copilotMessages.chatId, chatId)).orderBy(desc(copilotMessages.sequence)).limit(140))
+  const messages = (await db.select({ sequence: copilotMessages.sequence, role: copilotMessages.role,
+    content: copilotMessages.content, createdAt: copilotMessages.createdAt })
+    .from(copilotMessages).where(and(eq(copilotMessages.chatId, chatId), eq(copilotMessages.userId, userId), notCareMessage(db)))
+    .orderBy(desc(copilotMessages.sequence)).limit(140))
     .reverse().filter(message => message.sequence > chat.summarizedThrough);
+  if (pendingCareActive(chat.carePendingUntil)) {
+    return { history: messages.slice(-1), summary: '', carriedFrom: chat.carriedFrom, carePending: true };
+  }
   const [lastMeasured] = await db.select({ tokens: copilotTurns.inputTokens }).from(copilotTurns)
     .where(and(eq(copilotTurns.chatId, chatId), isNotNull(copilotTurns.inputTokens))).orderBy(desc(copilotTurns.createdAt)).limit(1);
   const bytes = Buffer.byteLength(JSON.stringify(messages), 'utf8');
@@ -54,12 +61,14 @@ async function loadChatContext(db: Database, userId: string, chatId: string, pro
   }
   if (Buffer.byteLength(JSON.stringify(history), 'utf8') > 36_000) throw new Error('Co-pilot context requires a new conversation');
   const combined = [chat.carriedContext, summary].filter(Boolean).join('\n\n');
-  return { history, summary: combined, carriedFrom: chat.carriedFrom };
+  return { history, summary: combined, carriedFrom: chat.carriedFrom, carePending: false };
 }
 
 export function startCopilotChatWorker(db: Database, pool: Pool, config: EnabledCopilotConfig, logger: Logger,
-  provider = createCopilotChatProvider(config), feeds: PublicDataFeeds = { news: [], calendar: [] }) {
+  provider = createCopilotChatProvider(config), feeds: PublicDataFeeds = { news: [], calendar: [] }, readQuote = latestSpotQuote) {
   const checkpointer = createCopilotCheckpointer(pool);
+  const readMarket = createSnapshotReader();
+  const readFutures = createFuturesReader();
   const retrieve = createKnowledgeRetriever(db, readLocalEmbeddings(process.env), () => logger.warn('Co-pilot local knowledge index unavailable'));
   let running: Promise<unknown> | undefined;
   const timer = setInterval(() => {
@@ -97,20 +106,15 @@ export function startCopilotChatWorker(db: Database, pool: Pool, config: Enabled
           if (!context) return;
           carriedFrom = context.carriedFrom;
           const learning = config.learningEnabled ? await getLearning(db, job.userId) : null;
-          result = await moderateChatTurn({ turnId: turn.id, chatId: job.chatId, provider, checkpointer, signal: activeSignal, retrieve,
+          result = await moderateChatTurn({ turnId: turn.id, chatId: job.chatId, provider, checkpointer, signal: activeSignal, retrieve, readQuote, readMarket, readFutures,
             readPublicData: (tool, text, asset) => publicContext(db, job.userId, feeds, tool, text, { asset }),
-            context: { profile: profile.answers, history: context.history, summary: context.summary, learnedFocus: learning?.focus ?? undefined,
+            context: { profile: profile.answers, history: context.history, summary: context.summary, carePending: context.carePending,
               learningEnabled: config.learningEnabled, preferences: learning?.preferences ?? [], onPhase },
-            async prepare(plan) {
-              if (!plan.intents.some(intent => intent === 'journal' || intent === 'performance' || intent === 'trade_review')) return;
-              await onPhase('using');
-              const text = context.history.at(-1)?.content ?? '';
-              if (plan.intents.includes('trade_review') && !/\b(?:last trade|my journal|recorded trade)\b/i.test(text)) return;
-              return journalContext(db, job.userId, text);
-            },
           });
         } finally { clearInterval(probe); }
         await finalizeTurn(db, job, turn.id, result, { profileRevision: profile.revision, carriedFrom });
+        logger.info({ state: result.state, reason: result.reason, durationMs: result.durationMs, firstTokenMs: result.firstTokenMs,
+          model: result.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens, execution: result.execution }, 'Co-pilot turn processed');
         const [activeChat] = await db.select({ id: copilotChats.id }).from(copilotChats).where(eq(copilotChats.id, job.chatId));
         if (!activeChat) await checkpointer.deleteThread(job.chatId);
       } catch {
@@ -137,6 +141,7 @@ export function startCopilotChatWorker(db: Database, pool: Pool, config: Enabled
         if (removed) await checkpointer.deleteThread(chat.id);
       }
       await db.delete(copilotReports).where(lt(copilotReports.createdAt, sql`statement_timestamp() - interval '7 days'`));
+      await db.update(copilotChats).set({ carePendingUntil: null }).where(lt(copilotChats.carePendingUntil, sql`statement_timestamp()`));
       await db.delete(copilotJournal).where(lt(copilotJournal.occurredAt, cutoff));
     })().catch(() => logger.warn('Co-pilot retention maintenance failed')).finally(() => { purging = undefined; });
   }, 60_000);

@@ -1,5 +1,5 @@
 {
-  "id": "407873c1-f6a4-4fd7-8353-ec22e6eb7a83",
+  "id": "409f25a3-db04-4892-902b-e8959cedf423",
   "prevId": "9e376443-3c64-4990-873d-5e02313876c1",
   "version": "7",
   "dialect": "postgresql",
@@ -486,7 +486,7 @@
       "checkConstraints": {
         "consultation_emails_event_valid": {
           "name": "consultation_emails_event_valid",
-          "value": "\"consultation_emails\".\"event\" IN ('SCHEDULED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'COMPLETED', 'DID_NOT_TAKE_PLACE', 'UNVERIFIED')"
+          "value": "\"consultation_emails\".\"event\" IN ('SCHEDULED', 'REJECTED', 'CANCELLED')"
         },
         "consultation_emails_attempts_valid": {
           "name": "consultation_emails_attempts_valid",
@@ -549,7 +549,7 @@
       "checkConstraints": {
         "consultation_notification_reads_event_valid": {
           "name": "consultation_notification_reads_event_valid",
-          "value": "\"consultation_notification_reads\".\"event\" IN ('SCHEDULED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'COMPLETED', 'DID_NOT_TAKE_PLACE', 'UNVERIFIED')"
+          "value": "\"consultation_notification_reads\".\"event\" IN ('SCHEDULED', 'REJECTED', 'CANCELLED')"
         }
       },
       "isRLSEnabled": false
@@ -660,36 +660,6 @@
         },
         "cancelled_at": {
           "name": "cancelled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "review_deadline_override_at": {
-          "name": "review_deadline_override_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expired_at": {
-          "name": "expired_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "did_not_take_place_at": {
-          "name": "did_not_take_place_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "did_not_take_place_reason": {
-          "name": "did_not_take_place_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "unverified_at": {
-          "name": "unverified_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -817,19 +787,19 @@
       "checkConstraints": {
         "consultations_status_valid": {
           "name": "consultations_status_valid",
-          "value": "\"consultations\".\"status\" IN ('REQUESTED', 'SCHEDULED', 'REJECTED', 'COMPLETED', 'CANCELLED', 'AWAITING_OUTCOME', 'EXPIRED', 'DID_NOT_TAKE_PLACE', 'UNVERIFIED')"
+          "value": "\"consultations\".\"status\" IN ('REQUESTED', 'SCHEDULED', 'REJECTED', 'COMPLETED', 'CANCELLED')"
         },
         "consultations_operator_valid": {
           "name": "consultations_operator_valid",
-          "value": "(\"consultations\".\"admin_id\" IS NULL) = (\"consultations\".\"status\" IN ('REQUESTED', 'EXPIRED'))"
+          "value": "(\"consultations\".\"admin_id\" IS NULL) = (\"consultations\".\"status\" = 'REQUESTED')"
         },
         "consultations_meeting_valid": {
           "name": "consultations_meeting_valid",
-          "value": "\n    CASE WHEN \"consultations\".\"status\" IN ('SCHEDULED', 'COMPLETED', 'CANCELLED', 'AWAITING_OUTCOME', 'DID_NOT_TAKE_PLACE', 'UNVERIFIED') THEN\n      \"consultations\".\"start_at\" IS NOT NULL AND \"consultations\".\"end_at\" IS NOT NULL AND \"consultations\".\"duration_minutes\" IS NOT NULL\n      AND \"consultations\".\"meeting_url\" IS NOT NULL AND \"consultations\".\"scheduled_at\" IS NOT NULL\n      AND \"consultations\".\"duration_minutes\" IN (15, 30, 45, 60, 90)\n      AND \"consultations\".\"end_at\" = \"consultations\".\"start_at\" + \"consultations\".\"duration_minutes\" * interval '1 minute'\n      AND \"consultations\".\"start_at\" > \"consultations\".\"scheduled_at\"\n      AND \"consultations\".\"meeting_url\" ~ '^https://meet[.]google[.]com/[a-z]{3}-[a-z]{4}-[a-z]{3}$'\n    ELSE \"consultations\".\"start_at\" IS NULL AND \"consultations\".\"end_at\" IS NULL AND \"consultations\".\"duration_minutes\" IS NULL\n      AND \"consultations\".\"meeting_url\" IS NULL AND \"consultations\".\"scheduled_at\" IS NULL END"
+          "value": "\n    CASE WHEN \"consultations\".\"status\" IN ('SCHEDULED', 'COMPLETED', 'CANCELLED') THEN\n      \"consultations\".\"start_at\" IS NOT NULL AND \"consultations\".\"end_at\" IS NOT NULL AND \"consultations\".\"duration_minutes\" IS NOT NULL\n      AND \"consultations\".\"meeting_url\" IS NOT NULL AND \"consultations\".\"scheduled_at\" IS NOT NULL\n      AND \"consultations\".\"duration_minutes\" IN (15, 30, 45, 60, 90)\n      AND \"consultations\".\"end_at\" = \"consultations\".\"start_at\" + \"consultations\".\"duration_minutes\" * interval '1 minute'\n      AND \"consultations\".\"start_at\" > \"consultations\".\"scheduled_at\"\n      AND \"consultations\".\"meeting_url\" ~ '^https://meet[.]google[.]com/[a-z]{3}-[a-z]{4}-[a-z]{3}$'\n    ELSE \"consultations\".\"start_at\" IS NULL AND \"consultations\".\"end_at\" IS NULL AND \"consultations\".\"duration_minutes\" IS NULL\n      AND \"consultations\".\"meeting_url\" IS NULL AND \"consultations\".\"scheduled_at\" IS NULL END"
         },
         "consultations_lifecycle_valid": {
           "name": "consultations_lifecycle_valid",
-          "value": "\n    (\"consultations\".\"expired_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'EXPIRED')\n    AND (\"consultations\".\"did_not_take_place_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'DID_NOT_TAKE_PLACE')\n    AND (\"consultations\".\"did_not_take_place_reason\" IS NOT NULL) = (\"consultations\".\"status\" = 'DID_NOT_TAKE_PLACE')\n    AND (\"consultations\".\"unverified_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'UNVERIFIED')\n    AND (\"consultations\".\"did_not_take_place_reason\" IS NULL OR length(btrim(\"consultations\".\"did_not_take_place_reason\")) BETWEEN 1 AND 500)\n    AND (\"consultations\".\"expired_at\" IS NULL OR \"consultations\".\"expired_at\" BETWEEN \"consultations\".\"created_at\" + interval '48 hours' AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"did_not_take_place_at\" IS NULL OR \"consultations\".\"did_not_take_place_at\" BETWEEN \"consultations\".\"end_at\" AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"unverified_at\" IS NULL OR \"consultations\".\"unverified_at\" BETWEEN\n      coalesce(\"consultations\".\"review_deadline_override_at\", \"consultations\".\"end_at\" + interval '72 hours') AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"completed_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'COMPLETED')\n    AND (\"consultations\".\"rejected_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'REJECTED')\n    AND (\"consultations\".\"cancelled_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'CANCELLED')\n    AND (\"consultations\".\"rejection_reason\" IS NOT NULL) = (\"consultations\".\"status\" = 'REJECTED')\n    AND (\"consultations\".\"cancellation_reason\" IS NOT NULL) = (\"consultations\".\"status\" = 'CANCELLED')\n    AND (\"consultations\".\"rejection_reason\" IS NULL OR length(btrim(\"consultations\".\"rejection_reason\")) BETWEEN 1 AND 500)\n    AND (\"consultations\".\"cancellation_reason\" IS NULL OR length(btrim(\"consultations\".\"cancellation_reason\")) BETWEEN 1 AND 500)\n    AND (\"consultations\".\"completed_at\" IS NULL OR \"consultations\".\"completed_at\" >= \"consultations\".\"end_at\")\n    AND (\"consultations\".\"cancelled_at\" IS NULL OR \"consultations\".\"cancelled_at\" >= \"consultations\".\"scheduled_at\")\n    AND \"consultations\".\"updated_at\" >= \"consultations\".\"created_at\"\n    AND (\"consultations\".\"scheduled_at\" IS NULL OR \"consultations\".\"scheduled_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"completed_at\" IS NULL OR \"consultations\".\"completed_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"rejected_at\" IS NULL OR \"consultations\".\"rejected_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"cancelled_at\" IS NULL OR \"consultations\".\"cancelled_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")"
+          "value": "\n    (\"consultations\".\"completed_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'COMPLETED')\n    AND (\"consultations\".\"rejected_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'REJECTED')\n    AND (\"consultations\".\"cancelled_at\" IS NOT NULL) = (\"consultations\".\"status\" = 'CANCELLED')\n    AND (\"consultations\".\"rejection_reason\" IS NOT NULL) = (\"consultations\".\"status\" = 'REJECTED')\n    AND (\"consultations\".\"cancellation_reason\" IS NOT NULL) = (\"consultations\".\"status\" = 'CANCELLED')\n    AND (\"consultations\".\"rejection_reason\" IS NULL OR length(btrim(\"consultations\".\"rejection_reason\")) BETWEEN 1 AND 500)\n    AND (\"consultations\".\"cancellation_reason\" IS NULL OR length(btrim(\"consultations\".\"cancellation_reason\")) BETWEEN 1 AND 500)\n    AND (\"consultations\".\"completed_at\" IS NULL OR \"consultations\".\"completed_at\" >= \"consultations\".\"end_at\")\n    AND (\"consultations\".\"cancelled_at\" IS NULL OR \"consultations\".\"cancelled_at\" >= \"consultations\".\"scheduled_at\")\n    AND \"consultations\".\"updated_at\" >= \"consultations\".\"created_at\"\n    AND (\"consultations\".\"scheduled_at\" IS NULL OR \"consultations\".\"scheduled_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"completed_at\" IS NULL OR \"consultations\".\"completed_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"rejected_at\" IS NULL OR \"consultations\".\"rejected_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")\n    AND (\"consultations\".\"cancelled_at\" IS NULL OR \"consultations\".\"cancelled_at\" BETWEEN \"consultations\".\"created_at\" AND \"consultations\".\"updated_at\")"
         }
       },
       "isRLSEnabled": false
@@ -887,6 +857,12 @@
         "carried_from": {
           "name": "carried_from",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "care_pending_until": {
+          "name": "care_pending_until",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
