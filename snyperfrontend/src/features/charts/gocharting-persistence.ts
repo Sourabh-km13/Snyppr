@@ -2,6 +2,7 @@ import type { ChartApi, LineToolsState } from './gocharting-loader';
 import type { Market } from './market-domain';
 
 const MAX_SIZE = 500_000;
+export const chartDisplayTimeZone = 'Asia/Kolkata';
 
 export function preferenceKey(userId: string | undefined, market: Market, mode: 'chart' | 'admin') {
   return `snyppr:gocharting:v1:${userId ?? 'guest'}:${mode}:${market.symbol}`;
@@ -18,6 +19,32 @@ export function writePreference(key: string, value: unknown) {
   const serialized = JSON.stringify(value);
   if (!serialized || serialized.length > MAX_SIZE) throw new Error('The saved chart exceeds the local storage limit.');
   localStorage.setItem(key, serialized);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function readChartLayout(key: string): unknown {
+  const saved = readPreference(key + ':layout');
+  if (!isRecord(saved)) return saved;
+  if (saved.kind === 'snyppr-chart-layout') return saved.snapshot;
+  if (saved.kind !== 'gocharting-layout' || saved.version !== 1 || !Array.isArray(saved.charts)) return saved;
+
+  // Legacy layouts captured the old UTC display default. Leave exchange metadata alone.
+  for (const pane of saved.charts) {
+    if (!isRecord(pane)) continue;
+    const settings = [pane.settings, isRecord(pane.config) ? pane.config.settings : undefined];
+    for (const entry of settings) {
+      if (isRecord(entry) && entry.zone === 'Etc/UTC') entry.zone = chartDisplayTimeZone;
+    }
+  }
+  return saved;
+}
+
+export function writeChartLayout(key: string, snapshot: unknown) {
+  // Keep timezone choices made after the default changed, including an explicit UTC choice.
+  writePreference(key + ':layout', { kind: 'snyppr-chart-layout', snapshot });
 }
 
 export function validateLineTools(value: unknown): LineToolsState | undefined {
