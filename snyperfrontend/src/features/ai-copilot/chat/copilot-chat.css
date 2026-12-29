@@ -77,7 +77,8 @@
 :is(.copilot-history, .copilot-history-drawer-body) > header button {
   width: 100%; justify-content: flex-start; font-size: .875rem; font-weight: 550; color: var(--desk-text); padding-inline: .75rem;
 }
-.copilot-history-list { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+/* Keep the absolutely positioned screen-reader timestamps inside the history scroller. */
+.copilot-history-list { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .copilot-history-list p { color: var(--desk-muted); font-size: .75rem; padding-inline: .75rem; }
 .copilot-history-label { margin-block: 1.25rem .5rem; font-weight: 500; }
 .copilot-history-list nav > div:first-child .copilot-history-label { margin-block-start: .25rem; }
@@ -130,6 +131,7 @@
 .copilot-thread[data-empty='true'] .copilot-thread-body { justify-content: safe center; overflow: auto; padding-block: 1.5rem; }
 .copilot-transcript-wrap { flex: 1; min-height: 0; position: relative; }
 .copilot-transcript {
+  position: relative;
   height: 100%; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges;
   scrollbar-width: thin; scrollbar-color: var(--desk-border) transparent;
   mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent);
