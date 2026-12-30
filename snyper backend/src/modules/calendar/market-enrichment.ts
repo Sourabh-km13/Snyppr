@@ -190,12 +190,10 @@ export function enrichMarketEvents<T extends EnrichableMarketRow>(rows: T[], off
   });
 }
 
-export function activeMarketFigureStreams(rows: EnrichableMarketRow[], official: EventRow[], sources: Source[], now: Date) {
-  const streams = new Set<Measure>();
-  for (const row of enrichMarketEvents(rows, official, sources, now)) {
+export function marketFigureWindows(rows: EnrichableMarketRow[], official: EventRow[], sources: Source[], now: Date) {
+  return enrichMarketEvents(rows, official, sources, now).flatMap(row => {
     const window = row.enrichment.trackingWindow;
     const measure = marketMapping(row.currency, row.title)?.measure;
-    if (window && measure && Date.parse(window.from) <= +now && +now < Date.parse(window.to)) streams.add(measureStream(measure));
-  }
-  return streams;
+    return window && measure ? [{ stream: measureStream(measure), from: Date.parse(window.from), to: Date.parse(window.to) }] : [];
+  });
 }

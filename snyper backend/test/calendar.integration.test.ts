@@ -20,7 +20,7 @@ import { createCalendarRouter } from '../src/modules/calendar/calendar.routes.ts
 import type { Release } from '../src/modules/calendar/catalogue.ts';
 import { isoDay, plusDays } from '../src/modules/calendar/dates.ts';
 import { UpstreamError } from '../src/modules/calendar/reader.ts';
-import { startCalendar, syncDue } from '../src/modules/calendar/sync.service.ts';
+import { nextCalendarWake, startCalendar, syncDue } from '../src/modules/calendar/sync.service.ts';
 import { useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
@@ -386,6 +386,27 @@ test('the calendar worker imports weekly forecasts at startup without a read req
   } finally {
     await stop();
   }
+  const [forecast] = await db.select().from(state).where(eq(state.stream, 'forexfactory'));
+  assert.ok(forecast?.lastSuccess);
+  assert.equal(await nextCalendarWake(db, [], true), +forecast.nextDueAt);
+  let requests = 0;
+  const rateLimited = async () => {
+    requests++;
+    throw new UpstreamError('http_429', 2 * 3_600_000);
+  };
+  // A subsequent pass, even after a restart, must honor the provider's saved deadline.
+  await syncDue(db, logger, [], rateLimited, signal, true);
+  assert.equal(requests, 0);
+  await db.update(state).set({ nextDueAt: new Date(0) }).where(eq(state.stream, 'forexfactory'));
+  const attemptedAt = Date.now();
+  assert.equal(await syncDue(db, logger, [], rateLimited, signal, true), false);
+  const [limited] = await db.select().from(state).where(eq(state.stream, 'forexfactory'));
+  assert.equal(limited?.failure, 'http_429');
+  assert.deepEqual(limited.lastSuccess, forecast.lastSuccess);
+  assert.ok(+limited.nextDueAt >= attemptedAt + 2 * 3_600_000);
+  assert.equal(await nextCalendarWake(db, [], true), +limited.nextDueAt);
+  assert.equal(await syncDue(db, logger, [], rateLimited, signal, true), true);
+  assert.equal(requests, 1);
 });
 
 test('release-window claims accelerate healthy streams without bypassing leases or provider backoff', async () => {
@@ -420,6 +441,12 @@ test('a verified high-impact release advances its official figure stream and imp
     sourceDate: day, scheduledAt, status: 'scheduled', referencePeriod: period }).returning();
   await db.insert(marketEvents).values({ occurrenceKey: 'fast-market-cpi-fixture', title: 'CPI y/y', currency: 'GBP',
     impact: 'high', scheduledAt, forecast: '2.1%' });
+  const beforeWindow = new Date(+scheduledAt + 10 * 60_000);
+  assert.equal(await nextCalendarWake(db, ['ons'], true, beforeWindow), +scheduledAt + 15 * 60_000);
+  assert.equal(await nextCalendarWake(db, ['ons'], true, new Date(+scheduledAt + 76 * 60_000)), +due);
+  await db.update(state).set({ failure: 'http_429' }).where(eq(state.stream, 'D7G7'));
+  assert.equal(await nextCalendarWake(db, ['ons'], true, new Date(now)), +due);
+  await db.update(state).set({ failure: null }).where(eq(state.stream, 'D7G7'));
   const requested: string[] = [];
   const collect = (actual: string) => syncDue(db, logger, ['ons'], async stream => {
     requested.push(stream);

@@ -12,7 +12,7 @@ import { parseFred, reviewedBlsDates, validateFredReferencePeriod } from '../src
 import { calendarReader, transportDetail, UpstreamError, type FredResponses } from '../src/modules/calendar/reader.ts';
 import { schedule, streamsFor } from '../src/modules/calendar/sync.service.ts';
 import { parseForexFactory } from '../src/modules/calendar/forexfactory.ts';
-import { activeMarketFigureStreams, enrichMarketEvents, forecastSurprise } from '../src/modules/calendar/market-enrichment.ts';
+import { enrichMarketEvents, forecastSurprise, marketFigureWindows } from '../src/modules/calendar/market-enrichment.ts';
 
 const now = new Date('2026-12-12T00:00Z');
 
@@ -79,11 +79,11 @@ test('market enrichment matches currency, indicator and exact official occurrenc
   const high = { ...row, impact: 'high' as const };
   const nextDay = new Date(+scheduledAt + 86_400_000);
   assert.equal(enrichMarketEvents([high], [official], ['fred'], nextDay)[0]?.enrichment.trackingWindow?.from, nextDay.toISOString());
-  assert.deepEqual([...activeMarketFigureStreams([high], [official], ['fred'], nextDay)], ['CUUR0000SA0']);
-  assert.equal(activeMarketFigureStreams([high], [official], ['fred'], new Date(+nextDay - 1)).size, 0);
-  assert.equal(activeMarketFigureStreams([high], [official], ['fred'], new Date(+nextDay + 3_600_000)).size, 0);
-  assert.equal(activeMarketFigureStreams([high], [official, { ...official, id: 'ambiguous' }], ['fred'], nextDay).size, 0);
-  assert.equal(activeMarketFigureStreams([{ ...high, impact: 'medium' }], [official], ['fred'], nextDay).size, 0);
+  assert.deepEqual(marketFigureWindows([high], [official], ['fred'], nextDay), [
+    { stream: 'CUUR0000SA0', from: +nextDay, to: +nextDay + 3_600_000 },
+  ]);
+  assert.deepEqual(marketFigureWindows([high], [official, { ...official, id: 'ambiguous' }], ['fred'], nextDay), []);
+  assert.deepEqual(marketFigureWindows([{ ...high, impact: 'medium' }], [official], ['fred'], nextDay), []);
   assert.equal(forecastSurprise('125', '0.12M', 'thousand jobs'), '+5K');
   assert.equal(forecastSurprise('125', '120%', 'thousand jobs'), null);
   assert.equal(forecastSurprise('2.4', '<2.50%', '%'), null);
