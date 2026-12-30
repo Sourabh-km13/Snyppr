@@ -157,7 +157,7 @@ function DailyReleases({ now, zone }: { now: number; zone: string }) {
     <header className="mc-panel-head"><div><h2>Today's releases</h2><p className="mc-muted">{releaseCount !== null && `${releaseCount} listed · `}{zone}</p></div>
       <Link className="mc-control" to="/calendar">Full calendar <ArrowRight size={16} aria-hidden /></Link>
     </header>
-    {marketData ? <MarketForecasts embedded data={marketData} events={marketEvents} zone={zone} today={today} now={now} todayJump={0}
+    {marketData ? <MarketForecasts embedded showMissingPublisher data={marketData} events={marketEvents} zone={zone} today={today} now={now} todayJump={0}
       pending={market.isPending} error={market.isError ? marketError(market.error) : null} filtersActive={false}
       retry={() => { void market.refetch(); }} /> : <>
       {market.isPending ? <p className="mc-placeholder" role="status">Loading market releases…</p> : <>
@@ -231,7 +231,6 @@ function NewsWorkspace({ userId }: { userId: string }) {
     {!data && query.isError && error}
     <section className="mc-panel news-archive" aria-labelledby="news-archive-title">
     <header className="mc-panel-head"><div><h2 id="news-archive-title">Publisher headlines</h2>{todayCount !== undefined && <p className="mc-muted">{todayCount} {todayCount === 1 ? 'headline' : 'headlines'} today · {zone}</p>}</div>
-      <a className="mc-control" href="https://www.forexfactory.com/news" target="_blank" rel="noreferrer">Forex Factory news <ArrowUpRight size={16} aria-hidden /></a>
     </header>
     <div className="news-toolbar">
       <div className="news-filter"><label className="news-filter-label" htmlFor="news-source-filter">Source</label>
