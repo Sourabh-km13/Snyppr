@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronDown, Copy, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../state/useAuthStore';
@@ -204,10 +204,25 @@ function ChatbotSession({ identity }: { identity: string }) {
     };
   }, [open]);
 
-  function minimize() {
-    restoreLauncherFocus.current = true;
+  function minimize(restoreFocus = true) {
+    restoreLauncherFocus.current = restoreFocus;
     updateSession({ ...session, open: false });
   }
+
+  const minimizeFromOutside = useEffectEvent(() => minimize(false));
+
+  useEffect(() => {
+    if (!open) return;
+    const widget = widgetRef.current;
+    if (!widget) return;
+
+    const onDocumentClick = (event: MouseEvent) => {
+      if (!event.composedPath().includes(widget)) minimizeFromOutside();
+    };
+
+    document.addEventListener('click', onDocumentClick, true);
+    return () => document.removeEventListener('click', onDocumentClick, true);
+  }, [open]);
 
   function onWidgetKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (open && event.key === 'Escape' && !event.nativeEvent.isComposing) {
@@ -329,7 +344,7 @@ function ChatbotSession({ identity }: { identity: string }) {
               type="button"
               aria-label="Minimize chat"
               title="Minimize chat"
-              onClick={minimize}
+              onClick={() => minimize()}
               className="landing-chat__tool"
             >
               <ChevronDown aria-hidden="true" size={20} />
