@@ -21,7 +21,7 @@ All paths below are relative to `/api/v1/setups` and require a valid access toke
 | `GET /telegram/status` | Configuration, account eligibility, connection state, saved preference, effective delivery, and an opaque session context |
 | `POST /telegram/link-challenges` | `{}` returns `201` with `challengeId`, `expiresAt` and `startUrl` |
 | `POST /telegram/link-challenges/:id/confirm` | `{ code: "00000000" }` verifies the chat and returns status with alerts initially off |
-| `PATCH /telegram/preferences` | `{ enabled: boolean }` saves consent and returns status |
+| `PATCH /telegram/preferences` | `{ enabled: boolean }` saves consent and returns status. A verified, reachable chat can opt back in while delivery is unavailable. |
 | `POST /telegram/unlink` | `{}` disconnects the chat, revokes pending proof and returns `{ linked: false }` |
 | `POST /telegram/link` | Returns `409 TELEGRAM_UPGRADE_REQUIRED` for the retired one-step link |
 
@@ -49,7 +49,7 @@ The worker persists the last accepted aggregate trade ID per setup. It can repai
 
 ## Telegram setup alerts
 
-Any active signed-in account can use **Telegram alerts** at `/settings/telegram`. Open the one-time link, tap **Start** in a private chat, and enter the eight-digit code in the Snyper session that created the link. The link and code expire together 10 minutes after issuance. Turn on **Setup alerts** separately. Sending `/stop`, opting out in Snyper, disconnecting, or blocking the bot suppresses outstanding unsent alerts. After a block, unblock the bot and disconnect and verify the chat again.
+Any active signed-in account can use **Telegram alerts** at `/settings/telegram`. Open the one-time link, tap **Start** in a private chat, and enter the eight-digit code in the Snyper session that created the link. The link and code expire together 10 minutes after issuance. Turn on **Setup alerts** separately. Sending `/stop`, opting out in Snyper, disconnecting, or blocking the bot suppresses outstanding unsent alerts. After a block, unblock the bot and use **Verify again** to start a new verification. A saved chat that requires reverification uses the same recovery action.
 
 **Approve and publish** creates one durable alert per verified, opted-in, active account in the release transaction. Alerts contain the pair and a **View setup** button to `/dashboard?pair=<symbol>&source=telegram`. The destination restores the chart after sign-in. The user clicks the regular setup check or opens a setup they already unlocked. Existing credits, subscription access and setup authorization apply. The message carries no setup identifier or trading levels.
 
@@ -59,11 +59,13 @@ Telegram JSON writes require the `X-Telegram-Context` from the current session's
 
 ### Configuration and operation
 
-1. Apply `0017_setup_telegram_verification` with `npm run db:migrate` before enabling Telegram. Deploy the matching API and frontend together. Stop any old Telegram worker first. The migration preserves release history and terminal delivery outcomes, removes legacy proof tokens, suppresses pending legacy jobs and quarantines legacy in-flight jobs. An old chat requires verification and fresh consent.
+1. Apply `0019_setup_telegram_verification` with `npm run db:migrate` before enabling Telegram. Deploy the matching API and frontend together. Stop any old Telegram worker first. The migration preserves release history and terminal delivery outcomes, removes legacy proof tokens, suppresses pending legacy jobs and quarantines legacy in-flight jobs. An old chat requires verification and fresh consent.
 2. Create a dedicated business-owned bot in BotFather. Enter its backend-only `SETUP_TELEGRAM_BOT_TOKEN` and `SETUP_TELEGRAM_BOT_USERNAME` without `@`. The optional `SETUP_TELEGRAM_BOT_ID` pins the numeric identity.
 3. Set `SETUP_TELEGRAM_LINK_ORIGIN` to the public HTTPS workspace origin. Generate a separate `SETUP_TELEGRAM_LINK_SECRET` in backend secret management with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. The service derives separate proof, rate-limit and session context keys from it.
 4. Set `SETUP_TELEGRAM_ENABLED=true` and restart. Keep one always-on setup worker with HTTPS egress and an exclusive polling connection. Disable setup workers on secondary API processes. Startup checks the bot identity and webhook state, and the worker holds a PostgreSQL advisory lock. Verify that the deployment's trusted client IP policy matches the browser rate limits. For a live smoke test, use an isolated bot and consenting test accounts.
 5. Use `SETUP_TELEGRAM_SEND_PAUSED=true` to pause alert delivery while keeping verification, setup tracking and analysis available. Disable Telegram with `SETUP_TELEGRAM_ENABLED=false` to stop Telegram network calls and new alert jobs. Existing linked accounts can still disable or disconnect. Investigate database or provider errors through the aggregate delivery summaries and release history. Avoid replaying uncertain attempts.
+
+The API reports linking unavailable before the first successful bot verification and after a graceful worker stop. A replacement process waits for the advisory lock and verifies the bot before resuming. Poll authorization and ownership conflicts stop that worker cycle and trigger reverification. Monitor the worker heartbeat and job outcomes separately from `/health`, which only tests API and database connectivity. See [market data and Telegram rollout](MARKET_DATA_ROLLOUT.md) for the Vercel and Render checks.
 
 Proof records are deleted when consumed, disconnected, or expired at the next retention sweep. Rate events last one hour, update deduplication keys 48 hours, terminal deliveries 30 days and minimal consent records 90 days. Terminal outcomes discard their recipient chat snapshot. The database cascades Telegram associations, challenges, audit entries and jobs on account deletion. Telegram keeps its copy of messages under its own controls. Restart after rotating a token or link secret, and block delivery until the expected bot and current consent have been reconciled following any restore.
 

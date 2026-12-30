@@ -11,7 +11,7 @@ export const signupGrantLifetimeMs = 10 * 60 * 1_000;
 
 export function createSignupService(db: Database, otp: ReturnType<typeof createOtpService>, clock: () => Date,
   startSignupSession: SessionService['startSignupSession']) {
-  function verifyEmail(email: string, code: string, ip: string) {
+  function verifyEmail(email: string, code: string, ip: string, showDetails = false) {
     return otp.useCode('SIGNUP', email, code, ip, async (tx, challenge, now) => {
       if (await findAccountByEmail(tx, challenge.email)) return null;
       const grant = createOpaqueToken();
@@ -20,7 +20,7 @@ export function createSignupService(db: Database, otp: ReturnType<typeof createO
         expiresAt: new Date(now.getTime() + signupGrantLifetimeMs),
       });
       return grant;
-    });
+    }, showDetails);
   }
 
   async function completeSignup(grant: string | undefined, input: { fullName: string; phone: string; password: string }) {

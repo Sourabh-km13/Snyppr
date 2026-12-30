@@ -166,7 +166,6 @@ export default function PrivacyPage() {
                 {/* Footer links */}
                 <div className="flex flex-wrap justify-center gap-4 pt-6 text-xs text-[var(--text-muted)] border-t border-[var(--border-subtle)]">
                     <Link to="/terms" className="hover:text-[var(--brand-primary)] transition-colors">Terms & Conditions</Link>
-                    <Link to="/refund" className="hover:text-[var(--brand-primary)] transition-colors">Refund Policy</Link>
                     <Link to="/contact-us" className="hover:text-[var(--brand-primary)] transition-colors">Contact Us</Link>
                 </div>
             </main>

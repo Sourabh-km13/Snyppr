@@ -1,4 +1,4 @@
-import { catalogue, cpiChanges, measures, publishers, type EventRow, type Measure, type Source } from './catalogue.ts';
+import { catalogue, cpiChanges, figurePublicationDelay, measures, measureStream, publishers, type EventRow, type Measure, type Series, type Source } from './catalogue.ts';
 import type { MarketRow } from './forexfactory.ts';
 
 type PublisherLink = { institution: string; url: string; notice: string };
@@ -47,6 +47,7 @@ register('USD', ['NAHB Housing Market Index'], link('National Association of Hom
 register('USD', ['Pending Home Sales m/m', 'Existing Home Sales'], link('National Association of Realtors', 'https://www.nar.realtor/press-releases/nar-statistical-news-release-schedule'));
 register('USD', ['Prelim UoM Consumer Sentiment', 'Revised UoM Consumer Sentiment', 'Prelim UoM Inflation Expectations', 'Revised UoM Inflation Expectations'], link('University of Michigan Surveys of Consumers', 'https://www.sca.isr.umich.edu/'));
 register('USD', ['CB Leading Index m/m'], link('The Conference Board', 'https://www.conference-board.org/topics/business-cycle-indicators/'));
+register('USD', ['Chicago PMI'], link('ISM Chicago', 'https://chicago.ismworld.org/news-publications/reports/research-survey'));
 
 register('GBP', ['CPI y/y'], publishers.ons, 'D7G7');
 register('GBP', ['Core CPI y/y'], publishers.ons, 'DKO8');
@@ -54,6 +55,7 @@ register('GBP', ['CPI m/m'], publishers.ons, 'D7OE');
 register('GBP', ['PPI Input m/m', 'PPI Output m/m', 'RPI y/y', 'GDP m/m', 'Prelim GDP q/q', 'Final GDP q/q', 'Retail Sales m/m', 'Unemployment Rate', 'Average Earnings Index 3m/y', 'Claimant Count Change', 'HMRC Payrolls Change', 'Manufacturing Production m/m', 'Industrial Production m/m', 'Goods Trade Balance', 'Current Account', 'HPI y/y'], publishers.ons);
 register('GBP', ['Official Bank Rate', 'MPC Official Bank Rate Votes', 'Monetary Policy Summary', 'BOE Inflation Letter'], publishers.boe);
 register('GBP', ['Rightmove HPI m/m'], link('Rightmove', 'https://www.rightmove.co.uk/news/house-price-index/'));
+register('GBP', ['Nationwide HPI m/m'], link('Nationwide', 'https://www.nationwide.co.uk/house-price-index/'));
 register('GBP', ['CB Leading Index m/m'], link('The Conference Board', 'https://www.conference-board.org/topics/business-cycle-indicators/uk/'));
 register('GBP', ['GfK Consumer Confidence'], link('GfK / NIQ', 'https://nielseniq.com/global/en/landing-page/consumer-confidence-barometer/'));
 register('EUR', ['CPI Flash Estimate y/y', 'Core CPI Flash Estimate y/y', 'Final CPI y/y', 'Final Core CPI y/y', 'Prelim Flash GDP q/q', 'Flash GDP q/q', 'Revised GDP q/q', 'Unemployment Rate', 'Industrial Production m/m', 'Retail Sales m/m', 'Trade Balance'], publishers.eurostat);
@@ -64,6 +66,8 @@ register('EUR', ['German ifo Business Climate'], link('ifo Institute', 'https://
 register('EUR', ['Italian Trade Balance'], link('Istat', 'https://www.istat.it/en/'));
 register('EUR', ['EU Economic Summit'], link('European Council', 'https://www.consilium.europa.eu/en/meetings/calendar/'));
 register('EUR', ['Belgian NBB Business Climate'], link('National Bank of Belgium', 'https://www.nbb.be/en/about-national-bank/practical-information/nbb-surveys'));
+register('EUR', ['Spanish Flash CPI y/y'], link('Instituto Nacional de Estadística', 'https://www.ine.es/en/prensa/ipc_prensa_en.htm'));
+register('CHF', ['KOF Economic Barometer'], link('KOF Swiss Economic Institute', 'https://kof.ethz.ch/en/forecasts-and-indicators/indicators/kof-economic-barometer.html'));
 register('CAD', ['Overnight Rate', 'BOC Rate Statement', 'BOC Monetary Policy Report', 'BOC Press Conference'], publishers.boc);
 register('CAD', ['CPI m/m', 'CPI y/y', 'Core CPI m/m', 'Median CPI y/y', 'Trimmed CPI y/y', 'Common CPI y/y', 'GDP m/m', 'Employment Change', 'Unemployment Rate', 'Retail Sales m/m', 'Core Retail Sales m/m', 'Manufacturing Sales m/m', 'Wholesale Sales m/m', 'Trade Balance', 'Current Account', 'IPPI m/m', 'RMPI m/m', 'Foreign Securities Purchases', 'Building Permits m/m'],
   link('Statistics Canada', 'https://www.statcan.gc.ca/en/bcp/daily-key-data-tables'));
@@ -134,32 +138,48 @@ export function forecastSurprise(actual: string, forecast: string | null, unit: 
 
 // Reconcile at read time from committed snapshots. New figures and revisions appear automatically,
 // including on forecast rows imported before the enrichment feature was enabled.
-export function enrichMarketEvents<T extends Pick<MarketRow, 'currency' | 'title' | 'scheduledAt' | 'forecast'>>(rows: T[], official: EventRow[], sources: Source[], now: Date) {
+type EnrichableMarketRow = Pick<MarketRow, 'currency' | 'title' | 'scheduledAt' | 'forecast'> & Partial<Pick<MarketRow, 'impact'>>;
+const trackingDuration = 60 * 60_000;
+
+export function enrichMarketEvents<T extends EnrichableMarketRow>(rows: T[], official: EventRow[], sources: Source[], now: Date) {
   const enabled = new Set(sources);
   const byOccurrence = new Map<string, EventRow[]>();
+  const publisherByTitle = new Map<string, PublisherLink | null>();
   for (const row of official) {
     if (!row.scheduledAt || !enabled.has(row.source as Source)) continue;
-    const occurrence = `${row.seriesKey}:${row.scheduledAt.toISOString()}`;
+    const instant = row.scheduledAt.toISOString();
+    const occurrence = `${row.seriesKey}:${instant}`;
     const matches = byOccurrence.get(occurrence) ?? [];
     matches.push(row);
     byOccurrence.set(occurrence, matches);
+    if (row.status !== 'scheduled' || !Object.hasOwn(catalogue, row.seriesKey)) continue;
+    const series = catalogue[row.seriesKey as Series];
+    if (series.source !== row.source) continue;
+    const publisher = publishers[series.source];
+    const sourceKey = `${instant}:${key(publisher.currency, series.title)}`;
+    publisherByTitle.set(sourceKey, publisherByTitle.has(sourceKey) ? null : link(publisher.institution, publisher.url, publisher.notice));
   }
   return rows.map(row => {
     const mapping = marketMapping(row.currency, row.title);
-    const source = mapping?.source ?? null;
+    const source = mapping?.source ?? publisherByTitle.get(`${row.scheduledAt.toISOString()}:${key(row.currency, row.title)}`) ?? null;
     const empty = { source, actual: null, officialPrevious: null, revisedPrevious: null, surprise: null,
-      referencePeriod: null, asOf: null, preliminary: null, figureUrl: null, calculated: false };
-    if (!mapping) return { ...row, enrichment: { ...empty, status: 'unmapped' as const } };
-    if (!mapping.measure) return { ...row, enrichment: { ...empty, status: 'source_only' as const } };
+      referencePeriod: null, asOf: null, preliminary: null, figureUrl: null, calculated: false, trackingWindow: null };
+    if (!mapping?.measure) return { ...row, enrichment: { ...empty, status: source ? 'source_only' as const : 'unmapped' as const } };
     const measure = measures[mapping.measure];
     const publisher = catalogue[measure.series].source;
-    const base = { ...empty, figureUrl: measure.url };
     const candidates = byOccurrence.get(`${measure.series}:${row.scheduledAt.toISOString()}`) ?? [];
     const match = candidates.length === 1 && candidates[0]?.source === publisher ? candidates[0] : undefined;
-    const value = match?.status === 'scheduled' && match.referencePeriod ? match.observations[mapping.measure] : undefined;
+    const verified = match?.status === 'scheduled' && !!match.referencePeriod;
+    const starts = row.scheduledAt.getTime() + figurePublicationDelay(mapping.measure);
+    const ends = starts + trackingDuration;
+    const trackingWindow = row.impact === 'high' && verified
+      ? { from: new Date(starts).toISOString(), to: new Date(ends).toISOString() } : null;
+    const base = { ...empty, figureUrl: measure.url, trackingWindow };
+    const value = verified ? match.observations[mapping.measure] : undefined;
     const observedAt = value ? Date.parse(value.asOf) : NaN;
     if (!value || row.scheduledAt > now || !Number.isFinite(observedAt) || observedAt < row.scheduledAt.getTime() || observedAt > now.getTime()) {
-      return { ...row, enrichment: { ...base, status: row.scheduledAt > now && enabled.has(publisher) ? 'pending' as const : 'unavailable' as const } };
+      const pending = enabled.has(publisher) && (row.scheduledAt > now || !!trackingWindow && now.getTime() < ends);
+      return { ...row, enrichment: { ...base, status: pending ? 'pending' as const : 'unavailable' as const } };
     }
     const unit = measure.unit;
     return { ...row, enrichment: { ...base, status: 'released' as const,
@@ -167,5 +187,13 @@ export function enrichMarketEvents<T extends Pick<MarketRow, 'currency' | 'title
       surprise: forecastSurprise(value.actual, row.forecast, unit), referencePeriod: match!.referencePeriod,
       asOf: value.asOf, preliminary: value.preliminary, calculated: Object.hasOwn(cpiChanges, mapping.measure) || mapping.measure === 'CES0000000001',
     } };
+  });
+}
+
+export function marketFigureWindows(rows: EnrichableMarketRow[], official: EventRow[], sources: Source[], now: Date) {
+  return enrichMarketEvents(rows, official, sources, now).flatMap(row => {
+    const window = row.enrichment.trackingWindow;
+    const measure = marketMapping(row.currency, row.title)?.measure;
+    return window && measure ? [{ stream: measureStream(measure), from: Date.parse(window.from), to: Date.parse(window.to) }] : [];
   });
 }

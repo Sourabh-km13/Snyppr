@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '../../api/http';
 import { authenticatedRequest, useAuthStore } from '../../state/useAuthStore';
-import { dayMs, defaultFilters, detailSchema, listSchema, marketListSchema, plusDays, preferencesSchema, type CalendarPreferences, type CalendarRange, type CalendarList } from './calendar-model';
+import { dayMs, defaultFilters, detailSchema, isTrackingMarketRelease, listSchema, marketListSchema, plusDays, preferencesSchema, type CalendarPreferences, type CalendarRange, type CalendarList, type MarketList } from './calendar-model';
 
 const base = '/calendar/events';
 const queryOptions = {
@@ -40,8 +40,10 @@ export function useCalendarRange(range: CalendarRange, zone: string, enabled = t
 
 export function useMarketEvents(range: CalendarRange, zone: string, enabled: boolean) {
   const userId = useAuthStore(state => state.currentUser?.id);
-  return useQuery({
+  const now = useCalendarNow();
+  return useQuery<MarketList>({
     ...queryOptions, queryKey: ['calendar', userId, zone, 'market', range.from, range.to], enabled: Boolean(userId) && enabled,
+    refetchInterval: query => query.state.data?.events.some(event => isTrackingMarketRelease(event, now)) ? 60_000 : 300_000,
     queryFn: async ({ signal }) => {
       try {
         return marketListSchema.parse(await authenticatedRequest<unknown>(

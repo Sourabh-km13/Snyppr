@@ -1,11 +1,10 @@
-import { CreditCard, Send, Shield, UserRound } from 'lucide-react';
+import { Send, Shield, UserRound } from 'lucide-react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AnimatedTabs } from '@/components/motion/AnimatedTabs';
 import './account.css';
 
 const sections = [
   { value: '/profile', to: '/profile', label: 'Profile', icon: <UserRound size={16} aria-hidden="true" /> },
-  { value: '/subscriptions', to: '/subscriptions', label: 'Plan', icon: <CreditCard size={16} aria-hidden="true" /> },
   { value: '/settings/telegram', to: '/settings/telegram', label: 'Telegram', icon: <Send size={16} aria-hidden="true" /> },
   { value: '/settings', to: '/settings', label: 'Security', icon: <Shield size={16} aria-hidden="true" /> },
 ];

@@ -1,6 +1,12 @@
 async page => {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   const root = 'http://127.0.0.1:5173';
+  await page.goto('about:blank');
+  await page.goto(root + '/#pricing');
+  await page.waitForFunction(() => {
+    const heading = document.querySelector('#pricing h2')?.getBoundingClientRect();
+    return heading && heading.top >= 0 && heading.bottom <= innerHeight;
+  });
   await page.goto(root);
   await page.locator('#about').waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -22,9 +28,42 @@ async page => {
   await form.getByRole('button', {name:'Ask Another Question'}).click();
   check(await form.getByLabel('Subject').inputValue() === '', 'Form reset');
 
-  const initialQuote = await page.locator('#testimonials figure[aria-hidden=false] blockquote').innerText();
-  await page.waitForTimeout(5200);
-  check(await page.locator('#testimonials figure[aria-hidden=false] blockquote').innerText() === initialQuote, 'Testimonial remains until a reader advances');
+  const testimonials = page.locator('#testimonials');
+  const count = testimonials.locator('.quote-count');
+  const scene = testimonials.locator('.rising-arc');
+  const frontCard = scene.locator('figure[aria-hidden=false]');
+  const next = testimonials.getByRole('button', { name: 'Next testimonial' });
+  const pause = testimonials.getByRole('button', { name: 'Pause testimonial rotation' });
+  const resume = testimonials.getByRole('button', { name: 'Resume testimonial rotation' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await frontCard.hover();
+  const hoveredCount = await count.innerText();
+  await page.waitForTimeout(3200);
+  check(await count.innerText() === hoveredCount, 'Front card hover pauses testimonials');
+  await next.hover();
+  const [current, total] = hoveredCount.split(' / ').map(Number);
+  const nextCount = `${current % total + 1} / ${total}`;
+  await count.getByText(nextCount, { exact: true }).waitFor({ timeout: 3800 });
+  const afterNextCount = `${(current + 1) % total + 1} / ${total}`;
+  await scene.hover({ position: { x: 5, y: 5 } });
+  await count.getByText(afterNextCount, { exact: true }).waitFor({ timeout: 3800 });
+  await pause.click();
+  await page.mouse.move(1, 1);
+  const pausedCount = await count.innerText();
+  await page.waitForTimeout(3200);
+  check(await count.innerText() === pausedCount, 'Pause control stops testimonials after pointer leaves');
+  await resume.click();
+  await page.mouse.move(1, 1);
+  await scene.focus();
+  const focusedCount = await count.innerText();
+  await page.waitForTimeout(3200);
+  check(await count.innerText() === focusedCount, 'Keyboard focus pauses testimonials');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await pause.waitFor({ state: 'hidden' });
+  await scene.evaluate(el => el.blur());
+  await page.waitForTimeout(3200);
+  check(await count.innerText() === focusedCount, 'Reduced motion disables rotation');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   const monthly = page.getByRole('radio', {name:'Monthly'});
   await monthly.focus();
   await page.keyboard.down('ArrowRight');
@@ -94,25 +133,31 @@ async page => {
         check(start.gap < 4, 'Screen edge alignment at '+width+' gap '+ start.gap);
         check(Math.abs(middle.offset - reverse.offset) < 1 && (reducedMotion === 'reduce' ? middle.offset === 0 : middle.offset > 10 && middle.offset < 90), 'Reversible headline '+JSON.stringify({middle,reverse,width,reducedMotion}));
         check(await page.locator('.lower-home').evaluate(el=>el.scrollWidth <= innerWidth), 'Horizontal overflow');
-        const quote = page.locator('#testimonials figure[aria-hidden=false] figcaption');
+        const quote = frontCard.locator('figcaption');
+        if (reducedMotion === 'no-preference') await pause.click();
         const author = await quote.textContent();
+        const [current, total] = (await count.innerText()).split(' / ').map(Number);
         await page.getByRole('button', {name:'Previous testimonial'}).click();
-        check((await quote.textContent()).includes('Ananya'), 'Backwards wrap');
+        check(await count.innerText() === `${current === 1 ? total : current - 1} / ${total}`, 'Previous testimonial');
         const authorTop = await quote.evaluate(el=>el.offsetTop);
         for (let i=0; i<6; i++) {
-          await page.getByRole('button', {name:'Next testimonial'}).click();
+          await next.click();
           check(await quote.evaluate(el=>el.offsetTop) === authorTop, 'Stable quote attribution');
         }
-        await page.getByRole('button', {name:'Next testimonial'}).click();
+        await next.click();
         check(await quote.textContent() === author, 'Forward wrap');
-        const scene = page.locator('#testimonials .rising-arc');
         await scene.focus();
         await scene.press('ArrowRight');
-        check((await quote.textContent()).includes('Priya'), 'Arc arrow navigation');
+        check(await count.innerText() === `${current % total + 1} / ${total}`, 'Arc arrow navigation');
         await scene.press('ArrowLeft');
         check(await quote.textContent() === author, 'Reverse with keyboard');
-        await page.locator('#community a').first().focus();
-        check(await page.locator('#community a').first().evaluate(el => el.matches(':focus')), 'Focusable social link');
+        if (reducedMotion === 'no-preference') await resume.click();
+        const socialLinks = page.locator('a[href^="https://x.com/"], a[href^="https://www.instagram.com/"], a[href^="https://www.facebook.com/"]');
+        check(await socialLinks.count() === 3, 'One link per social platform');
+        check(await page.locator('footer#community a[target="_blank"]').count() === 3, 'Social links in the footer');
+        const twitter = page.locator('footer#community').getByRole('link', {name:'Twitter', exact:true});
+        await twitter.focus();
+        check(await twitter.evaluate(el => el.matches(':focus')), 'Focusable footer social link');
         await page.locator('.footer-links a').first().focus();
         check(await page.locator('.footer-links a').first().getAttribute('href') === '#pricing', 'Footer pricing anchor');
         for (const [cycle,prices] of [['Yearly','₹0|₹10,999|₹15,999'],['Monthly','₹0|₹999|₹1,499']]) {
@@ -145,5 +190,13 @@ async page => {
     await page.goBack();
     await page.locator('#pricing').waitFor();
   }
-  return 'Passed FAQ, preview form, quote wraparound, prices, guest CTAs and reversible handoff in all 12 layout/theme/motion combinations';
+  for (const path of ['/traders', '/traders/example', '/watchlist', '/refund', '/pricing', '/analytics', '/admin/setups', '/admin/development', '/admin/consultations', '/admin/ai-copilot']) {
+    await page.goto(root + path);
+    await page.getByRole('heading', {name:'Page Not Found'}).waitFor();
+    check(new URL(page.url()).pathname === path, 'Retired URL no longer redirects: ' + path);
+  }
+  await page.goto(root + '/terms');
+  await page.getByRole('link', {name:'contact support', exact:true}).click();
+  await page.waitForURL(root + '/contact-us');
+  return 'Passed FAQ, preview form, testimonial rotation and wraparound, prices, guest CTAs, reversible handoff, retired routes and refund support navigation';
 }

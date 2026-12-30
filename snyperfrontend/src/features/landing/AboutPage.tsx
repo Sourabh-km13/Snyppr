@@ -29,7 +29,7 @@ export default function AboutPage() {
     <SEO title="About Us" description="Learn about Snyprr.ai — our mission to bring transparent, data-driven market analysis to retail traders. Published desk setups, historical track records, and AI-powered intelligence." canonical="/about" />
     <header className="about-nav">
       <div className="about-nav-inner">
-        <Link to="/" aria-label="Snyppr home"><Logo className="h-8 object-contain" /></Link>
+        <Link to="/" aria-label="Snyprr home"><Logo className="h-8 object-contain" /></Link>
         <nav aria-label="About page navigation">
           <ThemeToggle />
           <Link className="about-back" to="/"><ArrowLeft size={16} aria-hidden />Back to Home</Link>
@@ -82,7 +82,7 @@ export default function AboutPage() {
 
       <section className="about-section about-cta">
         <div><EditorialHeading lines={['Ready to join us?']} />
-          <p>Start your free trial. See the Subscriptions page for current trial terms. No credit card required.</p></div>
+          <p>Start your free trial. See the pricing section for current trial terms. No credit card required.</p></div>
         <div className="about-actions">
           <Link className="about-button about-button-primary" to="/signup">Start Free Trial</Link>
           <Link className="about-link" to="/contact-us">Get in Touch <span aria-hidden>↗</span></Link>

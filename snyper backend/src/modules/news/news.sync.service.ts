@@ -4,7 +4,7 @@ import { transportDetail, UpstreamError } from '../calendar/reader.ts';
 import { feedDetails, type NewsFeed } from './news.catalogue.ts';
 import { parseFeed } from './news.parser.ts';
 import type { NewsReader, NewsValidators } from './news.reader.ts';
-import { claimFeed, finishFeed, saveItems, trimNews } from './news.repository.ts';
+import { claimFeed, finishFeed, releaseFeed, saveItems, trimNews } from './news.repository.ts';
 
 const minute = 60000;
 const hour = 60 * minute;
@@ -41,6 +41,10 @@ async function syncFeed(db: Database, logger: Logger, feed: NewsFeed | 'retentio
     else logger.warn({ feed, code: 'lease_superseded' }, 'News lease superseded');
     return saved;
   } catch (error) {
+    if (signal.aborted) {
+      await releaseFeed(db, lease);
+      return false;
+    }
     const upstream = error instanceof UpstreamError;
     const code = upstream ? error.message : stage;
     const wait = upstream ? error.retryMs : 0;

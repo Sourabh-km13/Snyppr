@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { pino } from 'pino';
 import { createApp } from '../src/app.ts';
 import { consultations } from '../src/db/schemas/consultations.schema.ts';
@@ -36,14 +36,17 @@ test('consultations enforce access, calendar invariants, transitions and post-co
     deliveries.push({ message, key });
     if (failMail) throw new Error('Test mail failure');
   } };
-  const app = createApp({ logger: pino({ level: 'silent' }), checkDatabase: () => pool.query('SELECT 1'),
-    consultationRouters: createConsultationRouters(db, sessions, transport, 'snyppr@example.test', () => { failureCount++; }) });
-  const server = app.listen(0, '127.0.0.1');
-  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address !== 'string');
-  const origin = `http://127.0.0.1:${address.port}`;
+  async function startApi() {
+    const consultationRouters = createConsultationRouters(db, sessions, transport, 'snyppr@example.test', () => { failureCount++; });
+    const app = createApp({ logger: pino({ level: 'silent' }), checkDatabase: () => pool.query('SELECT 1'), consultationRouters });
+    const server = app.listen(0, '127.0.0.1');
+    t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    return { origin: `http://127.0.0.1:${address.port}`, consultationRouters };
+  }
+  let { origin, consultationRouters } = await startApi();
 
   async function account(label: string, plan: 'FREE' | 'STANDARD' | 'PREMIUM', options: { admin?: boolean; expired?: boolean } = {}) {
     const email = `${label}@example.test`;
@@ -187,8 +190,17 @@ test('consultations enforce access, calendar invariants, transitions and post-co
   await db.update(consultations).set({ createdAt: new Date(Date.now() - 3 * day), scheduledAt: new Date(Date.now() - 2 * day),
     startAt: new Date(Date.now() - day), endAt: new Date(Date.now() - day + 30 * 60_000) }).where(eq(consultations.id, id));
   assert.deepEqual((await api(`${adminBase}?section=awaiting`, admin.token)).data.items.map((row: { id: string }) => row.id), [id]);
-  assert.equal((await api(`${base}/${id}`, premium.token)).data.consultation.status, 'SCHEDULED');
-  assert.equal((await action(id, 'complete')).data.consultation.status, 'COMPLETED');
+  const pendingReview = (await api(base, premium.token)).data;
+  assert.equal(pendingReview.active, null);
+  assert.equal(pendingReview.items[0].status, 'AWAITING_OUTCOME');
+  assert.equal((await api(`${base}/${id}`, premium.token)).data.consultation.meetingUrl, null);
+  assert.equal((await create(premium.token)).status, 403);
+  assert.equal((await action(id, 'cancel', { reason: 'Ended' })).status, 409);
+  const completion = await action(id, 'complete');
+  assert.equal(completion.data.consultation.status, 'COMPLETED');
+  assert.equal(completion.data.consultation.adminId, admin.id);
+  assert.ok(completion.data.consultation.completedAt);
+  assert.equal((await api(feed, premium.token)).data.items[0].event, 'COMPLETED');
   const ownerHistory = (await api(base, premium.token)).data;
   assert.equal(ownerHistory.active, null);
   assert.equal(ownerHistory.items[0].status, 'COMPLETED');
@@ -215,4 +227,91 @@ test('consultations enforce access, calendar invariants, transitions and post-co
   assert.equal(deliveries.filter(mail => mail.key === `consultation/${adjacent}/CANCELLED`).length, 2);
   const emails = await db.select().from(consultationEmails).where(eq(consultationEmails.consultationId, adjacent));
   assert.equal(emails.find(email => email.event === 'CANCELLED')?.attempts, 2);
+
+  const queueIds = await Promise.all(['oldest', 'middle', 'newest'].map(label => add(`queue-${label}`)));
+  for (const [index, queueId] of queueIds.entries()) {
+    await db.update(consultations).set({ createdAt: sql`statement_timestamp() - (${45 - index * 10}::int * interval '1 hour')` })
+      .where(eq(consultations.id, queueId));
+  }
+  for (const [index, queueId] of queueIds.entries()) {
+    const queue = await api(`${adminBase}?section=requested&search=queue-&sort=newest&limit=1&page=${index + 1}`, admin.token);
+    assert.equal(queue.data.items[0].id, queueId);
+    assert.equal(queue.data.hasMore, index < queueIds.length - 1);
+    assert.equal(+new Date(queue.data.items[0].requestExpiresAt) - +new Date(queue.data.items[0].createdAt), 2 * day);
+  }
+
+  // Exercise the deadline scenarios with a fresh instance of the admin write rate limiter.
+  ({ origin, consultationRouters } = await startApi());
+  const rebooker = await account('consultation-rebook', 'PREMIUM');
+  const requestId = (await create(rebooker.token)).data.consultation.id;
+  await db.update(consultations).set({ createdAt: sql`statement_timestamp() - interval '48 hours'` }).where(eq(consultations.id, requestId));
+  assert.equal((await action(requestId, 'schedule', booking(new Date(Date.now() + 20 * day)))).status, 409);
+  assert.equal((await action(requestId, 'reject', { reason: 'Unavailable' })).status, 409);
+  const expiredHistory = (await api(base, rebooker.token)).data;
+  assert.equal(expiredHistory.active, null);
+  assert.equal(expiredHistory.items[0].status, 'EXPIRED');
+  const newRequests = await Promise.all([create(rebooker.token), create(rebooker.token)]);
+  assert.deepEqual(newRequests.map(result => result.status).sort(), [201, 409]);
+  assert.equal((await api(feed, rebooker.token)).data.items[0].event, 'EXPIRED');
+  await Promise.all([consultationRouters.maintain(), consultationRouters.maintain()]);
+  assert.equal(deliveries.filter(mail => mail.key === `consultation/${requestId}/EXPIRED`).length, 1);
+
+  async function backdateMeeting(meetingId: string, endedHoursAgo: number) {
+    await db.update(consultations).set({
+      createdAt: sql`statement_timestamp() - interval '10 days'`,
+      scheduledAt: sql`statement_timestamp() - interval '8 days'`,
+      startAt: sql`statement_timestamp() - (${endedHoursAgo}::int * interval '1 hour') - interval '30 minutes'`,
+      endAt: sql`statement_timestamp() - (${endedHoursAgo}::int * interval '1 hour')`,
+    }).where(eq(consultations.id, meetingId));
+  }
+  const pastMeeting = newRequests.find(result => result.status === 201)!.data.consultation.id;
+  assert.equal((await action(pastMeeting, 'schedule', booking(new Date(Date.now() + 21 * day)))).status, 200);
+  assert.equal((await action(pastMeeting, 'did-not-take-place', { reason: 'No meeting' })).data.error.code, 'MEETING_NOT_ENDED');
+  await backdateMeeting(pastMeeting, 1);
+
+  const timeoutOwner = await account('consultation-timeout', 'PREMIUM');
+  const timeout = (await create(timeoutOwner.token)).data.consultation.id;
+  assert.equal((await action(timeout, 'schedule', booking(new Date(Date.now() + 22 * day)))).status, 200);
+  await backdateMeeting(timeout, 2);
+  const awaiting = (await api(`${adminBase}?section=awaiting&limit=1`, admin.token)).data;
+  assert.equal(awaiting.items[0].id, timeout);
+  assert.equal(awaiting.hasMore, true);
+  assert.equal((await api(`${adminBase}?section=awaiting&limit=1&page=2`, admin.token)).data.items[0].id, pastMeeting);
+
+  const openSlot = (await api(base, rebooker.token)).data;
+  assert.equal(openSlot.active, null);
+  assert.equal(openSlot.items.find((item: { id: string }) => item.id === pastMeeting).status, 'AWAITING_OUTCOME');
+  assert.equal((await create(rebooker.token)).status, 201);
+  assert.equal((await api(`${adminBase}/${pastMeeting}/complete`, rebooker.token, 'PATCH', {})).status, 403);
+  assert.equal((await api(`${adminBase}/${pastMeeting}/did-not-take-place`, rebooker.token, 'PATCH', { reason: 'No meeting' })).status, 403);
+  assert.equal((await api(`${adminBase}/${pastMeeting}/did-not-take-place`, undefined, 'PATCH', { reason: 'No meeting' })).status, 401);
+  assert.equal((await action(pastMeeting, 'did-not-take-place', { reason: '  ' })).status, 400);
+
+  failMail = true;
+  const outcomes = await Promise.all([
+    action(pastMeeting, 'did-not-take-place', { reason: 'Host reported that the call did not happen' }),
+    action(pastMeeting, 'did-not-take-place', { reason: 'Duplicate' }),
+  ]);
+  assert.deepEqual(outcomes.map(result => result.status).sort(), [200, 409]);
+  const outcome = outcomes.find(result => result.status === 200)!.data.consultation;
+  assert.equal(outcome.status, 'DID_NOT_TAKE_PLACE');
+  assert.equal(outcome.adminId, admin.id);
+  assert.ok(outcome.didNotTakePlaceAt);
+  assert.equal(outcome.emailStatus, 'failed');
+  assert.equal((await action(pastMeeting, 'complete')).status, 409);
+  const outcomeFeed = (await api(feed, rebooker.token)).data.items[0];
+  assert.equal(outcomeFeed.event, 'DID_NOT_TAKE_PLACE');
+  assert.equal(outcomeFeed.reason, outcome.didNotTakePlaceReason);
+  assert.equal((await api(`${feed}/${pastMeeting}/DID_NOT_TAKE_PLACE/read`, rebooker.token, 'POST')).status, 204);
+  failMail = false;
+  assert.equal((await action(pastMeeting, 'retry-email')).data.consultation.emailStatus, 'sent');
+
+  await backdateMeeting(timeout, 73);
+  assert.equal((await action(timeout, 'complete')).status, 409);
+  assert.equal((await action(timeout, 'did-not-take-place', { reason: 'Too late' })).status, 409);
+  assert.equal((await api(base, timeoutOwner.token)).data.items[0].status, 'UNVERIFIED');
+  await consultationRouters.maintain();
+  assert.equal((await create(timeoutOwner.token)).status, 201);
+  assert.equal(deliveries.filter(mail => mail.key === `consultation/${timeout}/UNVERIFIED`).length, 1);
+  assert.equal((await api(feed, timeoutOwner.token)).data.items[0].event, 'UNVERIFIED');
 });

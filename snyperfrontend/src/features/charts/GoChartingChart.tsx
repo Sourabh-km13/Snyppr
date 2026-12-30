@@ -357,7 +357,7 @@ const GoChartingChart = memo(function GoChartingChart(props: Props) {
         defaultInitialChartConfig: { settings: { zone: chartDisplayTimeZone } },
         disableSearch: true, disableCompare: true, hideDrawingToolBar: false, header_widget_buttons_mode: 'adaptive',
         disabled_features: ['header_symbol_search', 'header_saveload'], autoSave: false, auto_save_delay: 5,
-        // No order, account, broker, paper-trading or position APIs are registered by Snyppr.
+        // No order, account, broker, paper-trading or position APIs are registered by Snyprr.
         trading: { enableTrading: false, showOpenOrders: false, showPositions: false, showExecutions: false, showNotifications: false, showReverseButton: false, quickTradeMode: false },
         appCallback: ({ eventType }: { eventType?: string }) => {
           // The documented CHART_SELECTED event is emitted after a native layout change and pane selection.

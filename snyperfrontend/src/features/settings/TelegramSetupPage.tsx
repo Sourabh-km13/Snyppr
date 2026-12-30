@@ -4,12 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Switch } from 'radix-ui';
 import { ApiError } from '@/api/http';
 import { Button } from '@/components/workspace-ui/button';
-import { DialogHeading, WorkspaceDialog } from '@/components/workspace-ui/dialog';
 import { authenticatedRequest, useAuthStore } from '@/state/useAuthStore';
 import { telegramChallenge, telegramCode, telegramSession, telegramStatus, type TelegramChallenge } from './telegram-model';
 
 const endpoint = '/setups/telegram';
-type Action = 'issue' | 'confirm' | 'preferences' | 'unlink';
+type Action = 'issue' | 'confirm' | 'preferences' | 'reverify';
 
 export default function TelegramSetupPage() {
   const userId = useAuthStore(state => state.currentUser?.id);
@@ -26,10 +25,8 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
   const [code, setCode] = useState('');
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
   const [pending, setPending] = useState<Action>();
-  const [disconnect, setDisconnect] = useState(false);
   const write = useRef<AbortController>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const disconnectButton = useRef<HTMLButtonElement>(null);
   const codeInput = useRef<HTMLInputElement>(null);
 
   function acceptsToken(token: string) {
@@ -67,9 +64,19 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
     write.current = controller;
     setPending(action);
     setFeedback(undefined);
-    const path = action === 'issue' ? '/link-challenges' : action === 'confirm'
+    const startsVerification = action === 'issue' || action === 'reverify';
+    const path = startsVerification ? '/link-challenges' : action === 'confirm'
       ? '/link-challenges/' + challenge!.challengeId + '/confirm' : '/' + action;
     try {
+      if (action === 'reverify') {
+        await authenticatedRequest(endpoint + '/unlink', {
+          method: 'POST',
+          headers: { 'X-Telegram-Context': status.context },
+          body: '{}',
+          cache: 'no-store',
+          signal: controller.signal,
+        }, acceptsToken);
+      }
       const value = await authenticatedRequest(endpoint + path, {
         method: action === 'preferences' ? 'PATCH' : 'POST',
         headers: { 'X-Telegram-Context': status.context },
@@ -77,15 +84,11 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
         cache: 'no-store',
         signal: controller.signal,
       }, acceptsToken);
-      if (action === 'issue') {
+      if (startsVerification) {
+        if (action === 'reverify') await result.refetch();
         setChallenge(telegramChallenge.parse(value));
         setCode('');
         heading.current?.focus({ preventScroll: true });
-      } else if (action === 'unlink') {
-        clearProof();
-        setDisconnect(false);
-        setFeedback({ text: 'Telegram disconnected.' });
-        await result.refetch();
       } else {
         client.setQueryData(key, telegramStatus.parse(value));
         if (action === 'confirm') {
@@ -97,6 +100,7 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
     } catch (error) {
       if (controller.signal.aborted || telegramSession(useAuthStore.getState().accessToken, userId) !== sessionId) return;
       setFeedback({ text: error instanceof ApiError ? error.message : 'Could not save your Telegram settings. Try again.', error: true });
+      if (action === 'reverify') await result.refetch();
       if (action === 'confirm') codeInput.current?.focus({ preventScroll: true });
       if (action === 'confirm' || (error instanceof ApiError && error.code === 'STALE_CONTEXT')) {
         const updated = await result.refetch();
@@ -115,6 +119,7 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
   }
 
   const isConnection = status?.linked || status?.state === 'reverify';
+  const needsVerification = status?.state === 'blocked' || status?.state === 'reverify';
   const disabled = !!pending;
   return <div className="profile">
     <header>
@@ -127,16 +132,16 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
         {result.isPending && <p className="profile-note" role="status">Loading Telegram status…</p>}
         {!status && result.isError && <Button variant="outline" className="min-h-11 justify-self-start" onClick={() => void result.refetch()}>Retry loading status</Button>}
         {status?.state === 'blocked' && <p className="profile-note">
-          The bot can’t reach this chat. Unblock it in Telegram, then disconnect and verify the chat again.
+          The bot can’t reach this chat. Unblock it in Telegram before verifying again.
         </p>}
-        {status?.state === 'reverify' && <p className="profile-note">Disconnect this saved chat to verify a new connection.</p>}
-        {status && !isConnection && !status.available && <p className="profile-note">Telegram is temporarily unavailable.</p>}
+        {status && (!isConnection || needsVerification) && !status.available && <p className="profile-note">Telegram is temporarily unavailable.</p>}
         {isConnection && <div className="profile-split">
           {status?.state === 'linked'
             ? <p className="profile-verified" role="status"><Check size={14} strokeWidth={2.25} aria-hidden="true" />Connected</p>
             : <p className="profile-status" role="status">{status?.state === 'blocked' ? 'Chat unreachable' : 'Verification needed'}</p>}
-          <Button ref={disconnectButton} variant="outline" className="min-h-11" disabled={disabled}
-            onClick={() => setDisconnect(true)}>Disconnect Telegram</Button>
+          {needsVerification && status?.available && <Button variant="outline" className="min-h-11"
+            disabled={disabled} loading={pending === 'reverify'} loadingText="Creating link…"
+            onClick={() => void update('reverify')}>Verify again</Button>}
         </div>}
         {status?.available && !isConnection && !challenge && <Button className="min-h-11 justify-self-start" loading={pending === 'issue'}
           loadingText="Creating link…" onClick={() => void update('issue')}>{status.state === 'pending' ? 'Start again' : 'Connect Telegram'}</Button>}
@@ -165,11 +170,11 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
           <label htmlFor="telegram-alerts-enabled" className="profile-label">Setup alerts</label>
           <p id="telegram-alerts-status" className="profile-note" role="status">
             {status.effective ? 'On. You can also send /stop to the bot to turn alerts off.'
-              : status.enabled ? 'On. Delivery is temporarily paused.' : 'Off'}
+              : status.enabled ? 'On. Delivery is currently unavailable.' : 'Off'}
           </p>
         </div>
         <Switch.Root id="telegram-alerts-enabled" checked={status.enabled} aria-describedby="telegram-alerts-status"
-          disabled={disabled || (!status.enabled && (!status.available || status.state === 'blocked'))}
+          disabled={disabled || (!status.enabled && status.state === 'blocked')}
           onCheckedChange={enabled => void update('preferences', enabled)}
           className="account-switch group">
           <span aria-hidden="true" className="account-switch-track" />
@@ -180,14 +185,5 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
         {feedback.text}
       </p>}
     </section>
-    <WorkspaceDialog open={disconnect} onOpenChange={setDisconnect} busy={pending === 'unlink'} returnFocus={disconnectButton}
-      fallbackFocus={() => heading.current}>
-      <DialogHeading title="Disconnect Telegram?" description="Setup alerts will stop. You can connect and verify a chat again anytime." busy={pending === 'unlink'} />
-      <div className="flex flex-wrap justify-end gap-2 p-4">
-        <Button variant="outline" onClick={() => setDisconnect(false)} disabled={disabled}>Cancel</Button>
-        <Button onClick={() => void update('unlink')} loading={pending === 'unlink'} loadingText="Disconnecting…">Disconnect</Button>
-      </div>
-      {disconnect && feedback?.error && <p role="alert" className="px-4 pb-4 text-sm text-[var(--desk-down)]">{feedback.text}</p>}
-    </WorkspaceDialog>
   </div>;
 }

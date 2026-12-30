@@ -1,4 +1,4 @@
-import { and, asc, gte, inArray, lt, lte, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt, lte, notInArray, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.ts';
 import { marketEvents } from '../../db/schemas/market-events.schema.ts';
 import { economicEvents } from '../../db/schemas/economic-events.schema.ts';
@@ -77,7 +77,12 @@ export function readMarketEvents(db: Database | Transaction, query: CalendarQuer
   )).orderBy(asc(marketEvents.scheduledAt), asc(marketEvents.currency), asc(marketEvents.title), asc(marketEvents.id)).limit(501);
 }
 
-export function readMarketOfficialEvents(db: Database | Transaction, query: CalendarQuery, sources: Source[]) {
+export function readHighImpactMarketEvents(db: Database, from: Date, to: Date) {
+  return db.select().from(marketEvents).where(and(eq(marketEvents.impact, 'high'),
+    gte(marketEvents.scheduledAt, from), lte(marketEvents.scheduledAt, to)));
+}
+
+export function readMarketOfficialEvents(db: Database | Transaction, query: Pick<CalendarQuery, 'from' | 'to' | 'timeZone'>, sources: Source[]) {
   if (!sources.length) return Promise.resolve([]);
   return db.select().from(economicEvents).where(and(inArray(economicEvents.source, sources),
     gte(economicEvents.scheduledAt, startOfDay(query.from, query.timeZone)),

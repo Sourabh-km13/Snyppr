@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronDown, Copy, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../state/useAuthStore';
@@ -17,8 +17,8 @@ import './landing-chatbot.css';
 
 const CHAT_NAME = `Ask ${CHATBOT_BRAND}`;
 const STARTERS: Partial<Record<ChatbotIntentId, { label: string; detail: string }>> = {
-  about: { label: 'What is Snyperr?', detail: 'What it does and who it’s for' },
-  features: { label: 'What can Snyperr do?', detail: 'Charts, news, calendar, alerts and more' },
+  about: { label: 'What is Snyprr?', detail: 'What it does and who it’s for' },
+  features: { label: 'What can Snyprr do?', detail: 'Charts, news, calendar, alerts and more' },
   plans: { label: 'Compare plans', detail: 'Free, Standard, and Premium' },
 };
 
@@ -204,10 +204,25 @@ function ChatbotSession({ identity }: { identity: string }) {
     };
   }, [open]);
 
-  function minimize() {
-    restoreLauncherFocus.current = true;
+  function minimize(restoreFocus = true) {
+    restoreLauncherFocus.current = restoreFocus;
     updateSession({ ...session, open: false });
   }
+
+  const minimizeFromOutside = useEffectEvent(() => minimize(false));
+
+  useEffect(() => {
+    if (!open) return;
+    const widget = widgetRef.current;
+    if (!widget) return;
+
+    const onDocumentClick = (event: MouseEvent) => {
+      if (!event.composedPath().includes(widget)) minimizeFromOutside();
+    };
+
+    document.addEventListener('click', onDocumentClick, true);
+    return () => document.removeEventListener('click', onDocumentClick, true);
+  }, [open]);
 
   function onWidgetKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (open && event.key === 'Escape' && !event.nativeEvent.isComposing) {
@@ -288,15 +303,15 @@ function ChatbotSession({ identity }: { identity: string }) {
         aria-expanded={open}
         aria-controls={panelId}
         hidden={open}
-        onClick={event => {
+        onClick={() => {
           focusOnOpen.current = true;
-          setAnimateOpen(event.detail > 0);
+          setAnimateOpen(true);
           updateSession({ ...session, open: true });
         }}
         className="landing-chat__launcher"
       >
         <span className="landing-chat__launcher-mark" aria-hidden="true"><span className="landing-chat__mark" /></span>
-        Ask {CHATBOT_BRAND}
+        <span className="landing-chat__launcher-label" aria-hidden="true"><span>{CHAT_NAME}</span></span>
       </button>
 
       <section
@@ -329,7 +344,7 @@ function ChatbotSession({ identity }: { identity: string }) {
               type="button"
               aria-label="Minimize chat"
               title="Minimize chat"
-              onClick={minimize}
+              onClick={() => minimize()}
               className="landing-chat__tool"
             >
               <ChevronDown aria-hidden="true" size={20} />
@@ -445,7 +460,7 @@ function ChatbotSession({ identity }: { identity: string }) {
             <input
               ref={inputRef}
               id={questionId}
-              placeholder="Ask about Snyperr…"
+              placeholder="Ask about Snyprr…"
               aria-describedby={privacyId}
               autoComplete="off"
               autoCapitalize="off"

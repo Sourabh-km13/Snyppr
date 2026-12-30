@@ -1,4 +1,6 @@
-# Snyper frontend
+# Snyprr frontend
+
+The product name is **snyprr** (shown as **Snyprr** in title case). Legacy storage keys, request headers, and repository paths retain their existing names for compatibility.
 
 The React and Tailwind app uses the Express API for accounts, sessions, subscriptions, local administration, the official-source market calendar, and central bank headlines. The Charts workspace uses public Binance Spot candle history and live market streams. Parts of the trading workspace still use preview data.
 
@@ -10,11 +12,15 @@ Follow the [repository setup guide](../README.md) for a fresh checkout with Post
 2. In `snyperfrontend`, run `npm ci` and `npm run dev`. Open `http://127.0.0.1:5173`. The landing page is public and `/dashboard` requires sign-in.
 3. To use the local admin screens, run `npm run db:seed:dev` in the backend folder and use the [development admin account](../snyper%20backend/README.md#local-admin-account) on the normal sign-in form.
 
-Signup and password recovery send codes through the configured Resend or Gmail sender. Run `npm run typecheck`, `npm run test:charts`, `npm run test:workspace`, `npm run test:calendar`, `npm run test:chatbot`, and `npm run build` to check the frontend locally.
+Signup and password recovery send codes through the configured Resend sender. In development and production, signup shows an explicit error for registered addresses and Forgot Password shows an explicit error for unregistered addresses. With the loopback backend and local Docker database, the forms also show recovery restrictions for ineligible accounts, code expiry, and confirmation when Resend accepts a code email. The Forgot Password page opens the new-password form after the user verifies the email code. Run `npm run typecheck`, `npm run test:charts`, `npm run test:workspace`, `npm run test:calendar`, `npm run test:chatbot`, and `npm run build` to check the frontend locally.
 
 On the landing page, signed-in visitors use the account icon to open Charts. Profile and sign-out are in the dashboard’s top-right account menu. Admins and customers sign in with email and password at `/login`. A signed-in visit to `/login` opens the appropriate workspace or requested calendar event.
 
+The current subscription is shown in **Profile**. Search for **Subscriptions** in the workspace to find Profile. Free and Standard customers can use **View pricing** to open the homepage pricing section. Bookmarked `/subscriptions` URLs redirect signed-in users to `/profile`.
+
 Authentication routes share a split-screen layout with typing-responsive terrain. Narrow screens, reduced motion, and unavailable WebGL use the still image. Run `playwright-cli run-code --filename test/auth-layout.browser.js` in a signed-out local browser session to check form navigation and the artwork.
+
+Run `playwright-cli run-code --filename test/auth-recovery.browser.js` to check the public signup acknowledgement, the unregistered recovery error, the account menu, and recovery from Security settings with browser-local API fixtures.
 
 The app starts in dark mode and restores the user's saved theme on subsequent visits.
 
@@ -30,7 +36,7 @@ With `COPILOT_ENABLED=true` in the backend, signup offers Co-pilot setup or **Sk
 
 For a supported Binance Spot pair, an **Open Chart** reply action selects that pair in Charts. Customers can then choose **Find Setup** to check for published analysis. Verified admins land in Admin Charts. Following the link itself makes no setup-check request and spends no credits.
 
-The legacy `/admin/ai-copilot` URL redirects authorized admins to the shared Anchor workspace at `/ai-copilot`. Co-pilot review and credit grants are available from `/admin` when chat is enabled.
+The admin navigation opens the shared Anchor workspace at `/ai-copilot`. Co-pilot review and credit grants are available from `/admin` when chat is enabled. Admin Charts opens at `/admin/charts`, and the dashboard's **Consultations** tab opens at `/admin?view=consultations`.
 
 ### Co-Pilot browser regression
 
@@ -83,11 +89,11 @@ Use the arrow keys to move through dates and Enter to open the day dialog. The S
 
 The next-seven-days overview shows the highest-priority release with a confirmed time, its previous figure when available, and markets to watch. It stays independent of schedule filters. Agenda is the default view for new preferences and lists the selected week in chronological order. Week and Month show a grid and the selected day's releases. The time zone appears under the range title and can be changed in Filters. On wide screens the detail and session clock stay in a sticky side panel. Phones open release details in a dialog.
 
-The session clock uses conventional local FX hours for Sydney, Tokyo, London and New York, clipped to the New York FX week. It accounts for daylight-saving changes. Source notes describe publisher coverage, and release details show published figures and neutral changes from previous values when available. The frontend refreshes visible ranges from Snyper every five minutes and on stale focus. Publisher fetching follows the independent backend schedule.
+The session clock uses conventional local FX hours for Sydney, Tokyo, London and New York, clipped to the New York FX week. It accounts for daylight-saving changes. Source notes describe publisher coverage, and release details show published figures and neutral changes from previous values when available. The frontend refreshes visible ranges from Snyprr every five minutes and on stale focus. Publisher fetching follows the independent backend schedule.
 
 In Forecasts, a compact next-seven-days outlook appears above the session clock, with the highest-priority confirmed official release, countdown and market context.
 
-The Forecasts table shows linked publishers for recognized events and latest available actuals, forecast differences and official previous revisions when the backend has matched observations. Missing figures stay blank. **Jump to today** returns to the current week and focuses today's rows, or the next available day under the active filters. Impact levels use visible High, Medium and Low labels across calendar views. See the [calendar enrichment coverage and refresh policy](../snyper%20backend/docs/CALENDAR.md#forex-factory-forecasts-opt-in-rights-unresolved).
+The Forecasts table and Today's releases on the News page link to each market event's verified publisher when available. Forecasts also shows the latest available actuals, forecast differences and official previous revisions when the backend has matched observations. Missing figures stay blank. **Jump to today** returns to the current week and focuses today's rows, or the next available day under the active filters. Impact levels use visible High, Medium and Low labels across calendar views. See the [calendar enrichment coverage and refresh policy](../snyper%20backend/docs/CALENDAR.md#forex-factory-forecasts-opt-in-rights-unresolved).
 
 Run `npm run test:calendar` with Node 24 for date, filter, status and session calculations.
 
@@ -95,7 +101,7 @@ Run `npm run test:calendar` with Node 24 for date, filter, status and session ca
 
 The signed-in Market news page uses the [market news API](../snyper%20backend/docs/NEWS.md) for the configured official economic and central-bank feeds. It features a recent policy release when available, with the remaining headlines grouped by day in the calendar's display time zone. The header counts today's loaded headlines for the selected filters. Headlines link to the original publisher, and readers can expand the latest 100 in groups of 40. Source and type filters persist for each account on this device. The page refreshes every minute while open and holds newly fetched headlines until the reader chooses to show them. Today's releases shows all impact levels from the opted-in Forex Factory forecast feed and linked official actuals when available, falling back to the official calendar when the forecast feed is unavailable.
 
-Run `npm run test:news` with Node 24 for the response contract, local-day grouping and headline updates.
+Run `npm run test:news` with Node 24 for the response contract, local-day grouping and headline updates. With the local frontend running, use `playwright-cli run-code --filename test/market-publishers.browser.js` to check the Calendar and News publisher links with browser-local fixtures.
 
 ## Public homepage
 
@@ -103,7 +109,9 @@ The `/about` page uses the homepage's masked heading treatment and a flowing val
 
 The five-chapter feature showcase follows Signal Loom. Native scrolling pins the stage through AI analysis, Copilot preview, FX sessions, news and calendar, and Premium consultation. On desktop, the chapter narrative sits beside the animated product captures; on phones, it sits above them. The session clock appears in two time zones, and the news feed and calendar are paired as dated application snapshots. On phones, the chart and setup ticket appear as stacked crops from the same capture. **Inspect capture** opens the published BTC demo setup and its expanded analysis. The showcase uses local captures and works while signed out.
 
-As the consultation screen unpins, its lower edge meets the mission section. Scroll back to reverse the transition. Below About, FAQ rows open independently and the question form stays below them. The mission headline reveals line by line. Testimonials follow a rising arc with Previous and Next controls. The active quote stays in place until a reader advances it. With focus on the cards, use the left and right arrow keys to change quotes. The pricing comparison switches between exact monthly and annual prices. Reduced motion displays each selected state immediately.
+As the consultation screen unpins, its lower edge meets the mission section. Scroll back to reverse the transition. Below About, FAQ rows open independently and the question form stays below them. The mission headline reveals line by line. While the testimonial section is visible, the next quote moves to the front along the rising arc every three seconds. Hover over the front card or focus the cards to pause rotation, or use the Pause control to keep it paused. Previous and Next remain available, and the focused cards accept the left and right arrow keys. Reduced motion disables automatic rotation and changes quotes immediately. The pricing comparison switches between exact monthly and annual prices.
+
+Plans and prices appear in the homepage's pricing section at `/#pricing`. The footer contains the social links. The Terms page directs refund questions to public support at `/contact-us`.
 
 The Signal Loom hero at `/` presents AI setups, Copilot chat, crypto charts, news and calendar, and educational consultations. Dragging horizontally across the artwork changes the highlighted thread. The primary action links guests to signup and signed-in users to the dashboard.
 
@@ -113,9 +121,9 @@ Run `node --experimental-strip-types --test test/loom-features.test.ts` with Nod
 
 ## Landing chat
 
-Snyperr chat offers product previews, plan comparisons, and general account guidance on the public landing page. It explains setup credits on Free, shared setup access on active Standard and Premium plans, and where signed-in users can check their current plan. It processes questions locally and can respond to a supported question alongside a brief decline on a separate request.
+Snyprr chat offers product previews, plan comparisons, and general account guidance on the public landing page. It explains setup credits on Free, shared setup access on active Standard and Premium plans, and where signed-in users can check their current plan. It processes questions locally and can respond to a supported question alongside a brief decline on a separate request.
 
-Open **Ask Snyperr** to type a question or choose a starter about the product, its features, or plans. Pointer activation opens the panel with a short fade and rise. Every answer completes 1.5 s after you send: a 400 ms typing indicator, then an even 1.1 s character stream. Reduced-motion mode shows the panel and answer immediately. Use the copy button below a finished reply to copy its text. Replies can include links. A row of follow-up suggestions stays above the composer after every reply, and it shows the clarification choices when the chat needs to clarify your request. The composer stays visible while the conversation scrolls, and the panel adjusts when the on-screen keyboard opens. Use the header controls to reset or minimize the chat. Escape also minimizes it and returns focus to the launcher.
+Open **Ask Snyprr** to type a question or choose a starter about the product, its features, or plans. Pointer activation opens the panel with a short fade and rise. Every answer completes 1.5 s after you send: a 400 ms typing indicator, then an even 1.1 s character stream. Reduced-motion mode shows the panel and answer immediately. Use the copy button below a finished reply to copy its text. Replies can include links. A row of follow-up suggestions stays above the composer after every reply, and it shows the clarification choices when the chat needs to clarify your request. The composer stays visible while the conversation scrolls, and the panel adjusts when the on-screen keyboard opens. Click outside the panel to minimize it, or use the header controls to reset or minimize the chat. Escape also minimizes it and returns focus to the launcher.
 
 The last 20 submitted turns and the panel’s open state stay in browser session storage for the current tab. They survive switching away and back, refreshing, and navigating back to the landing page. A browser that restores a closed tab can also restore its session data. Resetting or changing authentication identity clears the prior transcript. Unsubmitted drafts stay in component memory, including while minimized. If the browser blocks storage, the conversation can still survive in-site navigation in the current page context.
 
@@ -123,7 +131,7 @@ The widget sends no chat data over the network and writes none to URLs or logs. 
 
 The [knowledge inventory](src/components/chatbot/landingChatbot.knowledge.ts) is the source for answer text, approved route actions, preview qualifications, sources and exact aliases. A small classifier recognizes requests: hashed character and word n-gram features with a softmax layer, trained offline and shipped as static weights in [landingChatbot.model.ts](src/components/chatbot/landingChatbot.model.ts). It runs locally in the browser with no runtime dependency. The [matcher](src/components/chatbot/landingChatbot.matcher.ts) applies the deterministic rules around it: privacy redaction, splitting a message into requests, negation, conversational context, the financial-advice policy, clarification and the two-answer limit. The widget loads as its own chunk alongside the landing page.
 
-To teach the chat a new phrasing or feature, add reviewed visitor wordings under the right label in [landingChatbot.examples.json](src/components/chatbot/landingChatbot.examples.json). Add new answers and routes to the knowledge inventory with their sources. Then run `npm run train:chatbot` with Node 24 and commit the regenerated model. Keep the examples distinct from every scored fixture; a test checks this, and another fails if the model is stale. Verify each action in the router. About and Subscriptions remain approved navigation. The About page’s trial copy and Subscriptions’ preview pricing and benefit copy need a separate product review. The chatbot omits those commercial claims.
+To teach the chat a new phrasing or feature, add reviewed visitor wordings under the right label in [landingChatbot.examples.json](src/components/chatbot/landingChatbot.examples.json). Add new answers and routes to the knowledge inventory with their sources. Then run `npm run train:chatbot` with Node 24 and commit the regenerated model. Keep the examples distinct from every scored fixture; a test checks this, and another fails if the model is stale. Verify each action in the router. The chatbot directs account plan questions to Profile and visitors looking for the retired Watchlist preview to Performance for closed setup history.
 
 Run `npm run test:chatbot` with Node 24 for focused checks and the original [development regressions](test/landingChatbot.corpus.json). After freezing the matcher and copy, have the independent reviewer approve a fresh holdout. Score the approved fixture with `npm run test:chatbot:holdout -- <reviewed-json-path>`. The report includes category accuracy and case IDs for detected error types. Verify factual claims, links, browser behavior, and privacy separately.
 Calendar offers Agenda, Week, Month and Forecasts views. Forecasts needs the backend flag `CALENDAR_FOREXFACTORY_ENABLED`. Activate a date to open all listed releases for that day. News shows high-impact economic releases by default with a date selector and an All events option. Expand Central bank headlines for publisher filters and archived headlines. Unavailable figures are displayed as a dash.

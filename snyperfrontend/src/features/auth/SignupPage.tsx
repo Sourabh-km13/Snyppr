@@ -1,23 +1,19 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, AlertCircle, CheckCircle2, Lock, User, Phone } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { ApiError } from '../../api/http';
 import { getCopilotBootstrap } from '../../api/copilot';
 import { completeSignup } from '../../state/useAuthStore';
 import SEO from '../../components/seo/SEO';
+import { meetsPasswordPolicy, passwordGroupCount, passwordMaxLength, passwordMinLength, passwordRequirements } from './passwordPolicy';
 
 // ── Password strength ───────────────────────────────────────────────────────────
 type Strength = 'weak' | 'fair' | 'good' | 'strong';
 function pwStrength(pw: string): { level: Strength; score: number; tip: string } {
-  let score = 0;
-  if (pw.length >= 8) score++;
-  if (/[A-Z]/.test(pw)) score++;
-  if (/[a-z]/.test(pw)) score++;
-  if (/\d/.test(pw)) score++;
-  if (/[^A-Za-z0-9]/.test(pw)) score++;
+  const score = passwordGroupCount(pw) + Number(pw.length >= passwordMinLength);
   const tip =
-    pw.length < 8 ? 'At least 8 characters' :
+    pw.length < passwordMinLength ? 'At least 8 characters' :
       !/[A-Z]/.test(pw) ? 'Add an uppercase letter' :
         !/\d/.test(pw) ? 'Add a number' :
           !/[^A-Za-z0-9]/.test(pw) ? 'Add a special character' : '';
@@ -33,6 +29,14 @@ const STR_LABEL: Record<Strength, string> = {
 };
 
 export default function SignupPage() {
+  const location = useLocation();
+  if (location.state?.signupVerified !== true) {
+    return <Navigate to="/signup" replace state={{ notice: 'Verify your email to finish signup.' }} />;
+  }
+  return <SignupDetailsForm />;
+}
+
+function SignupDetailsForm() {
   const navigate = useNavigate();
   const [authError, setAuthError] = useState('');
 
@@ -56,8 +60,7 @@ export default function SignupPage() {
     if (!phone.trim()) e.phone = 'Contact number is required';
     else if (!/^\d{10}$/.test(phone.replace(/[\s\-()]/g, ''))) e.phone = 'Enter a valid 10-digit mobile number';
     if (!password) e.password = 'Password is required';
-    else if (password.length < 8) e.password = 'At least 8 characters';
-    else if (str && str.score < 3) e.password = 'Password too weak — ' + str.tip;
+    else if (!meetsPasswordPolicy(password)) e.password = passwordRequirements;
     if (!confirmPw) e.confirmPw = 'Please confirm your password';
     else if (confirmPw !== password) e.confirmPw = 'Passwords do not match';
     if (!terms) e.terms = 'Accept the Terms & Conditions to continue';
@@ -66,6 +69,7 @@ export default function SignupPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setAuthError('');
     const errs = validate();
     setErrors(errs);
@@ -77,8 +81,9 @@ export default function SignupPage() {
       const copilot = await getCopilotBootstrap(AbortSignal.timeout(2_000)).catch(() => null);
       navigate(copilot?.onboardingStatus === 'required' ? '/ai-copilot?welcome=1' : '/dashboard', { replace: true });
     } catch (error) {
-      setAuthError((error as Error).message);
-      if (error instanceof ApiError && error.status === 401) setErrors({ grant: 'Verify your email again' });
+      if (error instanceof ApiError && error.code === 'INVALID_SIGNUP_GRANT') {
+        navigate('/signup', { replace: true, state: { notice: 'Verify your email again to finish signup.' } });
+      } else setAuthError((error as Error).message);
     } finally {
       setSubmitting(false);
     }
@@ -88,7 +93,7 @@ export default function SignupPage() {
 
   return (
     <div className="w-full flex flex-col items-stretch">
-      <SEO title="Create Account" description="Finish creating your Snyper account." noindex />
+      <SEO title="Create Account" description="Finish creating your Snyprr account." noindex />
       <div className="mb-6 space-y-2">
         <h1>Create your account</h1>
         <p className="text-sm text-[var(--text-muted)]">Your email is verified. Enter your account details.</p>
@@ -97,7 +102,7 @@ export default function SignupPage() {
       {displayError && (
         <div className="flex items-start gap-2 p-3 mb-4 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger)]/30 text-[var(--color-danger)] text-sm">
           <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <span role="alert">{displayError} {errors.grant && <Link to="/signup" className="underline">{errors.grant}</Link>}</span>
+          <span role="alert">{displayError}</span>
         </div>
       )}
 
@@ -139,7 +144,7 @@ export default function SignupPage() {
           <div className="relative">
             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
             <input id="signup-password" type={showPw ? 'text' : 'password'} value={password} onChange={e => { setPassword(e.target.value); setErrors(p => ({ ...p, password: '' })); }}
-              aria-label="Password" maxLength={256} placeholder="Min. 8 characters" autoComplete="new-password"
+              aria-label="Password" maxLength={passwordMaxLength} placeholder="Min. 8 characters" autoComplete="new-password"
               className={`w-full pl-10 pr-11 py-2.5 rounded-xl bg-[var(--bg-secondary)] border text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)] transition-all ${errors.password ? 'border-[var(--color-danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'}`} />
             <button type="button" aria-label={showPw ? 'Hide password' : 'Show password'} onClick={() => setShowPw(!showPw)}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
@@ -172,7 +177,7 @@ export default function SignupPage() {
           <div className="relative">
             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
             <input id="signup-confirm-password" type={showCpw ? 'text' : 'password'} value={confirmPw} onChange={e => { setConfirmPw(e.target.value); setErrors(p => ({ ...p, confirmPw: '' })); }}
-              aria-label="Confirm password" maxLength={256} placeholder="Re-enter password" autoComplete="new-password"
+              aria-label="Confirm password" maxLength={passwordMaxLength} placeholder="Re-enter password" autoComplete="new-password"
               className={`w-full pl-10 pr-11 py-2.5 rounded-xl bg-[var(--bg-secondary)] border text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)] transition-all ${errors.confirmPw ? 'border-[var(--color-danger)]' : confirmPw && confirmPw === password ? 'border-[var(--color-success)]' : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'}`} />
             <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
               {confirmPw && confirmPw === password && <CheckCircle2 className="w-4 h-4 text-[var(--color-success)]" />}

@@ -183,7 +183,7 @@ export function CopilotOnboardingForm({ questionnaire, editing, onDraftSaved, on
               <label><input type="checkbox" name="profileConsent" checked={consent} aria-invalid={Boolean(errors.consent)}
                 aria-describedby={errors.consent ? 'copilot-consent-help copilot-consent-error' : 'copilot-consent-help'}
                 onChange={event => { setConsent(event.target.checked); setDirty(true); setErrors(previous => ({ ...previous, consent: '' })); }} />
-                <span>Allow Snyppr to store my answers and use them to personalize my Co-pilot.</span></label>
+                <span>Allow Snyprr to store my answers and use them to personalize my Co-pilot.</span></label>
               <p className="copilot-help" id="copilot-consent-help">Your saved draft stays available for 30 days after your last save. You can delete your profile in Co-pilot. <Link to="/privacy" target="_blank" rel="noreferrer">Privacy policy</Link></p>
               {errors.consent && <p id="copilot-consent-error" className="copilot-error" role="status">{errors.consent}</p>}
             </div>}

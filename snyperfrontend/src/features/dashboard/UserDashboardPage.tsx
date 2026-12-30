@@ -348,7 +348,7 @@ export default function UserDashboardPage() {
               : adminAccess ? <span>Admin access — Find Setup checks don’t use credits.</span>
               : access.data ? <>
                 <p className="flex items-center justify-between gap-2"><span className="inline-flex items-center gap-1.5"><Coins size={14} aria-hidden="true" /> {access.data.balance} credits available</span><span className="tabular-nums">3 per Find Setup check</span></p>
-                {access.data.balance < 3 && <Link to="/subscriptions" className="inline-flex min-h-11 items-center font-semibold text-[var(--desk-purple)] hover:underline">View subscription options</Link>}
+                {access.data.balance < 3 && <Link to="/profile" className="inline-flex min-h-11 items-center font-semibold text-[var(--desk-purple)] hover:underline">View current plan</Link>}
               </> : <span>Loading access…</span>}
           </footer>}
           </section>

@@ -59,7 +59,7 @@ async function start() {
     db, accessSecret: authConfig.accessSecret, rateSecret: authConfig.otpSecret, issuer: authConfig.origin, adminPolicy,
   });
   const auth = createAuthService({ db, secret: authConfig.otpSecret, mailer, logger, sessions });
-  const authRouter = createAuthRouter(auth, sessions, authConfig);
+  const authRouter = createAuthRouter(auth, sessions, { ...authConfig, localOtpDetails: developmentAdmin });
   const usersRouter = createUsersRouter(db, sessions);
   const adminRouter = developmentAdmin ? createAdminRouter(db, sessions) : undefined;
   const telegram = readSetupTelegram(process.env);
@@ -82,7 +82,7 @@ async function start() {
   const server = app.listen(config.port, config.host);
   server.once('listening', () => {
     statusFeed.start();
-    stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram);
+    stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram, consultationRouters.maintain);
     const setupWorkersEnabled = process.env.SETUP_WORKERS_ENABLED !== 'false';
     const tracking = setupWorkersEnabled ? startSetupTracking(db, logger) : undefined;
     stopTracking = tracking?.stop;

@@ -18,7 +18,11 @@ type AuthDependencies = {
 export function createAuthService({ db, secret, mailer, logger, sessions, clock = () => new Date() }: AuthDependencies) {
   const otp = createOtpService(db, secret, mailer, logger, clock);
 
-  return { requestCode: otp.requestCode, ...createSignupService(db, otp, clock, sessions.startSignupSession), resetPassword: createRecoveryService(otp) };
+  return {
+    requestCode: otp.requestCode,
+    ...createSignupService(db, otp, clock, sessions.startSignupSession),
+    ...createRecoveryService(db, otp, clock),
+  };
 }
 
 export type AuthService = ReturnType<typeof createAuthService>;

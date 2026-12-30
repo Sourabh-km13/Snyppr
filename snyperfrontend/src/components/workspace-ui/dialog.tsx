@@ -27,7 +27,7 @@ export function WorkspaceDialog({
         }}
         onCloseAutoFocus={event => {
           event.preventDefault();
-          const target = trigger.current;
+          const target = returnFocus?.current ?? trigger.current;
           const fallback = fallbackFocus?.() ?? document.getElementById('workspace-content');
           if (target?.isConnected && target.getClientRects().length && !target.closest(':disabled, [inert]')) {
             target.focus({ preventScroll: true });

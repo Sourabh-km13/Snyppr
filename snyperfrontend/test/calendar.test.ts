@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   calendarOutlook, canCountDown, countdown, referenceLabel, statusText, coverageOf, defaultFilters, eventSchema, formatTime, localDay, matches, monthRange, plusDays, shiftMonth, weekStart,
-  figureChange, firstUpcoming, forecastJumpDay, marketListSchema, matchesMarket, type CalendarEvent, type CalendarMeta, type CalendarPreferences,
+  figureChange, firstUpcoming, forecastJumpDay, isMarketRelease, isTrackingMarketRelease, marketListSchema, matchesMarket, scheduleWeek, type CalendarEvent, type CalendarMeta, type CalendarPreferences,
 } from '../src/features/calendar/calendar-model.ts';
 import { fxOpen, sessionDay, weekendReopen } from '../src/features/calendar/sessions.ts';
 
@@ -20,6 +20,13 @@ const meta: CalendarMeta = {
     institution: event.institution, url: event.sourceUrl, licence: event.sourceUrl, notice: 'BLS',
     coverage: [{ seriesKey: event.seriesKey, from: '2026-12-09', to: '2027-01-10', quality: 'partial' }] }], figureStreams: [],
 };
+
+test('the weekly schedule uses civil Sundays across the year boundary', () => {
+  const endOfYear = { from: '2026-12-27', to: '2027-01-03' };
+  assert.deepEqual(scheduleWeek('2026-12-27'), endOfYear);
+  assert.deepEqual(scheduleWeek('2027-01-02'), endOfYear);
+  assert.deepEqual(scheduleWeek('2027-01-03'), { from: '2027-01-03', to: '2027-01-10' });
+});
 
 test('Gregorian navigation remains Monday-first and clamps leap and short months', () => {
   assert.deepEqual(monthRange('2026-12-01'), { from: '2026-11-30', to: '2027-01-04' });
@@ -159,6 +166,12 @@ test('market forecasts parse strictly and use the shared importance and currency
     actual: '4.25%', officialPrevious: '4.0%', revisedPrevious: null, surprise: '0 pp', referencePeriod: '2026-11', asOf: meta.serverNow,
     preliminary: false, figureUrl: 'https://example.test/series', calculated: false } };
   const parsed = marketListSchema.parse({ events: [enriched], meta });
+  const from = '2026-12-30T13:30:00Z';
+  const to = '2026-12-30T14:30:00Z';
+  const tracking = { ...enriched, enrichment: { ...enriched.enrichment, trackingWindow: { from, to } } };
+  assert.equal(isTrackingMarketRelease(tracking, Date.parse(from) - 1), false);
+  assert.equal(isTrackingMarketRelease(tracking, Date.parse(from)), true);
+  assert.equal(isTrackingMarketRelease(tracking, Date.parse(to)), false);
   assert.equal(parsed.events[0]?.enrichment?.actual, '4.25%');
   assert.equal(marketListSchema.safeParse({ events: [{ ...enriched, enrichment: { ...enriched.enrichment, figureUrl: 'http://example.test' } }], meta }).success, false);
   assert.equal(marketListSchema.safeParse({ events: [{ ...row, impact: 'extreme' }], meta }).success, false);
@@ -167,6 +180,7 @@ test('market forecasts parse strictly and use the shared importance and currency
   assert.equal(matchesMarket({ ...row, impact: 'low' }, { ...filters, minimum: defaultFilters.minimum }, ''), true);
   assert.equal(matchesMarket({ ...row, impact: 'low' }, filters, ''), false);
   assert.equal(matchesMarket({ ...row, impact: 'holiday' }, filters, ''), true);
+  assert.deepEqual([row, { ...row, impact: 'holiday' as const }].filter(isMarketRelease), [row]);
   assert.equal(matchesMarket(row, { ...filters, currencies: ['USD'] }, ''), false);
   assert.equal(matchesMarket(row, filters, 'bank gbp'), true);
   assert.equal(matchesMarket(row, filters, 'cpi'), false);

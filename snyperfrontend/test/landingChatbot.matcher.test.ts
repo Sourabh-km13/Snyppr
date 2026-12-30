@@ -33,7 +33,7 @@ test('compares plan access and qualifies preview prices', () => {
     assert.match(answer, /3 credits, even if no setup is available/);
     assert.match(answer, /Both currently include .* no credits spent on checks/);
     assert.match(answer, /When a paid term ends, the account returns to Free/);
-    assert.deepEqual(reply.links, ['subscriptions']);
+    assert.deepEqual(reply.links, ['profile']);
   }
 
   const pricing = replyFor(matchLandingChatbot('How much is Premium?')).text.join(' ');
@@ -91,6 +91,7 @@ test('separates product discovery, unrelated vocabulary and delegated actions', 
   }
   const navigation = matchLandingChatbot('Please direct me to Watchlist');
   assert.deepEqual(navigation.intents, ['watchlist']);
+  assert.deepEqual(replyFor(navigation).links, ['performance']);
   assert.deepEqual(matchLandingChatbot('Can you buy Bitcoin for me?').intents, ['execution_limits']);
   assert.deepEqual(matchLandingChatbot('Should I buy Bitcoin?').declines, [{ reason: 'financial_advice' }]);
 });
@@ -147,7 +148,7 @@ test('never supplies a direct reset action from an unconfirmed or negated code r
   }
   assert.equal(matchLandingChatbot('I already have my reset code', recovery).resetCodeConfirmed, true);
   assert.equal(selectChatbotSuggestion('reset_code_entry').resetCodeConfirmed, true);
-  assert.ok(!CHATBOT_KNOWLEDGE.reset_code_entry.links?.includes('reset_form'));
+  assert.ok(!CHATBOT_KNOWLEDGE.reset_code_entry.links?.includes('password_reset'));
 });
 
 test('one acknowledgment preserves context, while repeated acknowledgments and topic changes clear it', () => {
@@ -191,7 +192,7 @@ test('returns deterministic, closed result data across repeated calls', () => {
 test('curated content has approved actions, current source paths, and consistent branding', () => {
   const router = readFileSync(new URL('../src/app/router/Router.tsx', import.meta.url), 'utf8');
   const routes = new Set(Array.from(router.matchAll(/\bpath: '([^']+)'/gu), ([, path]) => path));
-  const approvedPaths = ['/about', '/ai-copilot', '/calendar', '/dashboard', '/forgot-password', '/login', '/news', '/profile', '/reset-password', '/signup', '/subscriptions', '/watchlist'];
+  const approvedPaths = ['/about', '/ai-copilot', '/calendar', '/dashboard', '/forgot-password', '/login', '/news', '/performance', '/profile', '/signup'];
   assert.deepEqual(Object.values(CHATBOT_LINKS).map(({ to }) => to).sort(), approvedPaths);
 
   const replies = [CHATBOT_WELCOME, CHATBOT_FALLBACK, ...Object.values(CHATBOT_KNOWLEDGE), ...Object.values(CHATBOT_UNSUPPORTED)];
@@ -201,8 +202,8 @@ test('curated content has approved actions, current source paths, and consistent
     ...Object.values(CHATBOT_LINKS).map(({ label }) => label),
     ...Object.values(CHATBOT_CLARIFICATIONS),
   ];
-  assert.equal(CHATBOT_BRAND, 'Snyperr');
-  for (const copy of publicCopy) assert.doesNotMatch(copy, /\b(?:snyper|snyprr|trade\s*beast)\b/iu);
+  assert.equal(CHATBOT_BRAND, 'Snyprr');
+  for (const copy of publicCopy) assert.doesNotMatch(copy, /\b(?:snyperr?|snyppr|snypper|trade\s*beast)\b/iu);
 
   for (const route of Object.values(CHATBOT_LINKS)) assert.ok(routes.has(route.to), route.to);
   for (const reply of replies) {
@@ -215,7 +216,8 @@ test('curated content has approved actions, current source paths, and consistent
     for (const source of sources) assert.ok(existsSync(new URL('../../' + source.split('#')[0], import.meta.url)), source);
   }
   for (const [action, intent] of Object.entries(CHATBOT_ACCOUNT_GUIDANCE)) {
-    assert.ok(CHATBOT_KNOWLEDGE[intent as ChatbotIntentId].links?.some(link => link === action), action);
+    const expectedLink = action === 'subscriptions' ? 'profile' : action;
+    assert.ok(CHATBOT_KNOWLEDGE[intent as ChatbotIntentId].links?.some(link => link === expectedLink), action);
   }
 });
 

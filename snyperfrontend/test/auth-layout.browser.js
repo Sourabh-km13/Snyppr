@@ -21,7 +21,7 @@ async page => {
 
   await page.getByRole('link', { name: 'Sign in' }).click();
   await page.getByRole('link', { name: 'Forgot password?' }).click();
-  await page.getByRole('heading', { name: 'Reset your password' }).waitFor();
+  await page.getByRole('heading', { name: 'Forgot your password?' }).waitFor();
   check(await canvas.getAttribute('data-test-canvas') === 'initial', 'Canvas remounted on password recovery');
 
   await page.emulateMedia({ reducedMotion: 'reduce' });

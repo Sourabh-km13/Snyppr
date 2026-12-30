@@ -114,7 +114,7 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
       )) : [],
     ]);
     const linked = !!link?.generation && (!config || link.botId === config.botId);
-    const available = !!config && !bot?.authorizationFailed;
+    const available = !!config && bot?.authorizationFailed === false;
     const enabled = linked && !!link.enabled;
     const state = linked ? (link.reachable ? 'linked' : 'blocked')
       : link?.chatId ? 'reverify' : challenge ? 'pending' : 'disconnected';
@@ -127,7 +127,7 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
   async function requireAvailable(tx: Transaction, bot: TelegramConfig) {
     const [state] = await tx.select({ authorizationFailed: telegramBotState.authorizationFailed }).from(telegramBotState)
       .where(eq(telegramBotState.botId, bot.botId));
-    if (state?.authorizationFailed) throw unavailable();
+    if (state?.authorizationFailed !== false) throw unavailable();
   }
 
   async function issue(identity: SessionIdentity, ip: string, presentedContext: string | undefined) {
@@ -210,9 +210,8 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
       if (!await liveIdentity(tx, identity)) throw invalidSession();
       const [link] = await tx.select().from(links).where(eq(links.userId, identity.userId));
       if (enabled) {
-        if (!config) throw unavailable();
-        await requireAvailable(tx, config);
-        if (!link?.generation || !link.reachable || link.botId !== config.botId) throw conflict();
+        if (!contextKey) throw unavailable();
+        if (!link?.generation || !link.reachable || (config && link.botId !== config.botId)) throw conflict();
       }
       if (!link || link.enabled === enabled) return;
       await tx.update(links).set({ enabled, consentVersion: link.consentVersion + 1, consentChangedAt: telegramNow })

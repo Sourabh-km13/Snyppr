@@ -1,5 +1,5 @@
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, CalendarDays, ChartNoAxesCombined, CandlestickChart, ChevronDown, CreditCard, LifeBuoy, LogOut, MessagesSquare, Moon, Newspaper, ShieldCheck, Sun, Video } from 'lucide-react';
+import { Bell, CalendarDays, ChartNoAxesCombined, CandlestickChart, ChevronDown, LifeBuoy, LogOut, MessagesSquare, Moon, Newspaper, ShieldCheck, Sun, Video } from 'lucide-react';
 import { Logo } from '../components/ui/Logo';
 import { useAuthStore } from '../state/useAuthStore';
 import { useUIStore } from '../state/useUIStore';
@@ -9,12 +9,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { CopilotCreditsControl } from '../features/ai-copilot/chat/CopilotCreditsControl';
 
 const primaryLinks = [
-  { label: 'Charts', compact: 'Charts', to: '/dashboard', icon: CandlestickChart },
-  { label: 'Performance', compact: 'Stats', to: '/performance', icon: ChartNoAxesCombined },
+  { label: 'Charts', compact: 'Charts', to: '/dashboard', adminTo: '/admin/charts', icon: CandlestickChart },
+  { label: 'Performance', compact: 'Stats', to: '/performance', adminTo: '/admin/performance', icon: ChartNoAxesCombined },
   { label: 'AI Copilot', compact: 'Copilot', to: '/ai-copilot', icon: MessagesSquare },
-  { label: 'News', compact: 'News', to: '/news', icon: Newspaper },
-  { label: 'Calendar', compact: 'Calendar', to: '/calendar', icon: CalendarDays },
-] as const;
+  { label: 'News', compact: 'News', to: '/news', adminTo: '/admin/news', icon: Newspaper },
+  { label: 'Calendar', compact: 'Calendar', to: '/calendar', adminTo: '/admin/calendar', icon: CalendarDays },
+] satisfies { label: string; compact: string; to: string; adminTo?: string; icon: typeof CandlestickChart }[];
 const tabClass = ({ isActive }: { isActive: boolean }) =>
   'workspace-nav-link' + (isActive ? ' is-active' : '');
 
@@ -40,8 +40,8 @@ export function Topbar() {
           <Logo className="workspace-brand-mark" />
         </Link>
         <nav aria-label="Workspace" className="workspace-topbar-nav">
-          {primaryLinks.map(({ label, compact, to, icon: Icon }) => (
-            <NavLink key={to} to={admin && to === '/dashboard' ? '/admin/charts' : adminWorkspace ? '/admin' + to : to} className={tabClass} aria-label={label}>
+          {primaryLinks.map(({ label, compact, to, adminTo, icon: Icon }) => (
+            <NavLink key={to} to={adminTo && (adminWorkspace || (admin && to === '/dashboard')) ? adminTo : to} className={tabClass} aria-label={label}>
               <Icon aria-hidden="true" size={18} strokeWidth={1.7} />
               <span className="workspace-nav-label">{label}</span><span className="workspace-nav-compact-label" aria-hidden="true">{compact}</span>
             </NavLink>
@@ -71,8 +71,6 @@ export function Topbar() {
             <DropdownMenuContent align="end" sideOffset={9} collisionPadding={12} className="workspace-menu workspace-account-menu">
               <DropdownMenuItem asChild className="workspace-account-heading"><NavLink to="/profile" end aria-label={`Your account, ${name}`}><span className="workspace-account-avatar" aria-hidden="true">{initial}</span><span><strong>{name}</strong><small>{user?.email ?? tier}</small></span></NavLink></DropdownMenuItem>
               <DropdownMenuSeparator />
-              {copilot && <DropdownMenuItem asChild><NavLink to="/ai-copilot?view=profile"><MessagesSquare size={17} aria-hidden="true" />Trading profile</NavLink></DropdownMenuItem>}
-              {!admin && <DropdownMenuItem asChild><NavLink to="/subscriptions" end><CreditCard size={17} strokeWidth={1.7} aria-hidden="true" />Subscription<small className="workspace-menu-meta">{tier}</small></NavLink></DropdownMenuItem>}
               <DropdownMenuItem asChild><NavLink to="/notifications" end><Bell size={17} strokeWidth={1.7} aria-hidden="true" />Notifications{unread > 0 && <small className="workspace-menu-meta workspace-menu-count">{unread > 99 ? '99+' : unread}<span className="sr-only"> unread</span></small>}</NavLink></DropdownMenuItem>
               <DropdownMenuItem asChild><NavLink to="/contact" end><LifeBuoy size={17} strokeWidth={1.7} aria-hidden="true" />Support</NavLink></DropdownMenuItem>
               {admin && <DropdownMenuItem asChild><NavLink to="/admin" end><ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />Administration</NavLink></DropdownMenuItem>}

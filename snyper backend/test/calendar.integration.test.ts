@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import express from 'express';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { and, eq } from 'drizzle-orm';
 import { pino } from 'pino';
 import { createApp } from '../src/app.ts';
@@ -19,7 +20,7 @@ import { createCalendarRouter } from '../src/modules/calendar/calendar.routes.ts
 import type { Release } from '../src/modules/calendar/catalogue.ts';
 import { isoDay, plusDays } from '../src/modules/calendar/dates.ts';
 import { UpstreamError } from '../src/modules/calendar/reader.ts';
-import { syncDue } from '../src/modules/calendar/sync.service.ts';
+import { nextCalendarWake, startCalendar, syncDue } from '../src/modules/calendar/sync.service.ts';
 import { useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
@@ -310,9 +311,12 @@ test('Forex Factory snapshots upsert forecasts, drop rows the feed removed, keep
   const url = 'http://127.0.0.1:' + addr.port + '/m?from=' + today + '&to=' + tomorrow + '&timeZone=UTC';
   const response = await fetch(url);
   assert.equal(response.status, 200);
-  const json = await response.json() as { events: { title: string; displayDate: string; forecast: string | null }[]; meta: { source: { degraded: boolean } } };
+  const json = await response.json() as { events: { title: string; displayDate: string; forecast: string | null;
+    sourceLink: { kind: string; label: string; url: string } }[]; meta: { source: { degraded: boolean } } };
   assert.deepEqual(json.events.map((e) => [e.title, e.displayDate, e.forecast]), [['Official Bank Rate', today, '4.50%'], ['Pound Speech', today, null]]);
   assert.equal(json.meta.source.degraded, true);
+  assert.deepEqual(json.events.map(event => [event.sourceLink.kind, event.sourceLink.label]),
+    [['publisher', 'Bank of England'], ['calendar', 'Forex Factory calendar']]);
   assert.equal((await fetch(url.replace('timeZone=UTC', 'timeZone=Nope'))).status, 400);
   await db.delete(state).where(eq(state.stream, 'forexfactory'));
   assert.equal((await fetch(url)).status, 503);
@@ -358,4 +362,103 @@ test('market forecasts acquire official values and revisions after the import wi
   assert.equal(revised.previous, '2.0%');
   assert.equal(revised.enrichment.revisedPrevious, '1.9%');
   assert.equal(revised.enrichment.actual, '2.4%');
+});
+
+test('the calendar worker imports weekly forecasts at startup without a read request', async () => {
+  await db.update(state).set({ nextDueAt: new Date(0) }).where(eq(state.stream, 'forexfactory'));
+  const title = 'Worker calendar fixture';
+  const body = JSON.stringify([{ title, country: 'USD', impact: 'Medium',
+    date: today + 'T13:00:00Z', forecast: '2.5%', previous: '2.3%' }]);
+  const deadline = AbortSignal.timeout(5_000);
+  const stop = startCalendar(db, logger, [], async stream => {
+    assert.equal(stream, 'forexfactory');
+    return body;
+  }, true);
+  try {
+    for (;;) {
+      const [row] = await db.select({ forecast: marketEvents.forecast }).from(marketEvents).where(eq(marketEvents.title, title));
+      if (row) {
+        assert.equal(row.forecast, '2.5%');
+        break;
+      }
+      await delay(25, undefined, { signal: deadline });
+    }
+  } finally {
+    await stop();
+  }
+  const [forecast] = await db.select().from(state).where(eq(state.stream, 'forexfactory'));
+  assert.ok(forecast?.lastSuccess);
+  assert.equal(await nextCalendarWake(db, [], true), +forecast.nextDueAt);
+  let requests = 0;
+  const rateLimited = async () => {
+    requests++;
+    throw new UpstreamError('http_429', 2 * 3_600_000);
+  };
+  // A subsequent pass, even after a restart, must honor the provider's saved deadline.
+  await syncDue(db, logger, [], rateLimited, signal, true);
+  assert.equal(requests, 0);
+  await db.update(state).set({ nextDueAt: new Date(0) }).where(eq(state.stream, 'forexfactory'));
+  const attemptedAt = Date.now();
+  assert.equal(await syncDue(db, logger, [], rateLimited, signal, true), false);
+  const [limited] = await db.select().from(state).where(eq(state.stream, 'forexfactory'));
+  assert.equal(limited?.failure, 'http_429');
+  assert.deepEqual(limited.lastSuccess, forecast.lastSuccess);
+  assert.ok(+limited.nextDueAt >= attemptedAt + 2 * 3_600_000);
+  assert.equal(await nextCalendarWake(db, [], true), +limited.nextDueAt);
+  assert.equal(await syncDue(db, logger, [], rateLimited, signal, true), true);
+  assert.equal(requests, 1);
+});
+
+test('release-window claims accelerate healthy streams without bypassing leases or provider backoff', async () => {
+  const stream = 'release-window-fixture';
+  const initial = await claimStream(db, stream);
+  assert.ok(initial);
+  assert.equal(await finishStream(db, initial, 6 * 3_600_000, null), true);
+  assert.equal(await claimStream(db, stream, true), undefined);
+  await db.update(state).set({ lastAttempt: new Date(0) }).where(eq(state.stream, stream));
+  assert.equal(await claimStream(db, stream), undefined);
+  const accelerated = await claimStream(db, stream, true);
+  assert.ok(accelerated);
+  assert.equal(await claimStream(db, stream, true), undefined);
+  assert.equal(await finishStream(db, accelerated, 30 * 60_000, 'http_429'), true);
+  await db.update(state).set({ lastAttempt: new Date(0) }).where(eq(state.stream, stream));
+  assert.equal(await claimStream(db, stream, true), undefined);
+});
+
+test('a verified high-impact release advances its official figure stream and imports revisions', async () => {
+  const now = Date.now();
+  const scheduledAt = new Date(now - 30 * 60_000);
+  const day = isoDay(scheduledAt);
+  const [year, month, date] = day.split('-');
+  const period = '2020-01';
+  const due = new Date(now + 6 * 3_600_000);
+  const streams = ['forexfactory', 'ons', 'D7G7', 'D7OE', 'DKO8', 'retention'];
+  for (const stream of streams) {
+    const values = { lastSuccess: new Date(now - 3_600_000), lastAttempt: new Date(now - 3_600_000), nextDueAt: due, failure: null };
+    await db.insert(state).values({ stream, ...values }).onConflictDoUpdate({ target: state.stream, set: values });
+  }
+  const [official] = await db.insert(events).values({ source: 'ons', occurrenceKey: 'fast-cpi-fixture', seriesKey: 'ukCpi',
+    sourceDate: day, scheduledAt, status: 'scheduled', referencePeriod: period }).returning();
+  await db.insert(marketEvents).values({ occurrenceKey: 'fast-market-cpi-fixture', title: 'CPI y/y', currency: 'GBP',
+    impact: 'high', scheduledAt, forecast: '2.1%' });
+  const beforeWindow = new Date(+scheduledAt + 10 * 60_000);
+  assert.equal(await nextCalendarWake(db, ['ons'], true, beforeWindow), +scheduledAt + 15 * 60_000);
+  assert.equal(await nextCalendarWake(db, ['ons'], true, new Date(+scheduledAt + 76 * 60_000)), +due);
+  await db.update(state).set({ failure: 'http_429' }).where(eq(state.stream, 'D7G7'));
+  assert.equal(await nextCalendarWake(db, ['ons'], true, new Date(now)), +due);
+  await db.update(state).set({ failure: null }).where(eq(state.stream, 'D7G7'));
+  const requested: string[] = [];
+  const collect = (actual: string) => syncDue(db, logger, ['ons'], async stream => {
+    requested.push(stream);
+    return ['"Title","CPI ANNUAL RATE 00: ALL ITEMS "', '"CDID","D7G7"', '"Source dataset ID","MM23"', '',
+      '"Unit","%"', `"Release date","${date}-${month}-${year}"`, `"2020 JAN","${actual}"`].join('\n');
+  }, signal, true);
+  assert.equal(await collect('2.3'), true);
+  assert.equal(await collect('99'), true);
+  assert.deepEqual(requested, ['D7G7']);
+  await db.update(state).set({ lastAttempt: new Date(now - 6 * 60_000) }).where(eq(state.stream, 'D7G7'));
+  assert.equal(await collect('2.4'), true);
+  assert.deepEqual(requested, ['D7G7', 'D7G7']);
+  const [updated] = await db.select().from(events).where(eq(events.id, official!.id));
+  assert.equal(updated?.observations.D7G7?.actual, '2.4');
 });

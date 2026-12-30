@@ -277,6 +277,10 @@ test('password reset revokes every session and a racing signin with the old pass
   const second = await signIn(user.email);
   assert.equal((await post('forgot-password', { email: user.email })).status, 202);
   assert.equal(sent.length, 1);
+  const verified = await post('forgot-password/verify', { email: user.email, code: sent[0] });
+  assert.equal(verified.status, 204);
+  const recoveryCookie = verified.headers.getSetCookie()[0]?.split(';')[0];
+  assert.ok(recoveryCookie);
 
   const blocker = await pool.connect();
   let reset: Promise<Response>;
@@ -284,7 +288,7 @@ test('password reset revokes every session and a racing signin with the old pass
   try {
     await blocker.query('BEGIN');
     await blocker.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [user.id]);
-    reset = post('reset-password', { email: user.email, code: sent[0], newPassword: replacement });
+    reset = post('forgot-password/complete', { email: user.email, newPassword: replacement }, { ...csrf, Cookie: recoveryCookie });
     await waitForUserRowWaits(1);
     racing = post('signin', { email: user.email, password });
     await waitForUserRowWaits(2);

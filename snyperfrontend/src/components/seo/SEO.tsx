@@ -20,7 +20,7 @@ interface SEOProps {
 /**
  * Drop-in SEO head manager.
  * Usage:
- *   <SEO title="Pricing" description="Choose a plan..." canonical="/pricing" />
+ *   <SEO title="About" description="Learn about Snyprr..." canonical="/about" />
  *
  * Full title becomes: "Pricing | Snyprr.ai"
  * Root page (title omitted): "Snyprr.ai — AI-Powered Market Intelligence"

@@ -1,5 +1,5 @@
-import { Link, useNavigate } from 'react-router-dom';
-import { lazy, Suspense, useRef, useState, useId } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef, useState, useId } from 'react';
 import { ArrowRight, Menu, X, Check, Send, AlertCircle, UserRound } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { GlassCard } from '../../components/ui/GlassCard';
@@ -7,7 +7,6 @@ import { ThemeToggle } from '../../components/ui/ThemeToggle';
 import { AnimatedTabs } from '@/components/motion/AnimatedTabs';
 import { SettleArticle } from '@/components/motion/SettleArticle';
 import { TestimonialsSection } from './TestimonialsSection';
-import { magneticPointer, resetMagnet } from '@/lib/motion/magnetic-pointer';
 import './lower-home.css';
 import { submitContactMessage } from '../../preview/contact';
 
@@ -38,8 +37,14 @@ function FAQRow({ question, answer }: { question: string; answer: string }) {
 
 function PricingSection() {
   const navigate = useNavigate();
+  const { hash } = useLocation();
+  const sectionRef = useRef<HTMLElement>(null);
   const { currentUser, restoring } = useAuthStore();
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
+
+  useEffect(() => {
+    if (hash === '#pricing') sectionRef.current?.scrollIntoView();
+  }, [hash]);
 
   // Define pricing tiers with Indian Rupee prices
   const pricingTiers = [
@@ -97,7 +102,7 @@ function PricingSection() {
   ];
 
   return (
-    <section id="pricing" className="home-section">
+    <section id="pricing" ref={sectionRef} className="home-section">
       <header className="section-heading">
         <div>
           <h2>Simple, transparent pricing.</h2>
@@ -130,11 +135,9 @@ function PricingSection() {
                 className="w-full"
                 disabled={restoring}
                 rightIcon={<ArrowRight size={16} className="action-arrow" aria-hidden="true" />}
-                onClick={() => navigate(currentUser?.role === 'ADMIN' ? '/dashboard' : currentUser ? '/subscriptions' : '/signup')}
+                onClick={() => navigate(currentUser?.role === 'ADMIN' ? '/dashboard' : currentUser ? '/profile' : '/signup')}
               >
-                {currentUser?.role === 'ADMIN' ? 'Open Dashboard' : plan.isFree
-                  ? (currentUser ? 'Manage Subscription' : 'Start Free Trial')
-                  : 'Buy Now'}
+                {currentUser?.role === 'ADMIN' ? 'Open Dashboard' : currentUser ? 'View Current Plan' : plan.isFree ? 'Start Free Trial' : 'Buy Now'}
               </Button>
             </SettleArticle>
           );
@@ -470,7 +473,7 @@ export default function LandingPage() {
               { q: 'Does Snyprr.ai execute trades?', a: 'No. Snyprr.ai does not execute trades, manage funds, or provide brokerage services. All execution decisions remain entirely yours. The platform is for study and educational tracking only.' },
               { q: 'How is a setup\'s history tracked?', a: 'Every setup is published with defined zones at the time of publication. Outcome declarations are made by our analyst desk and compared against market data. Historical track records reflect published setups only and do not guarantee future accuracy.' },
               { q: 'What markets are covered?', a: 'Currently Crypto (BTC, ETH, SOL, XRP) and Commodities (Gold, Silver). More instruments may be added as the platform grows.' },
-              { q: 'Is there a free trial?', a: 'Yes — all plans include a free trial period. Full access during the trial, cancel anytime before it ends. See the Subscriptions page for current trial length.' },
+              { q: 'Is there a free trial?', a: 'Yes — all plans include a free trial period. Full access during the trial, cancel anytime before it ends. See Pricing for the current trial length.' },
               { q: 'Is the platform live?', a: 'Yes, the platform is live. We continue to expand features and instruments. Nothing published on Snyprr.ai should be treated as financial advice.' },
             ].map(faq => <FAQRow key={faq.q} question={faq.q} answer={faq.a} />)}
           </div>
@@ -498,45 +501,8 @@ export default function LandingPage() {
         </GlassCard>
       </section>}
 
-      {/* ── Community & Socials ── */}
-      <section id="community" className="px-6 py-16 max-w-6xl mx-auto scroll-mt-24">
-        <div className="text-center max-w-2xl mx-auto mb-12 flex flex-col items-center gap-4">
-          <span className="inline-flex items-center text-xs font-semibold px-3.5 py-1 rounded-full bg-[var(--brand-glow)] text-[var(--brand-primary)] border border-[var(--brand-primary)]/30 uppercase tracking-wider">
-            COMMUNITY & SOCIALS
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-extrabold text-[var(--text-primary)] tracking-tight">Follow Us Across Platforms</h2>
-          <p className="text-sm text-[var(--text-muted)] max-w-xl">Connect with our official channels for market updates, daily chart breakdowns, educational content, and community discussions.</p>
-        </div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {[
-            { href: 'https://x.com/snyprrai?s=11', hover: 'hover:border-sky-500/50 hover:bg-sky-500/5', color: 'text-sky-400', name: 'Twitter / X', desc: 'Market updates, chart breakdowns, and educational content on crypto and commodities.', handle: 'Follow on Twitter / X', iconCls: 'bg-sky-500/10 text-sky-400 border-sky-500/20', svg: <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg> },
-            { href: 'https://www.instagram.com/snyprr.ai?exln=MTBrY2Y2M2ZoMzZjOQ%3D%3D&utm_source=qr', hover: 'hover:border-pink-500/50 hover:bg-pink-500/5', color: 'text-pink-400', name: 'Instagram', desc: 'Visual chart breakdowns, educational trading carousels, and platform updates.', handle: 'Follow on Instagram', iconCls: 'bg-gradient-to-tr from-amber-500/20 via-pink-500/20 to-purple-500/20 text-pink-400 border-pink-500/20', svg: <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="20" x="2" y="2" rx="5" ry="5" /><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" /><line x1="17.5" x2="17.51" y1="6.5" y2="6.5" /></svg> },
-            { href: 'https://www.facebook.com/share/1K5qrBYUnC/?mibextid=wwXIfr', hover: 'hover:border-blue-500/50 hover:bg-blue-500/5', color: 'text-blue-400', name: 'Facebook', desc: 'Official community group, educational discussions, and platform news.', handle: 'Join Community', iconCls: 'bg-blue-600/10 text-blue-400 border-blue-600/20', svg: <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" /></svg> },
-          ].map((s) => (
-            <a key={s.name} href={s.href} target="_blank" rel="noopener noreferrer" className="social-link group block"
-              onPointerMove={magneticPointer} onPointerLeave={resetMagnet} onPointerCancel={resetMagnet}>
-              <GlassCard className={`h-full p-6 rounded-2xl flex flex-col justify-between border border-[var(--border-subtle)] ${s.hover} transition-colors`}>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className={`w-12 h-12 rounded-2xl ${s.iconCls} border flex items-center justify-center magnetic-icon`}>{s.svg}</div>
-                  </div>
-                  <div>
-                    <h3 className={`text-base font-bold text-[var(--text-primary)] group-hover:${s.color} transition-colors`}>{s.name}</h3>
-                    <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">{s.desc}</p>
-                  </div>
-                </div>
-                <div className={`mt-5 pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs font-semibold ${s.color}`}>
-                  <span className="motion-underline">{s.handle}</span>
-                  <ArrowRight className="w-4 h-4 action-arrow" />
-                </div>
-              </GlassCard>
-            </a>
-          ))}
-        </div>
-      </section>
-
       {/* ── Footer ── */}
-      <footer className="border-t border-[var(--border-subtle)] px-8 py-10 text-center text-xs text-[var(--text-muted)] space-y-6">
+      <footer id="community" className="border-t border-[var(--border-subtle)] px-8 py-10 text-center text-xs text-[var(--text-muted)] space-y-6">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 max-w-6xl mx-auto pb-6 border-b border-[var(--border-subtle)]/60">
           <div className="flex items-center gap-2">
             <span className="text-sm font-bold text-[var(--text-primary)] tracking-wide">Snyprr.ai</span>
