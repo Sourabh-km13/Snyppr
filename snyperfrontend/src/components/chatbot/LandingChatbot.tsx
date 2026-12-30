@@ -288,15 +288,15 @@ function ChatbotSession({ identity }: { identity: string }) {
         aria-expanded={open}
         aria-controls={panelId}
         hidden={open}
-        onClick={event => {
+        onClick={() => {
           focusOnOpen.current = true;
-          setAnimateOpen(event.detail > 0);
+          setAnimateOpen(true);
           updateSession({ ...session, open: true });
         }}
         className="landing-chat__launcher"
       >
         <span className="landing-chat__launcher-mark" aria-hidden="true"><span className="landing-chat__mark" /></span>
-        Ask {CHATBOT_BRAND}
+        <span className="landing-chat__launcher-label" aria-hidden="true"><span>{CHAT_NAME}</span></span>
       </button>
 
       <section

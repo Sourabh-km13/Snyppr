@@ -109,6 +109,21 @@ test('a FREE user verifies in the original session, then opts in explicitly', as
   assert.equal(confirmed.linked, true);
   assert.equal(confirmed.enabled, false);
   assert.equal((await links.preferences(owner, initial.context, true)).effective, true);
+  const [destinationBefore] = await db.select().from(setupTelegramLinks).where(eq(setupTelegramLinks.userId, owner.userId));
+  await db.update(telegramBotState).set({ authorizationFailed: true }).where(eq(telegramBotState.botId, config.botId));
+  try {
+    assert.equal((await links.preferences(owner, initial.context, false)).enabled, false);
+    const restored = await links.preferences(owner, initial.context, true);
+    assert.equal(restored.linked, true);
+    assert.equal(restored.enabled, true);
+    assert.equal(restored.available, false);
+    assert.equal(restored.effective, false);
+    const [destinationAfter] = await db.select().from(setupTelegramLinks).where(eq(setupTelegramLinks.userId, owner.userId));
+    assert.equal(destinationAfter?.generation, destinationBefore?.generation);
+  } finally {
+    await db.update(telegramBotState).set({ authorizationFailed: false }).where(eq(telegramBotState.botId, config.botId));
+  }
+  assert.equal((await links.status(owner)).effective, true);
   await assert.rejects(links.confirm(owner, ip, initial.context, challenge.challengeId, proof!.code), { code: 'INVALID_INPUT' });
   assert.deepEqual(await db.select().from(telegramLinkChallenges).where(eq(telegramLinkChallenges.userId, owner.userId)), []);
   await links.unlink(owner, initial.context);
