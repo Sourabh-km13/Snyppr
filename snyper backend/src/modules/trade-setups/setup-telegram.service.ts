@@ -210,9 +210,8 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
       if (!await liveIdentity(tx, identity)) throw invalidSession();
       const [link] = await tx.select().from(links).where(eq(links.userId, identity.userId));
       if (enabled) {
-        if (!config) throw unavailable();
-        await requireAvailable(tx, config);
-        if (!link?.generation || !link.reachable || link.botId !== config.botId) throw conflict();
+        if (!contextKey) throw unavailable();
+        if (!link?.generation || !link.reachable || (config && link.botId !== config.botId)) throw conflict();
       }
       if (!link || link.enabled === enabled) return;
       await tx.update(links).set({ enabled, consentVersion: link.consentVersion + 1, consentChangedAt: telegramNow })

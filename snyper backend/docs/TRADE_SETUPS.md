@@ -21,7 +21,7 @@ All paths below are relative to `/api/v1/setups` and require a valid access toke
 | `GET /telegram/status` | Configuration, account eligibility, connection state, saved preference, effective delivery, and an opaque session context |
 | `POST /telegram/link-challenges` | `{}` returns `201` with `challengeId`, `expiresAt` and `startUrl` |
 | `POST /telegram/link-challenges/:id/confirm` | `{ code: "00000000" }` verifies the chat and returns status with alerts initially off |
-| `PATCH /telegram/preferences` | `{ enabled: boolean }` saves consent and returns status |
+| `PATCH /telegram/preferences` | `{ enabled: boolean }` saves consent and returns status. A verified, reachable chat can opt back in while delivery is unavailable. |
 | `POST /telegram/unlink` | `{}` disconnects the chat, revokes pending proof and returns `{ linked: false }` |
 | `POST /telegram/link` | Returns `409 TELEGRAM_UPGRADE_REQUIRED` for the retired one-step link |
 
@@ -49,7 +49,7 @@ The worker persists the last accepted aggregate trade ID per setup. It can repai
 
 ## Telegram setup alerts
 
-Any active signed-in account can use **Telegram alerts** at `/settings/telegram`. Open the one-time link, tap **Start** in a private chat, and enter the eight-digit code in the Snyper session that created the link. The link and code expire together 10 minutes after issuance. Turn on **Setup alerts** separately. Sending `/stop`, opting out in Snyper, disconnecting, or blocking the bot suppresses outstanding unsent alerts. After a block, unblock the bot and disconnect and verify the chat again.
+Any active signed-in account can use **Telegram alerts** at `/settings/telegram`. Open the one-time link, tap **Start** in a private chat, and enter the eight-digit code in the Snyper session that created the link. The link and code expire together 10 minutes after issuance. Turn on **Setup alerts** separately. Sending `/stop`, opting out in Snyper, disconnecting, or blocking the bot suppresses outstanding unsent alerts. After a block, unblock the bot and use **Verify again** to start a new verification. A saved chat that requires reverification uses the same recovery action.
 
 **Approve and publish** creates one durable alert per verified, opted-in, active account in the release transaction. Alerts contain the pair and a **View setup** button to `/dashboard?pair=<symbol>&source=telegram`. The destination restores the chart after sign-in. The user clicks the regular setup check or opens a setup they already unlocked. Existing credits, subscription access and setup authorization apply. The message carries no setup identifier or trading levels.
 
