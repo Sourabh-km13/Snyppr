@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { calendarSyncState } from '../../db/schemas/calendar-sync-state.schema.ts';
 import type { Logger } from 'pino';
 import type { Database, Transaction } from '../../db/client.ts';
@@ -12,7 +12,7 @@ import { transportDetail, UpstreamError, type FredResponses, type Reader } from 
 import { isReviewedSource, parseReviewed } from './central-banks.ts';
 import { parseFred } from './fred.ts';
 import { parseForexFactory, readHighImpactMarketEvents, readMarketOfficialEvents, saveMarketEvents } from './forexfactory.ts';
-import { activeMarketFigureStreams } from './market-enrichment.ts';
+import { marketFigureWindows } from './market-enrichment.ts';
 import { isoDay, plusDays } from './dates.ts';
 
 const hour = 3600000;
@@ -33,6 +33,39 @@ export function streamsFor(sources: Source[]) {
 }
 
 type Stream = Source | Measure | 'forexfactory' | 'retention';
+
+async function trackingWindows(db: Database, sources: Source[], now: Date, through: Date) {
+  // Include yesterday's releases because BLS observations are delayed by 24 hours.
+  const from = new Date(+now - 26 * hour);
+  const rows = await readHighImpactMarketEvents(db, from, through);
+  if (!rows.length) return [];
+  const official = await readMarketOfficialEvents(db,
+    { from: isoDay(from), to: plusDays(isoDay(through), 1), timeZone: 'UTC' }, sources);
+  return marketFigureWindows(rows, official, sources, now);
+}
+
+export async function nextCalendarWake(db: Database, sources: Source[], marketEvents: boolean, now = new Date()) {
+  const figures = streamsFor(sources);
+  const streams: Stream[] = [...sources, ...figures, 'retention'];
+  if (marketEvents) streams.push('forexfactory');
+  const rows = await db.select().from(calendarSyncState).where(inArray(calendarSyncState.stream, streams));
+  const state = new Map(rows.map(row => [row.stream, row]));
+  let next = Infinity;
+  for (const stream of streams) {
+    if (Object.hasOwn(measures, stream) && !state.get(catalogue[measures[stream as Measure].series].source)?.lastSuccess) continue;
+    const row = state.get(stream);
+    next = Math.min(next, Math.max(row?.nextDueAt.getTime() ?? +now, row?.leaseUntil?.getTime() ?? 0));
+  }
+  if (marketEvents && figures.length && next > +now) {
+    for (const window of await trackingWindows(db, sources, now, new Date(next))) {
+      const row = state.get(window.stream);
+      if (row?.failure || !row?.lastAttempt) continue;
+      const due = Math.max(+now, window.from, +row.lastAttempt + calendarReleasePollMs, row.leaseUntil?.getTime() ?? 0);
+      if (due < window.to) next = Math.min(next, due);
+    }
+  }
+  return next;
+}
 
 async function runStream(db: Database, logger: Logger, stream: Stream, read: Reader, signal: AbortSignal, trackingRelease = false) {
   if (Object.hasOwn(measures, stream)) {
@@ -114,13 +147,8 @@ export async function syncDue(db: Database, logger: Logger, sources: Source[], r
   if (marketEvents && figures.length && !signal.aborted) {
     try {
       const now = new Date();
-      // BLS observations can first be fetched the following day. Include that release day.
-      const from = new Date(+now - 26 * hour);
-      const rows = await readHighImpactMarketEvents(db, from, now);
-      if (rows.length) {
-        const official = await readMarketOfficialEvents(db, { from: isoDay(from), to: plusDays(isoDay(now), 1), timeZone: 'UTC' }, sources);
-        tracking = activeMarketFigureStreams(rows, official, sources, now);
-      }
+      const windows = await trackingWindows(db, sources, now, now);
+      tracking = new Set(windows.filter(window => window.from <= +now && +now < window.to).map(window => window.stream));
     } catch {
       succeeded = false;
       logger.error('High-impact calendar tracking lookup failed');
@@ -137,9 +165,17 @@ export function startCalendar(db: Database, logger: Logger, sources: Source[], r
   const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   async function run() {
-    await syncDue(db, logger, sources, reader, controller.signal, marketEvents);
+    const succeeded = await syncDue(db, logger, sources, reader, controller.signal, marketEvents);
+    if (controller.signal.aborted) return;
+    let wait = 60_000;
+    try {
+      const next = await nextCalendarWake(db, sources, marketEvents);
+      wait = Math.max(succeeded ? 1_000 : 60_000, next - Date.now());
+    } catch {
+      logger.error('Calendar next import time could not be read');
+    }
     if (!controller.signal.aborted) {
-      timer = setTimeout(() => { pending = run(); }, calendarReleasePollMs);
+      timer = setTimeout(() => { pending = run(); }, Math.min(wait, 2_147_483_647));
       timer.unref();
     }
   }
