@@ -47,7 +47,7 @@ export function createGoChartingDatafeed({ archiveEnd, fixedInterval, onHistoryE
       queueMicrotask(() => {
         if (disposed) return;
         const market = findMarket(value);
-        if (!market) { onError('This market is not supported by Snyppr.'); return; }
+        if (!market) { onError('This market is not supported by Snyprr.'); return; }
         const info = symbolInfo(market, resolutions);
         onResolve(archiveEnd === undefined ? info : { ...info, data_status: 'endofday' });
       });

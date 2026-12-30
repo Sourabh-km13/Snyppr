@@ -17,8 +17,8 @@ import './landing-chatbot.css';
 
 const CHAT_NAME = `Ask ${CHATBOT_BRAND}`;
 const STARTERS: Partial<Record<ChatbotIntentId, { label: string; detail: string }>> = {
-  about: { label: 'What is Snyperr?', detail: 'What it does and who it’s for' },
-  features: { label: 'What can Snyperr do?', detail: 'Charts, news, calendar, alerts and more' },
+  about: { label: 'What is Snyprr?', detail: 'What it does and who it’s for' },
+  features: { label: 'What can Snyprr do?', detail: 'Charts, news, calendar, alerts and more' },
   plans: { label: 'Compare plans', detail: 'Free, Standard, and Premium' },
 };
 
@@ -460,7 +460,7 @@ function ChatbotSession({ identity }: { identity: string }) {
             <input
               ref={inputRef}
               id={questionId}
-              placeholder="Ask about Snyperr…"
+              placeholder="Ask about Snyprr…"
               aria-describedby={privacyId}
               autoComplete="off"
               autoCapitalize="off"

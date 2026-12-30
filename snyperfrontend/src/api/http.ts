@@ -20,7 +20,7 @@ export async function request<T>(path: string, init: RequestInit = {}, token?: s
   try {
     response = await fetch('/api/v1' + path, { ...init, credentials: 'same-origin', headers });
   } catch {
-    throw new Error('Could not reach Snyper. Try again.');
+    throw new Error('Could not reach Snyprr. Try again.');
   }
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => null);

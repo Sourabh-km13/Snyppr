@@ -202,8 +202,8 @@ test('curated content has approved actions, current source paths, and consistent
     ...Object.values(CHATBOT_LINKS).map(({ label }) => label),
     ...Object.values(CHATBOT_CLARIFICATIONS),
   ];
-  assert.equal(CHATBOT_BRAND, 'Snyperr');
-  for (const copy of publicCopy) assert.doesNotMatch(copy, /\b(?:snyper|snyprr|trade\s*beast)\b/iu);
+  assert.equal(CHATBOT_BRAND, 'Snyprr');
+  for (const copy of publicCopy) assert.doesNotMatch(copy, /\b(?:snyperr?|snyppr|snypper|trade\s*beast)\b/iu);
 
   for (const route of Object.values(CHATBOT_LINKS)) assert.ok(routes.has(route.to), route.to);
   for (const reply of replies) {

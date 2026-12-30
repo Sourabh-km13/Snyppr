@@ -46,7 +46,7 @@ function showIssue(error: unknown, form: HTMLFormElement, setIssue: (issue: Issu
 
 function setupErrorMessage(error: unknown, fallback: string) {
   if ((error instanceof ApiError && error.status >= 500 && !error.code) ||
-      (error instanceof Error && error.message === 'Could not reach Snyper. Try again.')) {
+      (error instanceof Error && error.message === 'Could not reach Snyprr. Try again.')) {
     return 'The setup service is unreachable. Retry when it reconnects.';
   }
   return error instanceof Error ? error.message : fallback;

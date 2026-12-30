@@ -1,7 +1,7 @@
-export const CHATBOT_BRAND = 'Snyperr';
+export const CHATBOT_BRAND = 'Snyprr';
 
 export const CHATBOT_LINKS = {
-  about: { label: 'About Snyperr', to: '/about' },
+  about: { label: 'About Snyprr', to: '/about' },
   dashboard: { label: 'Open dashboard', to: '/dashboard' },
   copilot: { label: 'Open AI Copilot', to: '/ai-copilot' },
   performance: { label: 'Open Performance', to: '/performance' },
@@ -70,8 +70,8 @@ const PLAN_COMPARISON = [
 
 export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> = {
   about: {
-    question: 'What is Snyperr?',
-    text: 'Snyperr helps you study markets through charts and trade-setup examples. A setup brings the marked zones and the reasoning behind them together so you can follow the original idea and review what happened afterward.',
+    question: 'What is Snyprr?',
+    text: 'Snyprr helps you study markets through charts and trade-setup examples. A setup brings the marked zones and the reasoning behind them together so you can follow the original idea and review what happened afterward.',
     details: ['Start with About for the public overview. If you want to try the workspace, create a Free account and open the Dashboard to explore the examples.'],
     links: ['about'],
     suggestions: ['workflow', 'audience', 'features'],
@@ -82,8 +82,8 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     sources: [ABOUT, ROUTES, AUTH_DECISIONS, DASHBOARD_SOURCE],
   },
   audience: {
-    question: 'Who is Snyperr for?',
-    text: 'Snyperr is designed for retail traders and people learning to study charts and structured market setups. Beginners can read about the approach on the public About page.',
+    question: 'Who is Snyprr for?',
+    text: 'Snyprr is designed for retail traders and people learning to study charts and structured market setups. Beginners can read about the approach on the public About page.',
     details: ['If you’re new to setups, pick one example and look at why its marked zones matter. Reviewing that example after the outcome is a practical way to see how the original reasoning held up.'],
     links: ['about'],
     suggestions: ['workflow', 'browse'],
@@ -107,8 +107,8 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     sources: [ABOUT, 'snyperfrontend/src/features/landing/LandingPage.tsx', DASHBOARD_SOURCE, ROUTES],
   },
   features: {
-    question: 'What features does Snyperr have?',
-    text: 'Snyperr brings chart study, market context and alerts together in one workspace.',
+    question: 'What features does Snyprr have?',
+    text: 'Snyprr brings chart study, market context and alerts together in one workspace.',
     details: [
       'Charts and Performance: open trade setups to see their marked zones and reasoning, then review how closed setups played out.',
       'News and Calendar: follow headlines from the Fed, ECB and Bank of Canada, and check the economic calendar with forecasts and FX session hours.',
@@ -125,8 +125,8 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     sources: [ROUTES, PREVIEWS, DASHBOARD_SOURCE, 'snyperfrontend/src/layouts/Topbar.tsx', 'snyperfrontend/src/features/news/NewsPage.tsx', 'snyperfrontend/src/features/calendar/CalendarPage.tsx', 'snyperfrontend/src/features/settings/TelegramSetupPage.tsx', 'snyperfrontend/src/features/consultations/ConsultationsPage.tsx'],
   },
   execution_limits: {
-    question: 'Can Snyperr execute trades?',
-    text: 'Snyperr is for market study. It does not execute trades, offer brokerage services, or manage funds.',
+    question: 'Can Snyprr execute trades?',
+    text: 'Snyprr is for market study. It does not execute trades, offer brokerage services, or manage funds.',
     suggestions: ['workflow', 'features'],
     topic: 'product',
     refines: ['about'],
@@ -136,7 +136,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   browse: {
     question: 'Can I look around without signing up?',
-    text: 'Yes. Signup is optional for browsing the public landing page, this chat, and About Snyperr. You can read about the product and how it uses chart examples. The dashboard and account pages require sign-in.',
+    text: 'Yes. Signup is optional for browsing the public landing page, this chat, and About Snyprr. You can read about the product and how it uses chart examples. The dashboard and account pages require sign-in.',
     links: ['about'],
     suggestions: ['about', 'workflow'],
     topic: 'product',
@@ -148,7 +148,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   dashboard: {
     question: 'Where is the dashboard?',
-    text: 'Sign in to open the Snyperr dashboard. This preview uses example data for chart setups.',
+    text: 'Sign in to open the Snyprr dashboard. This preview uses example data for chart setups.',
     details: ['Once inside, open a setup to see its marked zones and read the accompanying explanation. Use the examples to get familiar with the workspace.'],
     links: ['dashboard'],
     suggestions: ['sign_in', 'workflow'],
@@ -181,7 +181,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   chat_capabilities: {
     question: 'What can this chat help with?',
-    text: 'This is automated help for Snyperr. Ask about the product, its previews, plan names, or account steps. This chat runs locally and cannot see your account details or give financial advice.',
+    text: 'This is automated help for Snyprr. Ask about the product, its previews, plan names, or account steps. This chat runs locally and cannot see your account details or give financial advice.',
     suggestions: ['about', 'features', 'sign_in_help'],
     topic: 'chat',
     aliases: ['what can you do', 'what can this chat do', 'chat help'],
@@ -203,7 +203,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   signup_mobile: {
     question: 'Do I need an Indian mobile number for signup?',
-    text: 'Yes. Snyperr requires a 10-digit Indian mobile number to finish signup. You enter it after verifying your email.',
+    text: 'Yes. Snyprr requires a 10-digit Indian mobile number to finish signup. You enter it after verifying your email.',
     links: ['signup'],
     suggestions: ['signup', 'browse'],
     topic: 'signup',
@@ -227,7 +227,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   sign_in: {
     question: 'How do I sign in?',
-    text: 'Open Sign in and enter the email address and password for your Snyperr account.',
+    text: 'Open Sign in and enter the email address and password for your Snyprr account.',
     links: ['sign_in'],
     suggestions: ['password_reset', 'signup'],
     topic: 'signin',
@@ -238,7 +238,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   sign_in_help: {
     question: 'What if I’m having trouble signing in?',
-    text: 'Check that you’re using the email address and password for your Snyperr account. If you need a new password, start with Forgot password. If you’re still creating an account, check whether you’ve completed email verification.',
+    text: 'Check that you’re using the email address and password for your Snyprr account. If you need a new password, start with Forgot password. If you’re still creating an account, check whether you’ve completed email verification.',
     links: ['sign_in', 'password_reset'],
     suggestions: ['signup_code', 'password_reset'],
     topic: 'signin',
@@ -295,8 +295,8 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     sources: [ROUTES, PROFILE],
   },
   plans: {
-    question: 'What plans does Snyperr have?',
-    text: 'New Snyperr accounts start on Free. Standard and Premium are the two paid tiers.',
+    question: 'What plans does Snyprr have?',
+    text: 'New Snyprr accounts start on Free. Standard and Premium are the two paid tiers.',
     details: PLAN_COMPARISON,
     links: ['profile'],
     suggestions: ['plan_details', 'view_plan', 'free_plan'],
@@ -308,7 +308,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   free_plan: {
     question: 'Can I start on the Free plan?',
-    text: 'New Snyperr accounts start on Free. To create one, start with your email address.',
+    text: 'New Snyprr accounts start on Free. To create one, start with your email address.',
     details: [FREE_SETUP_CREDITS],
     links: ['signup'],
     suggestions: ['signup', 'plans'],
@@ -350,7 +350,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   greeting: {
     question: 'Say hello',
-    text: 'Hi! What would you like to know about Snyperr?',
+    text: 'Hi! What would you like to know about Snyprr?',
     suggestions: ['about', 'features', 'chat_capabilities'],
     sources: [SCOPE],
   },
@@ -372,7 +372,7 @@ export const CHATBOT_WELCOME: ChatbotReply = {
 };
 
 export const CHATBOT_FALLBACK: ChatbotReply = {
-  text: 'I can help with Snyperr’s chart examples, plans, and account steps. Try asking a specific question about one of those, such as “Where do I enter my signup code?”',
+  text: 'I can help with Snyprr’s chart examples, plans, and account steps. Try asking a specific question about one of those, such as “Where do I enter my signup code?”',
   suggestions: CHATBOT_WELCOME.suggestions,
 };
 
@@ -384,11 +384,11 @@ export const CHATBOT_CLARIFICATIONS = {
   recovery: 'Are you trying to find the reset email, or do you already have the code and need the form?',
   verification: 'Is this a signup code or a password reset code?',
   account: 'Do you already have an account to recover, or are you trying to create one?',
-  setup: 'Do you mean how to study a chart setup, or how to get into a Snyperr account?',
-  plan_study: 'Are you asking about Snyperr plans or how to use chart examples for study?',
+  setup: 'Do you mean how to study a chart setup, or how to get into a Snyprr account?',
+  plan_study: 'Are you asking about Snyprr plans or how to use chart examples for study?',
   chat: 'What would you like to know about what this chat can see?',
   more_requests: 'Which question would you like to start with?',
-  mixed: 'Which part of your question about Snyperr would you like help with?',
+  mixed: 'Which part of your question about Snyprr would you like help with?',
 } as const;
 
 export type ChatbotClarificationId = keyof typeof CHATBOT_CLARIFICATIONS;
@@ -401,7 +401,7 @@ export const CHATBOT_UNSUPPORTED: Readonly<Record<ChatbotUnsupportedReason, Chat
   support_unavailable: { text: 'I don’t have a verified support destination or callback option to share.' },
   support_sla_unverified: { text: 'I don’t have a verified support response time or service-level agreement (SLA) to share.' },
   unverified_product: { text: 'I don’t have verified information about that feature or its availability.' },
-  off_topic: { text: 'I can help with the Snyperr part of your question. The other request is outside this chat’s scope.' },
+  off_topic: { text: 'I can help with the Snyprr part of your question. The other request is outside this chat’s scope.' },
 };
 
 export const CHATBOT_ACCOUNT_GUIDANCE: Readonly<Record<ChatbotSelfService, ChatbotIntentId>> = {

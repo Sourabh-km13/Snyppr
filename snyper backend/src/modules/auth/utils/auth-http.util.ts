@@ -3,6 +3,7 @@ import type { CookieOptions, Request, RequestHandler, Response } from 'express';
 import type { OtpPurpose } from '../../../db/schemas/otp-challenges.schema.ts';
 import { readEmail } from '../auth.validator.ts';
 import type { AuthService } from '../services/auth.service.ts';
+import type { OtpRequestFeedback } from '../services/otp.service.ts';
 import type { SessionService } from '../services/session.service.ts';
 import { accessLifetimeSeconds } from './access-token.util.ts';
 
@@ -22,13 +23,13 @@ export function writeSession(res: Response, tokens: Awaited<ReturnType<SessionSe
   return { accessToken: tokens.accessToken, expiresIn: accessLifetimeSeconds };
 }
 
-export type ShowOtpDetails = (req: Request) => boolean;
+export type GetOtpFeedback = (req: Request) => OtpRequestFeedback;
 
-export function requestCode(auth: AuthService, purpose: OtpPurpose, showOtpDetails: ShowOtpDetails): RequestHandler {
+export function requestCode(auth: AuthService, purpose: OtpPurpose, getOtpFeedback: GetOtpFeedback): RequestHandler {
   return async (req, res) => {
     const email = readEmail(req.body);
     const started = performance.now();
-    const delivery = await auth.requestCode(purpose, email, clientIp(req), showOtpDetails(req));
+    const delivery = await auth.requestCode(purpose, email, clientIp(req), getOtpFeedback(req));
     if (delivery === 'sent') {
       res.status(200).json({
         delivery,

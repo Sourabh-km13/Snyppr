@@ -14,9 +14,11 @@ import { checkOtpLimit, lockOtpScope } from './rate-limit.service.ts';
 const otpLifetimeMs = 5 * 60 * 1_000;
 const maxAttempts = 5;
 
+export type OtpRequestFeedback = 'generic' | 'account-existence' | 'detailed';
+
 function otpAccountError(purpose: OtpPurpose, user: Awaited<ReturnType<typeof findAccountByEmail>>) {
   if (purpose === 'SIGNUP') {
-    return user && new AuthError(409, 'ACCOUNT_ALREADY_EXISTS', 'An account already exists for this email. Sign in or reset your password.');
+    return user && new AuthError(409, 'ACCOUNT_ALREADY_EXISTS', 'An account already exists for this email. Sign in or use Forgot password.');
   }
   if (!user) return new AuthError(404, 'ACCOUNT_NOT_FOUND', 'No account exists for this email. Check the address or create an account.');
   if (user.status !== 'ACTIVE' || user.role === 'ADMIN') {
@@ -40,7 +42,7 @@ export function createOtpService(db: Database, secret: Buffer, mailer: OtpMailer
     }
   }
 
-  async function requestCode(purpose: OtpPurpose, email: string, ip: string, showDetails = false) {
+  async function requestCode(purpose: OtpPurpose, email: string, ip: string, feedback: OtpRequestFeedback = 'generic') {
     const outcome = await db.transaction(async (tx) => {
       const scope = await lockOtpScope(tx, secret, purpose, email, ip);
       const now = clock();
@@ -65,12 +67,15 @@ export function createOtpService(db: Database, secret: Buffer, mailer: OtpMailer
     });
 
     if (outcome instanceof AuthError) {
-      if (showDetails) throw outcome;
+      const reportsAccountExistence = outcome.code === 'ACCOUNT_ALREADY_EXISTS' || outcome.code === 'ACCOUNT_NOT_FOUND';
+      if (feedback === 'detailed' || (feedback === 'account-existence' && reportsAccountExistence)) {
+        throw outcome;
+      }
       return 'accepted';
     }
     const delivery = deliverCode(outcome);
     // Public requests acknowledge receipt without waiting for the provider.
-    if (!showDetails) {
+    if (feedback !== 'detailed') {
       void delivery;
       return 'accepted';
     }

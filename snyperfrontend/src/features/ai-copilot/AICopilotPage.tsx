@@ -168,7 +168,7 @@ export default function AICopilotPage() {
                 <span className={`relative inline-flex rounded-full h-2 w-2 ${isWakeWordListening ? 'bg-[var(--color-success)]' : 'bg-[var(--text-muted)]'}`} />
               </span>
               <span className="text-[11px] text-[var(--text-muted)]">
-                Wake Word: <strong className="text-[var(--text-primary)]">"Hey Snyperr AI"</strong>
+                Wake Word: <strong className="text-[var(--text-primary)]">"Hey Snyprr AI"</strong>
               </span>
               <button
                 onClick={toggleWakeWord}

@@ -1,5 +1,7 @@
 async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
   const email = 'recovery-browser@example.test';
+  const unregisteredEmail = 'unregistered-recovery-browser@example.test';
+  const accountNotFound = 'No account exists for this email. Check the address or create an account.';
   let signedIn = false;
   let verified = false;
   const apiPattern = origin + '/api/v1/**';
@@ -11,10 +13,23 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
       await route.fulfill({ json: { accessToken: 'browser-test-session' } });
     } else if (path === '/api/v1/auth/refresh') {
       await route.fulfill({ status: 401, json: { error: { code: 'INVALID_SESSION', message: 'Sign in to continue.' } } });
+    } else if (path === '/api/v1/auth/signup') {
+      if (route.request().postDataJSON().email === email) {
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: 'ACCOUNT_ALREADY_EXISTS', message: 'An account already exists for this email. Sign in or use Forgot password.' } },
+        });
+      } else {
+        await route.fulfill({ status: 202, json: { message: 'If the address is eligible, a verification code will be sent.' } });
+      }
     } else if (path === '/api/v1/users/me' && signedIn) {
       await route.fulfill({ json: { id: 'browser-test-user', email, fullName: 'Browser Test', phone: '+919876543210', role: 'USER', plan: 'FREE' } });
     } else if (path === '/api/v1/auth/forgot-password') {
-      await route.fulfill({ status: 202, json: { message: 'Request received.' } });
+      if (route.request().postDataJSON().email === unregisteredEmail) {
+        await route.fulfill({ status: 404, json: { error: { code: 'ACCOUNT_NOT_FOUND', message: accountNotFound } } });
+      } else {
+        await route.fulfill({ status: 202, json: { message: 'Request received.' } });
+      }
     } else if (path === '/api/v1/auth/forgot-password/verify') {
       verified = true;
       await route.fulfill({ status: 204 });
@@ -28,6 +43,37 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
 
   await page.route(apiPattern, authFixture);
   try {
+    await page.goto(origin + '/signup');
+    await page.getByLabel('Email address').fill(email);
+    await page.getByRole('button', { name: 'Send verification code' }).click();
+    await page.getByRole('alert').filter({ hasText: 'An account already exists for this email.' }).waitFor();
+    await page.getByRole('heading', { name: 'Create your account' }).waitFor();
+    await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Forgot password', exact: true }).waitFor();
+    await page.getByLabel('Email address').fill('new-signup-browser@example.test');
+    await page.getByRole('button', { name: 'Send verification code' }).click();
+    await page.getByRole('heading', { name: 'Signup request received' }).waitFor();
+    await page.getByText('Codes are sent only for new accounts.', { exact: false }).waitFor();
+    await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Forgot password', exact: true }).waitFor();
+    if (await page.getByRole('heading', { name: 'Verification code sent', exact: true }).count()) {
+      throw new Error('The public signup acknowledgement was presented as a confirmed send.');
+    }
+
+    await page.getByRole('link', { name: 'Forgot password', exact: true }).click();
+    const recoveryEmail = page.getByLabel('Email address');
+    await recoveryEmail.fill(unregisteredEmail);
+    await recoveryEmail.press('Enter');
+    await page.getByRole('alert').filter({ hasText: accountNotFound }).waitFor();
+    await page.getByRole('heading', { name: 'Forgot your password?' }).waitFor();
+    if (await recoveryEmail.inputValue() !== unregisteredEmail || await page.getByLabel('Verification code').count()) {
+      throw new Error('An unregistered address should stay on the recovery email form.');
+    }
+    await recoveryEmail.fill(email);
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await page.getByLabel('Verification code').waitFor();
+    await page.getByRole('alert').filter({ hasText: accountNotFound }).waitFor({ state: 'hidden' });
+
     await page.goto(origin + '/login');
     await page.getByLabel('Email Address').fill(email);
     await page.getByLabel('Password', { exact: true }).fill('Original Browser Password 1');

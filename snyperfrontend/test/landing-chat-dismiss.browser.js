@@ -1,7 +1,7 @@
 async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
-  const launcher = page.getByRole('button', { name: /Ask Snyperr, open chat/ });
-  const chat = page.getByRole('region', { name: 'Ask Snyperr', exact: true });
+  const launcher = page.getByRole('button', { name: /Ask Snyprr, open chat/ });
+  const chat = page.getByRole('region', { name: 'Ask Snyprr', exact: true });
   const input = chat.getByRole('textbox', { name: 'Your question' });
 
   await page.goto(origin);
@@ -12,7 +12,7 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
       await page.emulateMedia({ reducedMotion: theme === 'neo-light' ? 'reduce' : 'no-preference' });
       await page.reload();
       await launcher.click();
-      await chat.getByRole('button', { name: /What is Snyperr/ }).click();
+      await chat.getByRole('button', { name: /What is Snyprr/ }).click();
       await chat.getByRole('button', { name: 'Copy reply' }).waitFor();
       await input.fill('A draft to keep');
       await input.click();
