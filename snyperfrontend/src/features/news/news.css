@@ -116,3 +116,4 @@
 .news-releases .mc-release-table td:nth-child(4) { min-width: 8rem; }
 .news-releases .mc-release-table :is(th, td):first-child { padding-inline-start: var(--mc-gutter); }
 .news-releases .mc-release-table :is(th, td):last-child { padding-inline-end: var(--mc-gutter); }
+.news-refresh-message:empty { display: none; }

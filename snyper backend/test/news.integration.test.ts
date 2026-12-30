@@ -19,6 +19,20 @@ import { useTestDatabase } from './database-fixture.ts';
 const { db, pool } = useTestDatabase();
 const logger = pino({ level: 'silent' });
 
+test('stopping the collector releases an interrupted fetch without starting publisher backoff', async () => {
+  const feed = 'hmt-news';
+  const shutdown = new AbortController();
+  assert.equal(await syncNewsDue(db, logger, [feed], async () => {
+    shutdown.abort();
+    throw shutdown.signal.reason;
+  }, shutdown.signal), false);
+  const [state] = await db.select().from(newsFeedState).where(eq(newsFeedState.feed, feed));
+  assert.equal(state?.failure, null);
+  assert.equal(state?.failures, 0);
+  assert.equal(state?.leaseToken, null);
+  assert.ok(await claimFeed(db, feed));
+});
+
 test('news routes enforce access and use the latest bounded snapshot', async (t) => {
   const sessions = createSessionService({
     db, accessSecret: Buffer.alloc(32, 2), rateSecret: Buffer.alloc(32, 3),

@@ -61,8 +61,10 @@ The fixture source is [`development.seed.ts`](snyper%20backend/src/db/seeds/deve
 
 ## 4. Open the market calendar
 
-Set `CALENDAR_ENABLED=true` in `snyper backend/.env`, restart the API, and sign in to open `/calendar`. The four calendar settings are listed in `snyper backend/.env.example`, but an older `.env` may need them added manually.
+Set `CALENDAR_ENABLED=true` in `snyper backend/.env`, restart the API, and sign in to open `/calendar`. Calendar settings are listed in `snyper backend/.env.example`. An older `.env` may need them added manually.
 
 `CALENDAR_SOURCES` selects which schedules to display and import. The default includes BEA, ONS, Eurostat, the Federal Reserve, EIA and seven reviewed central bank decision schedules. If the local database already holds imported releases, you can view them with `CALENDAR_SYNC_ENABLED=false`. To populate a fresh database or refresh from publishers, follow the [calendar activation guide](snyper%20backend/docs/CALENDAR.md#activation-and-rollback). Sync needs `CALENDAR_SYNC_ENABLED=true` and your organisation's public HTTPS contact page as `CALENDAR_CONTACT_URL`.
+
+`CALENDAR_FOREXFACTORY_ENABLED=true` enables the weekly JSON calendar import with the same worker and exposes the saved forecasts. Keep it off in public environments until redistribution is approved. To populate publisher headlines, enable `NEWS_ENABLED` and `NEWS_SYNC_ENABLED` and set `NEWS_CONTACT_URL`. The app's refresh controls read the saved snapshots. [Market data and Telegram rollout](snyper%20backend/docs/MARKET_DATA_ROLLOUT.md)
 
 Add `fred` to `CALENDAR_SOURCES` and set `FRED_API_KEY` to opt in to U.S. CPI and Employment Situation schedules at 8:30 a.m. Eastern. Figures for those releases come from the BLS API.

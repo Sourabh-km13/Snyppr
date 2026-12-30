@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef } from 'react';
-import { ArrowRight, ArrowUpRight, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Circle, Octagon, Triangle, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AnimatedContent } from '@/components/motion/AnimatedContent';
 import { ago, newsCategoryLabels } from '../news/news-model';
@@ -26,6 +26,17 @@ export function timing(event: CalendarEvent, zone: string) {
 }
 
 const importanceName = { low: 'Low', medium: 'Medium', high: 'High' } as const;
+const impactIcons = { low: Circle, medium: Octagon, high: Triangle } as const;
+
+export function ImpactMark({ value, market = false }: {
+  value: CalendarEvent['importance']; market?: boolean;
+}) {
+  const label = importanceName[value] + (market ? ' impact · Forex Factory' : ' editorial importance');
+  const Icon = impactIcons[value];
+  return <span className="mc-impact-mark" data-level={value} title={label} role="img" aria-label={label}>
+    <Icon size={12} fill="currentColor" aria-hidden="true" />
+  </span>;
+}
 
 export function Importance({ value, showLabel = false, origin = 'editorial' }: { value: CalendarEvent['importance']; showLabel?: boolean; origin?: string }) {
   const rating = origin === 'Forex Factory' ? 'impact' : 'importance';

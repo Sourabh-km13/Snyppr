@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
@@ -9,7 +10,7 @@ import { seedCatalogs } from '../src/db/seeds/catalog.seed.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
 import { tradeSetups } from '../src/db/schemas/trade-setups.schema.ts';
 
-test('a populated 0016 database upgrades with quarantine, history and no verified legacy links', async () => {
+test('a populated legacy database upgrades with quarantine, history and no verified legacy links', async () => {
   const url = new URL(process.env.TEST_DATABASE_URL);
   assert.ok(['postgres:', 'postgresql:'].includes(url.protocol));
   assert.equal(url.hostname + ':' + url.port + url.pathname, '127.0.0.1:55433/snyper_test');
@@ -31,7 +32,10 @@ test('a populated 0016 database upgrades with quarantine, history and no verifie
   }
   try {
     const migrations = readMigrationFiles({ migrationsFolder: fileURLToPath(new URL('../drizzle', import.meta.url)) });
-    for (const migration of migrations.slice(0, 17)) await apply(migration);
+    const journal = JSON.parse(await readFile(new URL('../drizzle/meta/_journal.json', import.meta.url), 'utf8'));
+    const upgradeIndex = journal.entries.findIndex(({ tag }) => tag.endsWith('_setup_telegram_verification'));
+    assert.ok(upgradeIndex > 0, 'Telegram verification migration is in the journal');
+    for (const migration of migrations.slice(0, upgradeIndex)) await apply(migration);
     await seedCatalogs(db);
     const actors = await db.insert(users).values(Array.from({ length: 3 }, (_, index) => ({
       email: 'upgrade-' + index + '@example.test', fullName: 'Upgrade fixture', roleCode: 'USER',
@@ -50,7 +54,7 @@ test('a populated 0016 database upgrades with quarantine, history and no verifie
       await pool.query('insert into setup_telegram_alerts(setup_id,user_id,recipient_chat_id,state) values($1,$2,$3,$4)',
         [setupId, actors[index].id, index + 987000, state]);
     }
-    await apply(migrations[17]);
+    await apply(migrations[upgradeIndex]);
     const { rows: alerts } = await pool.query('select state, recipient_chat_id from setup_telegram_alerts order by state');
     assert.deepEqual(alerts, ['SENT', 'SUPPRESSED', 'UNCERTAIN'].map(state => ({ state, recipient_chat_id: null })));
     const { rows: links } = await pool.query('select generation, link_hash, reachable, enabled from setup_telegram_links');

@@ -4,7 +4,7 @@ import type { Database, Transaction } from '../../db/client.ts';
 import { calendarSyncState as state, type Coverage } from '../../db/schemas/calendar-sync-state.schema.ts';
 import { economicEvents as events } from '../../db/schemas/economic-events.schema.ts';
 import { startOfDay, type CalendarQuery } from './calendar.validator.ts';
-import { catalogue, measures, onsFigureTitles, type Measure, type Release, type Source } from './catalogue.ts';
+import { catalogue, figurePublicationDelay, measures, onsFigureTitles, type Measure, type Release, type Source } from './catalogue.ts';
 import { isoDay, localDay, plusDays, scheduleWindow } from './dates.ts';
 import { type Figures, observation } from './figures.ts';
 import { trimMarketEvents } from './forexfactory.ts';
@@ -24,11 +24,14 @@ export async function readSlice(db: Database, sources: Source[], query: Calendar
   }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 }
 
-export async function claimStream(db: Database, stream: string) {
+export const calendarReleasePollMs = 5 * 60_000;
+
+export async function claimStream(db: Database, stream: string, trackingRelease = false) {
   await db.insert(state).values({ stream }).onConflictDoNothing();
   const [lease] = await db.update(state).set({
     leaseToken: randomUUID(), leaseUntil: sql`now() + interval '90 seconds'`, lastAttempt: sql`now()`,
-  }).where(and(eq(state.stream, stream), lte(state.nextDueAt, sql`now()`),
+  }).where(and(eq(state.stream, stream), or(lte(state.nextDueAt, sql`now()`), trackingRelease
+    ? and(isNull(state.failure), lte(state.lastAttempt, sql`now() - ${calendarReleasePollMs} * interval '1 millisecond'`)) : undefined),
     or(isNull(state.leaseUntil), lte(state.leaseUntil, sql`now()`)))).returning();
   return lease;
 }
@@ -141,7 +144,7 @@ export async function saveSchedule(tx: Transaction, source: Source, rows: Releas
 export async function saveFigures(tx: Transaction, key: Measure, figures: Figures, now: Date) {
   const series = measures[key].series;
   const ons = Object.hasOwn(onsFigureTitles, key);
-  const cutoff = new Date(now.getTime() - (ons ? 15 * 60000 : 86400000));
+  const cutoff = new Date(now.getTime() - figurePublicationDelay(key));
   // For a date-only FRED event, wait 24 hours after the entire Eastern release day.
   const fredEligible = ons ? undefined : and(eq(events.source, 'fred'), isNull(events.scheduledAt),
     lt(events.sourceDate, localDay(cutoff, 'America/New_York')));

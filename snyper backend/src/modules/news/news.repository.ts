@@ -18,6 +18,12 @@ export async function claimFeed(db: Database, feed: NewsFeed | 'retention') {
   return lease;
 }
 
+export async function releaseFeed(db: Database, lease: Lease) {
+  await db.update(state).set({ leaseToken: null, leaseUntil: null }).where(and(
+    eq(state.feed, lease.feed), eq(state.leaseToken, lease.leaseToken!),
+  ));
+}
+
 export async function finishFeed(db: Database, lease: Lease, delayMs: number, failure: string | null,
   write?: (tx: Transaction) => Promise<void>, validators?: NewsValidators) {
   const owned = and(eq(state.feed, lease.feed), eq(state.leaseToken, lease.leaseToken!),

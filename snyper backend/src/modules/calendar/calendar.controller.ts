@@ -117,6 +117,9 @@ export function createMarketEventsController(db: Database, sources: Source[] = [
       events: enrichMarketEvents(rows, official, sources, now).map((row) => ({
         id: row.id, title: row.title, currency: row.currency, impact: row.impact, scheduledAt: row.scheduledAt.toISOString(),
         displayDate: localDay(row.scheduledAt, query.timeZone), forecast: row.forecast, previous: row.previous, enrichment: row.enrichment,
+        sourceLink: row.enrichment.source
+          ? { kind: 'publisher', label: row.enrichment.source.institution, url: row.enrichment.source.url }
+          : { kind: 'calendar', label: `${institution} calendar`, url },
       })),
       meta: {
         serverNow: now, timeZone: query.timeZone, supported: query.supported, range: { from: query.from, to: query.to },

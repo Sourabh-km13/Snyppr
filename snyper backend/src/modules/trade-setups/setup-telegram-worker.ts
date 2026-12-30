@@ -10,33 +10,39 @@ import { telegramBotState, telegramChatPacing, telegramConsentEvents, telegramRa
 import type { TelegramConfig } from './setup-telegram.config.ts';
 import { createTelegramSender, recordTelegramProviderState, reserveTelegramCode } from './setup-telegram-delivery.ts';
 import { createTelegramLinkService } from './setup-telegram.service.ts';
-import { createTelegramTransport, telegramPollDelay } from './setup-telegram.transport.ts';
+import { createTelegramTransport, telegramPollDelay, telegramPollNeedsVerification } from './setup-telegram.transport.ts';
 
 export function startSetupTelegram(db: Database, pool: Pool, logger: Logger, config?: TelegramConfig,
   transport = config ? createTelegramTransport(config) : undefined) {
   const shutdown = new AbortController();
   const inFlightChats = new Set<number>();
   let waitingForCode = false;
-  const running = config && transport ? run(config, transport) : Promise.resolve();
+  const running = config && transport ? supervise(config, transport) : Promise.resolve();
+
+  async function supervise(bot: TelegramConfig, api: NonNullable<typeof transport>) {
+    while (!shutdown.signal.aborted) {
+      await run(bot, api);
+      await delay(2_000, undefined, { signal: shutdown.signal }).catch(() => {});
+    }
+  }
 
   async function run(bot: TelegramConfig, api: NonNullable<typeof transport>) {
-    const { signal } = shutdown;
+    const ownership = new AbortController();
+    const cycle = new AbortController();
+    const signal = AbortSignal.any([shutdown.signal, ownership.signal, cycle.signal]);
     let lockClient;
     let locked = false;
     const key = 'snyppr:telegram-worker:' + bot.botId;
     const lockLost = () => {
       logger.error('Telegram worker lost its database lock');
-      shutdown.abort();
+      ownership.abort();
     };
     try {
       lockClient = await pool.connect();
       lockClient.on('error', lockLost);
       const result = await lockClient.query<{ acquired: boolean }>('select pg_try_advisory_lock(hashtextextended($1, 0)) as acquired', [key]);
       locked = !!result.rows[0]?.acquired;
-      if (!locked) {
-        logger.warn('A Telegram worker already owns this bot');
-        return;
-      }
+      if (!locked || signal.aborted) return;
       await db.insert(telegramBotState).values({ botId: bot.botId, authorizationFailed: true })
         .onConflictDoUpdate({ target: telegramBotState.botId, set: { authorizationFailed: true } });
       while (!signal.aborted && !await api.verify(signal)) {
@@ -49,7 +55,7 @@ export function startSetupTelegram(db: Database, pool: Pool, logger: Logger, con
       logger.info('Telegram setup-alert worker ready');
       const heartbeat = setInterval(() => logger.info({ paused: bot.paused }, 'Telegram setup-alert worker heartbeat'), 60_000).unref();
       try {
-        await Promise.allSettled([receive(bot, api, signal), send(bot, api, signal)]);
+        await Promise.allSettled([receive(bot, api, signal).finally(() => cycle.abort()), send(bot, api, signal).finally(() => cycle.abort())]);
       } finally {
         clearInterval(heartbeat);
       }
@@ -57,10 +63,14 @@ export function startSetupTelegram(db: Database, pool: Pool, logger: Logger, con
       if (!signal.aborted) logger.error('Telegram setup-alert worker could not start');
     } finally {
       if (lockClient) {
-        lockClient.removeListener('error', lockLost);
+        if (locked && !ownership.signal.aborted) {
+          await lockClient.query('update telegram_bot_state set authorization_failed = true where bot_id = $1', [bot.botId])
+            .catch(() => logger.warn('Telegram worker could not record shutdown'));
+        }
         const reusable = !locked || await lockClient.query('select pg_advisory_unlock(hashtextextended($1, 0))', [key])
-          .then(() => true, () => false);
-        lockClient.release(!reusable);
+          .then(() => !ownership.signal.aborted, () => false);
+        lockClient.removeListener('error', lockLost);
+        lockClient.release(!reusable || ownership.signal.aborted);
       }
     }
   }
@@ -108,6 +118,11 @@ export function startSetupTelegram(db: Database, pool: Pool, logger: Logger, con
         }
       } catch (error) {
         if (signal.aborted) return;
+        if (telegramPollNeedsVerification(error)) {
+          await db.update(telegramBotState).set({ authorizationFailed: true }).where(eq(telegramBotState.botId, bot.botId));
+          logger.error('Telegram rejected polling; the worker will verify the bot again');
+          return;
+        }
         logger.warn('Telegram receiving was deferred');
         let remaining = telegramPollDelay(error);
         while (remaining > 0 && !signal.aborted) {

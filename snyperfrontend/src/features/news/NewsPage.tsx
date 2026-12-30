@@ -6,7 +6,7 @@ import { useAuthStore } from '../../state/useAuthStore';
 import { calendarDenied, marketError, useCalendarNow, useCalendarPreferences, useCalendarRange, useMarketEvents } from '../calendar/use-calendar';
 import { ReleaseTable } from '../calendar/ReleaseTable';
 import { MarketForecasts } from '../calendar/MarketForecasts';
-import { deviceZone, formatDay, formatTime, localDay, plusDays } from '../calendar/calendar-model';
+import { deviceZone, formatDay, formatTime, isMarketRelease, localDay, plusDays } from '../calendar/calendar-model';
 import '../calendar/calendar.css';
 import {
   ago, dailyReleases, groupHeadlines, mergeHeadlines, newsCategoryLabels, relativeDay,
@@ -41,16 +41,18 @@ function HeadlinesPanel({ children }: { children: ReactNode }) {
   </section>;
 }
 
-function Headlines({ data, category, source, zone, now, setCategory, setSource, error }: {
+function Headlines({ data, category, source, zone, now, setCategory, setSource, error, checked }: {
   data: NewsResponse; category: NewsPreferences['category']; source: NewsPreferences['source']; zone: string; now: number;
   setCategory: (category: NewsPreferences['category']) => void; setSource: (source: NewsPreferences['source']) => void;
-  error: ReactNode;
+  error: ReactNode; checked: number;
 }) {
   const [accepted, setAccepted] = useState(data.items);
   const [highlight, setHighlight] = useState<Set<string>>(() => new Set());
   const [limit, setLimit] = useState(pageSize);
+  const [acknowledged, setAcknowledged] = useState(checked);
   const list = useRef<HTMLDivElement>(null);
-  const { items, pending } = mergeHeadlines(accepted, data.items);
+  const { items, pending } = mergeHeadlines(accepted, data.items, acknowledged !== checked);
+  if (acknowledged !== checked) setAcknowledged(checked);
   if (items !== accepted) setAccepted(items);
   const matches = (item: NewsResponse['items'][number]) => category === 'all' || item.category === category;
   const visible = items.filter(matches);
@@ -146,19 +148,20 @@ function DailyReleases({ now, zone }: { now: number; zone: string }) {
   const range = { from: today, to: plusDays(today, 1) };
   const query = useCalendarRange(range, zone);
   const market = useMarketEvents(range, zone, true);
-  const marketData = calendarDenied(market.error) ? undefined : market.data;
-  if (calendarDenied(query.error)) return null;
+  const marketData = !calendarDenied(market.error) && market.data?.events.length ? market.data : undefined;
+  if (calendarDenied(query.error) && !marketData) return null;
   const events = dailyReleases(query.data?.events ?? [], today, 'all');
-  const marketEvents = marketData?.events.filter(event => event.displayDate === today) ?? [];
+  const marketEvents = marketData?.events.filter(isMarketRelease).filter(event => event.displayDate === today) ?? [];
+  const releaseCount = marketData ? marketEvents.length : query.data ? events.length : null;
   return <section className="mc-panel news-releases" aria-label="Daily economic releases">
-    <header className="mc-panel-head"><div><h2>Today's releases</h2><p className="mc-muted">{marketData ? marketEvents.length : events.length} listed · {zone}</p></div>
+    <header className="mc-panel-head"><div><h2>Today's releases</h2><p className="mc-muted">{releaseCount !== null && `${releaseCount} listed · `}{zone}</p></div>
       <Link className="mc-control" to="/calendar">Full calendar <ArrowRight size={16} aria-hidden /></Link>
     </header>
     {marketData ? <MarketForecasts embedded data={marketData} events={marketEvents} zone={zone} today={today} now={now} todayJump={0}
       pending={market.isPending} error={market.isError ? marketError(market.error) : null} filtersActive={false}
       retry={() => { void market.refetch(); }} /> : <>
       {market.isPending ? <p className="mc-placeholder" role="status">Loading market releases…</p> : <>
-        {market.isError && <p className="mc-market-jump-note">Forecast feed unavailable; showing official calendar releases.</p>}
+        {market.isError && <p className="mc-market-jump-note">{marketError(market.error)}{query.data && ' Showing official releases.'}</p>}
         {query.isError && <p className="mc-placeholder" role="alert">Calendar refresh failed. <button className="mc-control" onClick={() => void query.refetch()}>Retry</button></p>}
         {query.isPending ? <p className="mc-placeholder" role="status">Loading releases…</p>
           : events.length ? <ReleaseTable events={events} zone={zone} /> : query.data && <p className="mc-placeholder">No official releases listed for today.</p>}
@@ -172,14 +175,33 @@ function NewsWorkspace({ userId }: { userId: string }) {
   const [calendar] = useCalendarPreferences(userId);
   const zone = calendar.zone ?? deviceZone();
   const now = useCalendarNow();
+  const [checked, setChecked] = useState(0);
+  const [announcement, setAnnouncement] = useState('');
   const query = useNews(userId, preferences.source, 100);
   const data = calendarDenied(query.error) ? undefined : query.data;
   const today = localDay(now, zone);
   const todayCount = data?.items.filter(item => localDay(Date.parse(item.publishedAt), zone) === today
     && (preferences.category === 'all' || item.category === preferences.category)).length;
-  const delayed = data?.meta.feeds.filter(feed => feed.freshness !== 'fresh' || feed.degraded) ?? [];
-  const live = query.isSuccess && !!data?.meta.feeds.length && !delayed.length;
-  const refresh = () => { if (!query.isFetching) void query.refetch(); };
+  const feeds = data?.meta.feeds.filter(feed => (preferences.source === 'all' || feed.source === preferences.source)
+    && (preferences.category === 'all' || feed.category === preferences.category)) ?? [];
+  const delayed = feeds.filter(feed => feed.freshness !== 'fresh' || feed.degraded);
+  const latestCheck = feeds.reduce<string | null>((latest, feed) =>
+    feed.checkedAt && (!latest || feed.checkedAt > latest) ? feed.checkedAt : latest, null);
+  const live = query.isSuccess && !!feeds.length && !delayed.length;
+  async function refresh() {
+    if (query.isFetching) return;
+    setAnnouncement('Checking for imported headlines…');
+    const known = new Set(data?.items.map(item => item.id));
+    const result = await query.refetch({ cancelRefetch: false });
+    if (result.isError) {
+      setAnnouncement('Could not check for headlines.');
+      return;
+    }
+    const count = result.data?.items.filter(item => !known.has(item.id)
+      && (preferences.category === 'all' || item.category === preferences.category)).length ?? 0;
+    setChecked(current => current + 1);
+    setAnnouncement(count ? `Loaded ${count} new ${count === 1 ? 'headline' : 'headlines'}.` : 'No new headlines in the latest snapshot.');
+  }
   const setSource = (source: NewsPreferences['source']) => setPreferences(current => ({ ...current, source }));
   const setCategory = (category: NewsPreferences['category']) => setPreferences(current => ({ ...current, category }));
   const error = query.isError && <div role="alert" className="mc-placeholder news-list-state">
@@ -194,20 +216,23 @@ function NewsWorkspace({ userId }: { userId: string }) {
       </div>
       <div className="news-status">
         {(data || query.isError) && <span className="news-freshness" data-live={live}>
-          {live ? 'Live' : 'Delayed'}{delayed.length > 0 && <span title={delayed.map(feedLabel).join(', ')}>{' · ' + (delayed.length > 2 ? delayed.length + ' feeds' : delayed.map(feedLabel).join(', '))}</span>}
+          {live ? 'Sources current' : 'Coverage delayed'}{delayed.length > 0 && <span title={delayed.map(feedLabel).join(', ')}>{' · ' + (delayed.length > 2 ? delayed.length + ' feeds' : delayed.map(feedLabel).join(', '))}</span>}
         </span>}
-        {data && <time dateTime={new Date(query.dataUpdatedAt).toISOString()}>Updated {formatTime(query.dataUpdatedAt, zone)}</time>}
-        <button type="button" className="mc-icon" aria-label="Refresh headlines" aria-disabled={query.isFetching} onClick={refresh}>
+        {latestCheck && <time dateTime={latestCheck}>Last source check {formatDay(localDay(Date.parse(latestCheck), zone), shortDay)} {formatTime(latestCheck, zone)}</time>}
+        <button type="button" className="mc-icon" aria-label="Check for imported headlines" aria-disabled={query.isFetching} onClick={refresh}>
           <RefreshCw size={16} aria-hidden />
         </button>
       </div>
     </header>
+    <p className="news-refresh-message mc-muted" role="status">{announcement}</p>
     <div className="news-layout">
     {!query.isPending && !calendarDenied(query.error) && <DailyReleases now={now} zone={zone} />}
     <div className="news-main">
     {!data && query.isError && error}
     <section className="mc-panel news-archive" aria-labelledby="news-archive-title">
-    <header className="mc-panel-head"><div><h2 id="news-archive-title">Market headlines</h2>{todayCount !== undefined && <p className="mc-muted">{todayCount} {todayCount === 1 ? 'headline' : 'headlines'} today</p>}</div></header>
+    <header className="mc-panel-head"><div><h2 id="news-archive-title">Publisher headlines</h2>{todayCount !== undefined && <p className="mc-muted">{todayCount} {todayCount === 1 ? 'headline' : 'headlines'} today · {zone}</p>}</div>
+      <a className="mc-control" href="https://www.forexfactory.com/news" target="_blank" rel="noreferrer">Forex Factory news <ArrowUpRight size={16} aria-hidden /></a>
+    </header>
     <div className="news-toolbar">
       <div className="news-filter"><label className="news-filter-label" htmlFor="news-source-filter">Source</label>
         <select id="news-source-filter" className="mc-control news-source-select" value={preferences.source} onChange={event => setSource(event.target.value as NewsPreferences['source'])}>
@@ -219,7 +244,7 @@ function NewsWorkspace({ userId }: { userId: string }) {
     </div>
 
     {data ? <Headlines key={preferences.source + ':' + preferences.category} data={data} category={preferences.category}
-      source={preferences.source} zone={zone} now={now} setSource={setSource} setCategory={setCategory} error={error} />
+      source={preferences.source} zone={zone} now={now} setSource={setSource} setCategory={setCategory} error={error} checked={checked} />
       : query.isPending && <HeadlinesPanel><NewsSkeleton /></HeadlinesPanel>}
     </section>
     </div>
