@@ -5,6 +5,7 @@
 
 # Personal development notes
 /scratchpad/
+/.agents/
 
 # Local frontend agent tooling
 /snyperfrontend/.agents/skills/
