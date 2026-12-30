@@ -62,13 +62,14 @@ async function resolveAccountPlan(tx: Transaction, userId: string) {
 async function allocateIncluded(tx: Transaction, userId: string) {
   const account = await resolveAccountPlan(tx, userId);
   if (account.plan === 'FREE') {
-    await tx.insert(events).values({
-      userId,
-      kind: 'included',
-      eventKey: 'free_trial',
-      amount: freeTrialCredits,
-      expiresAt: sql`${account.createdAt}::timestamptz + interval '7 days'`,
-    }).onConflictDoNothing();
+    await tx.execute(sql`
+      INSERT INTO credit_events ("user_id", "kind", "event_key", "amount", "expires_at")
+      SELECT ${userId}, 'included'::"credit_event_kind", 'free_trial', ${freeTrialCredits}, ${account.createdAt}::timestamptz + interval '7 days'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM credit_events
+        WHERE user_id = ${userId} AND (event_key = 'free_trial' OR event_key LIKE 'included:%')
+      )
+      ON CONFLICT ("user_id", "event_key") DO NOTHING`);
     return account;
   }
 
@@ -170,7 +171,9 @@ export async function readCredits(db: Database, userId: string): Promise<CreditB
       lk.plan,
       lk.created_at AS "createdAt",
       (lk.expected_key IS NULL OR EXISTS (
-        SELECT 1 FROM credit_events ce WHERE ce.user_id = lk.id AND ce.event_key = lk.expected_key
+        SELECT 1 FROM credit_events ce
+        WHERE ce.user_id = lk.id
+          AND (ce.event_key = lk.expected_key OR (lk.plan = 'FREE' AND ce.event_key LIKE 'included:%'))
       )) AS "hasLot",
       coalesce((SELECT sum(net)::int FROM lots), 0) AS available,
       (SELECT min(expires_at) FROM lots WHERE expires_at IS NOT NULL) AS "includedExpiresAt"
