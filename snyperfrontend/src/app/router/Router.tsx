@@ -26,7 +26,6 @@ const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
 const PerformancePage = lazy(() => import('../../features/performance/PerformancePage'));
 const ContactPage = lazy(() => import('../../features/contact/ContactPage'));
 const ForgotPasswordPage = lazy(() => import('../../features/auth/ForgotPasswordPage'));
-const ResetPasswordPage = lazy(() => import('../../features/auth/ResetPasswordPage'));
 const AboutPage = lazy(() => import('../../features/landing/AboutPage'));
 const TestimonialsPage = lazy(() => import('../../features/landing/TestimonialsPage'));
 const PublicContactPage = lazy(() => import('../../features/landing/PublicContactPage'));
@@ -181,7 +180,6 @@ const router = createBrowserRouter([
           { path: '/signup', element: <SignupEmailPage /> },
           { path: '/complete-signup', element: <SignupPage /> },
           { path: '/forgot-password', element: <ForgotPasswordPage /> },
-          { path: '/reset-password', element: <ResetPasswordPage /> },
           { path: '/verify-otp', element: <OTPVerificationPage /> },
         ],
       },

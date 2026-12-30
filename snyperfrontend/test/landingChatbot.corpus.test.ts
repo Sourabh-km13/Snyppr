@@ -83,7 +83,7 @@ function assess(row: CorpusCase, expected: ExpectedOutcome, actual: ChatbotMatch
   const expectedEntries = [...required];
   if (expected.selfService && expected.selfService !== 'none') expectedEntries.push(CHATBOT_ACCOUNT_GUIDANCE[expected.selfService]);
   const links = new Set(expectedEntries.flatMap(id => CHATBOT_KNOWLEDGE[id].links ?? []));
-  if (expected.resetCodeConfirmed ?? required.includes('reset_code_entry')) links.add('reset_form');
+  if (expected.resetCodeConfirmed ?? required.includes('reset_code_entry')) links.add('password_reset');
   const actionsCorrect = sameItems([...links], rendered.links);
   const kind = intents.length
     ? actual.declines?.length || actual.clarification ? 'mixed' : 'answer'

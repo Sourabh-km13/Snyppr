@@ -211,6 +211,13 @@
       "when": 1798571685003,
       "tag": "0029_consultation_deadlines",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798618995695,
+      "tag": "0030_password_recovery_grant",
+      "breakpoints": true
     }
   ]
 }

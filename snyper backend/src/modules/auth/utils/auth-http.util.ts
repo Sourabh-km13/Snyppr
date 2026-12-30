@@ -10,7 +10,7 @@ export function clientIp(req: Request) {
   return req.ip ?? req.socket.remoteAddress ?? 'unknown';
 }
 
-export function authCookie(purpose: 'signup' | 'refresh', secure: boolean) {
+export function authCookie(purpose: 'signup' | 'recovery' | 'refresh', secure: boolean) {
   const name = `${secure ? '__Host-' : ''}snyper_${purpose}`;
   const options: CookieOptions = { httpOnly: true, secure, sameSite: 'lax', path: '/' };
   return { name, options };
@@ -22,11 +22,20 @@ export function writeSession(res: Response, tokens: Awaited<ReturnType<SessionSe
   return { accessToken: tokens.accessToken, expiresIn: accessLifetimeSeconds };
 }
 
-export function requestCode(auth: AuthService, purpose: OtpPurpose): RequestHandler {
+export type ShowOtpDetails = (req: Request) => boolean;
+
+export function requestCode(auth: AuthService, purpose: OtpPurpose, showOtpDetails: ShowOtpDetails): RequestHandler {
   return async (req, res) => {
     const email = readEmail(req.body);
     const started = performance.now();
-    await auth.requestCode(purpose, email, clientIp(req));
+    const delivery = await auth.requestCode(purpose, email, clientIp(req), showOtpDetails(req));
+    if (delivery === 'sent') {
+      res.status(200).json({
+        delivery,
+        message: purpose === 'SIGNUP' ? 'Verification code sent.' : 'Reset code sent.',
+      });
+      return;
+    }
     // Pad normal responses so inexpensive database branches are harder to distinguish.
     await delay(Math.max(0, 200 - (performance.now() - started)));
     res.status(202).json({ message: 'If the address is eligible, a verification code will be sent.' });

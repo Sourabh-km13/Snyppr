@@ -11,6 +11,7 @@ export const otpChallenges = pgTable('otp_challenges', {
   email: text('email').notNull(),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
   codeHash: text('code_hash').notNull(),
+  recoveryTokenHash: text('recovery_token_hash').unique('otp_challenges_recovery_token_hash_unique'),
   attempts: integer('attempts').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),

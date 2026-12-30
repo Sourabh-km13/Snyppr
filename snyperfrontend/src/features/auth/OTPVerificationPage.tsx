@@ -1,26 +1,29 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { Mail, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { Mail, AlertCircle } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { ApiError, post } from '../../api/http';
+import { requestOtp } from './requestOtp';
 
 const OTP_LEN = 6;
 
 export default function OTPVerificationPage() {
   const navigate = useNavigate();
-  const email: string = useLocation().state?.email ?? '';
+  const state = useLocation().state;
+  const email = typeof state?.email === 'string' ? state.email : '';
+  const [delivery, setDelivery] = useState<'sent' | 'accepted' | 'failed'>(state?.codeSent === true ? 'sent' : 'accepted');
   const [isLoading, setLoading] = useState(false);
   const [authError, setError] = useState('');
   const clearError = () => setError('');
   const [otp, setOtp] = useState<string[]>(Array(OTP_LEN).fill(''));
   const [cooldown, setCooldown] = useState(60);
-  const [canResend, setCanResend] = useState(false);
+  const canResend = cooldown <= 0;
   const [resendMsg, setResendMsg] = useState('');
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   // Countdown timer
   useEffect(() => {
-    if (cooldown <= 0) { setCanResend(true); return; }
+    if (cooldown <= 0) return;
     const id = setTimeout(() => setCooldown(c => c - 1), 1000);
     return () => clearTimeout(id);
   }, [cooldown]);
@@ -60,7 +63,7 @@ export default function OTPVerificationPage() {
     clearError();
     try {
       await post('/auth/verify-email', { email, code });
-      navigate('/complete-signup', { replace: true });
+      navigate('/complete-signup', { replace: true, state: { signupVerified: true } });
     } catch (error) {
       setError((error as Error).message);
       setOtp(Array(OTP_LEN).fill(''));
@@ -74,20 +77,27 @@ export default function OTPVerificationPage() {
     clearError();
     setResendMsg('');
     try {
-      await post('/auth/signup', { email });
-      setResendMsg('If eligible, a new code will be emailed.');
-      setCanResend(false);
+      const response = await requestOtp('signup', email);
+      setDelivery(response.delivery ?? 'accepted');
+      setResendMsg(response.delivery === 'sent'
+        ? 'A new verification code was sent. Use the latest code.'
+        : 'Another verification request was received. Use the latest code if an email arrives.');
+      setOtp(Array(OTP_LEN).fill(''));
       setCooldown(60);
     } catch (error) {
       setError((error as Error).message);
       if (error instanceof ApiError && error.retryAfter) {
-        setCanResend(false);
         setCooldown(error.retryAfter);
+      }
+      if (error instanceof ApiError && error.code === 'OTP_DELIVERY_FAILED') {
+        setDelivery('failed');
+        setOtp(Array(OTP_LEN).fill(''));
+        setCooldown(60);
       }
     } finally { setLoading(false); }
   };
 
-  if (!email) return <button className="underline" onClick={() => navigate('/signup', { replace: true })}>Enter your email to start signup</button>;
+  if (!email) return <Navigate to="/signup" replace state={{ notice: 'Enter your email to request a verification code.' }} />;
   const isComplete = otp.every(d => d !== '');
   const mm = String(Math.floor(cooldown / 60)).padStart(2, '0');
   const ss = String(cooldown % 60).padStart(2, '0');
@@ -106,9 +116,11 @@ export default function OTPVerificationPage() {
         <div className="w-16 h-16 rounded-2xl bg-[var(--brand-primary)]/10 border border-[var(--brand-primary)]/30 flex items-center justify-center mb-4">
           <Mail className="w-8 h-8 text-[var(--brand-primary)]" />
         </div>
-        <h1>Check your email</h1>
+        <h1>{delivery === 'sent' ? 'Verification code sent' : delivery === 'failed' ? 'Code could not be sent' : 'Verification request received'}</h1>
         <p className="text-sm text-[var(--text-muted)] mt-2 max-w-xs leading-relaxed">
-          Enter the six-digit code sent to {maskedEmail}.
+          {delivery === 'sent' ? `Enter the six-digit code sent to ${maskedEmail}. It expires in five minutes.`
+            : delivery === 'failed' ? 'Request a new code when the resend button is available.'
+            : `If a code arrives at ${maskedEmail}, enter it below. Check your spam folder if you are waiting for the email.`}
         </p>
       </div>
 
@@ -116,8 +128,8 @@ export default function OTPVerificationPage() {
         <form className="flex flex-col gap-5" onSubmit={handleVerify}>
 
           {authError && (
-            <div className="flex items-center gap-2 p-3 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger)]/30 text-[var(--color-danger)] text-sm">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <div role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger)]/30 text-[var(--color-danger)] text-sm">
+              <AlertCircle aria-hidden="true" className="w-4 h-4 flex-shrink-0" />
               <span>{authError}</span>
             </div>
           )}
@@ -155,13 +167,12 @@ export default function OTPVerificationPage() {
           {/* Resend */}
           <div className="text-center text-sm space-y-1">
             {resendMsg && (
-              <p className={`text-xs flex items-center justify-center gap-1 ${resendMsg.includes('sent') ? 'text-[var(--color-success)]' : 'text-[var(--color-danger)]'}`}>
-                {resendMsg.includes('sent') && <CheckCircle2 className="w-3.5 h-3.5" />}
+              <p role="status" className="text-xs text-[var(--text-muted)]">
                 {resendMsg}
               </p>
             )}
             {canResend ? (
-              <button type="button" onClick={handleResend}
+              <button type="button" onClick={handleResend} disabled={isLoading}
                 className="text-[var(--brand-primary)] font-medium hover:underline cursor-pointer text-sm">
                 Resend code
               </button>
@@ -180,6 +191,12 @@ export default function OTPVerificationPage() {
         <button type="button" onClick={() => navigate('/signup')} className="text-[var(--brand-primary)] hover:underline cursor-pointer">
           Go back and re-enter
         </button>
+      </p>
+      <p className="text-center text-sm text-[var(--text-muted)] mt-3">
+        Already have an account?{' '}
+        <Link to="/login" className="text-[var(--brand-primary)] hover:underline">Sign in</Link>
+        {' · '}
+        <Link to="/forgot-password" className="text-[var(--brand-primary)] hover:underline">Forgot password</Link>
       </p>
     </div>
   );

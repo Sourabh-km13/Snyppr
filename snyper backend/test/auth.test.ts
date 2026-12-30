@@ -54,10 +54,10 @@ function setup(mailer?: OtpMailer, afterSessionCreated?: () => void) {
   };
 }
 
-async function listen(t: TestContext, { auth, sessions }: ReturnType<typeof setup>) {
+async function listen(t: TestContext, { auth, sessions }: ReturnType<typeof setup>, localOtpDetails = false) {
   const app = createApp({
     logger, checkDatabase: () => pool.query('SELECT 1'),
-    authRouter: createAuthRouter(auth, sessions, { allowedOrigins: [origin], secureCookies: true }),
+    authRouter: createAuthRouter(auth, sessions, { allowedOrigins: [origin], secureCookies: true, localOtpDetails }),
     usersRouter: createUsersRouter(db, sessions),
   });
   const server = app.listen(0, '127.0.0.1');
@@ -79,6 +79,11 @@ function policyError(status: number, code: string) {
 
 function wrongCode(code: string) {
   return code === '000000' ? '000001' : '000000';
+}
+
+async function expectAuthError(response: Response, status: number, code: string) {
+  assert.equal(response.status, status);
+  assert.equal((await response.json()).error.code, code);
 }
 
 test('HTTP signup creates one FREE account and a usable session from a single HttpOnly grant', async (t) => {
@@ -121,6 +126,7 @@ test('HTTP signup creates one FREE account and a usable session from a single Ht
 
   const form = { ...signupInput, phone: '9876543210' };
   assert.equal((await post('complete-signup', form, { Cookie: pair })).status, 403);
+  assert.equal((await post('complete-signup', form, headers)).status, 401);
   assert.equal((await post('complete-signup', { ...form, email: 'someone@example.test' }, { ...headers, Cookie: pair })).status, 400);
   const results = await Promise.all([
     post('complete-signup', form, { ...headers, Cookie: pair }),
@@ -155,10 +161,15 @@ test('HTTP signup creates one FREE account and a usable session from a single Ht
   assert.deepEqual(grants.map(({ planCode }) => planCode), ['FREE']);
 
   move(1);
-  const repeatedSignup = await post('signup', { email });
+  const repeatedSignup = await post('signup', { email: ' SIGNUP@EXAMPLE.TEST ' });
   assert.equal(repeatedSignup.status, 202);
   assert.deepEqual(await repeatedSignup.json(), acknowledgement);
   assert.equal(sent.length, 1);
+  const repeatedVerification = await post('verify-email', proof, headers);
+  assert.equal(repeatedVerification.status, 400);
+  assert.equal(repeatedVerification.headers.get('set-cookie'), null);
+  assert.equal((await db.select().from(users).where(eq(users.email, email))).length, 1);
+  assert.equal((await db.select().from(subscriptions).where(eq(subscriptions.userId, user.id))).length, 1);
 });
 
 test('a session failure rolls back signup and the same grant can be retried', async () => {
@@ -247,33 +258,85 @@ test('two verified grants for the same email cannot create duplicate accounts', 
   assert.equal((await db.select().from(users).where(eq(users.email, email))).length, 1);
 });
 
-test('recovery is generic at request time and uses a single code bound to the existing account', async (t) => {
+test('recovery is generic at request time and requires a single-use grant bound to the existing account', async (t) => {
   const state = setup();
   const { post } = await listen(t, state);
   const email = 'recovery@example.test';
   await state.auth.requestCode('SIGNUP', email, ip);
   const signupCode = state.lastCode();
-  await assert.rejects(state.auth.resetPassword(email, signupCode, 'New password 21', ip), policyError(400, 'INVALID_CODE'));
+  await assert.rejects(state.auth.verifyRecoveryCode(email, signupCode, ip), policyError(400, 'INVALID_CODE'));
   const grant = await state.auth.verifyEmail(email, signupCode, ip);
   await state.auth.completeSignup(grant, signupInput);
+  const otherEmail = 'other-recovery@example.test';
+  await state.auth.requestCode('SIGNUP', otherEmail, ip);
+  const otherGrant = await state.auth.verifyEmail(otherEmail, state.lastCode(), ip);
+  const other = await state.auth.completeSignup(otherGrant, signupInput);
   const signin = (password: string) => post('signin', { email, password }, { Origin: origin, 'X-Snyper-Request': '1' });
   assert.equal((await signin(signupInput.password)).status, 200);
   const unknown = await post('forgot-password', { email: 'unknown@example.test' });
-  const existing = await post('forgot-password', { email });
+  const existing = await post('forgot-password', { email: ' RECOVERY@EXAMPLE.TEST ' });
   assert.equal(unknown.status, 202);
   assert.equal(existing.status, 202);
   assert.deepEqual(await unknown.json(), await existing.json());
-  assert.equal(state.sent.length, 2);
+  assert.equal(state.sent.length, 3);
   assert.equal(state.sent.at(-1)?.purpose, 'PASSWORD_RESET');
+  assert.equal(state.sent.at(-1)?.email, email);
+  assert.deepEqual(await db.select().from(otpChallenges).where(eq(otpChallenges.email, 'unknown@example.test')), []);
 
   const code = state.lastCode();
   const newPassword = 'New password 21';
-  const form = { email, code, newPassword };
-  assert.equal((await post('reset-password', { ...form, email: 'unknown@example.test' })).status, 400);
-  assert.equal((await post('reset-password', form)).status, 204);
-  assert.equal((await post('reset-password', form)).status, 400);
+  const form = { email, newPassword };
+  const csrf = { Origin: origin, 'X-Snyper-Request': '1' };
+  const verify = (address: string) => post('forgot-password/verify', { email: address, code }, csrf);
+  assert.equal((await post('reset-password', { ...form, code })).status, 404);
+  assert.equal((await post('forgot-password/verify', { email, code })).status, 403);
+  assert.equal((await verify('unknown@example.test')).status, 400);
+  assert.equal((await verify(otherEmail)).status, 400);
+  assert.equal((await post('forgot-password/complete', form, csrf)).status, 401);
+  const verifications = await Promise.all([verify(email), verify(email)]);
+  assert.deepEqual(verifications.map(({ status }) => status).sort(), [204, 400]);
+  const setCookie = verifications.find(({ status }) => status === 204)?.headers.get('set-cookie');
+  assert.match(setCookie ?? '', /^__Host-snyper_recovery=/);
+  assert.ok(setCookie?.includes('HttpOnly') && setCookie.includes('Secure') && setCookie.includes('SameSite=Lax'));
+  const recoveryHeaders = { ...csrf, Cookie: setCookie!.split(';')[0]! };
+  const complete = (value = form) => post('forgot-password/complete', value, recoveryHeaders);
+  assert.equal((await post('forgot-password/complete', form, { Cookie: recoveryHeaders.Cookie })).status, 403);
+  assert.equal((await complete({ ...form, email: otherEmail })).status, 401);
+  assert.equal((await complete({ ...form, newPassword: 'lowercaseonly' })).status, 400);
+  assert.equal((await signin(signupInput.password)).status, 200);
+  const results = await Promise.all([complete(), complete()]);
+  assert.deepEqual(results.map(({ status }) => status).sort(), [204, 401]);
+  assert.equal((await complete()).status, 401);
   assert.equal((await signin(signupInput.password)).status, 401);
   assert.equal((await signin(newPassword)).status, 200);
+  assert.equal((await state.sessions.authenticate(other.tokens.accessToken)).userId, other.id);
+  assert.equal((await post('signin', { email: otherEmail, password: signupInput.password },
+    { Origin: origin, 'X-Snyper-Request': '1' })).status, 200);
+});
+
+test('public recovery issues no challenge to suspended accounts or administrators', async (t) => {
+  const state = setup();
+  const { post } = await listen(t, state);
+  const unknown = await post('forgot-password', { email: 'no-recovery@example.test' });
+  assert.equal(unknown.status, 202);
+  const acknowledgement = await unknown.json();
+  for (const account of [
+    { email: 'suspended-recovery@example.test', status: 'SUSPENDED', roleCode: 'USER' },
+    { email: 'admin-recovery@example.test', status: 'ACTIVE', roleCode: 'ADMIN' },
+  ] as const) {
+    await state.auth.requestCode('SIGNUP', account.email, ip);
+    const grant = await state.auth.verifyEmail(account.email, state.lastCode(), ip);
+    const user = await state.auth.completeSignup(grant, signupInput);
+    await db.update(users).set({ status: account.status, roleCode: account.roleCode }).where(eq(users.id, user.id));
+
+    const deliveriesBefore = state.sent.length;
+    const response = await post('forgot-password', { email: account.email });
+    assert.equal(response.status, 202);
+    assert.deepEqual(await response.json(), acknowledgement);
+    assert.equal(state.sent.length, deliveriesBefore);
+    const challenges = await db.select().from(otpChallenges).where(eq(otpChallenges.email, account.email));
+    assert.deepEqual(challenges.map(({ purpose }) => purpose), ['SIGNUP']);
+  }
 });
 
 test('provider errors do not change the response and invalidate only the affected challenge', async (t) => {
@@ -291,6 +354,85 @@ test('provider errors do not change the response and invalidate only the affecte
     await delay(10);
   }
   assert.fail('expected the undelivered code to become unusable');
+});
+
+test('local OTP requests report mail acceptance, account eligibility, invalid codes and expiration', async (t) => {
+  const state = setup();
+  const { post } = await listen(t, state, true);
+  const headers = { Origin: origin, 'X-Snyper-Request': '1' };
+  const email = 'local-auth@example.test';
+  const unknown = 'local-auth-missing@example.test';
+  const send = (route: string, address: string) => post(route, { email: address }, headers);
+
+  const anonymous = await post('forgot-password', { email: 'local-auth-untrusted@example.test' },
+    { ...headers, Origin: 'https://other.example.test' });
+  assert.equal(anonymous.status, 202);
+  assert.equal((await anonymous.json()).delivery, undefined);
+  await expectAuthError(await send('forgot-password', unknown), 404, 'ACCOUNT_NOT_FOUND');
+  await expectAuthError(await send('forgot-password', unknown), 429, 'OTP_RATE_LIMIT');
+  assert.equal(state.sent.length, 0);
+
+  const signup = await send('signup', email);
+  assert.equal(signup.status, 200);
+  assert.deepEqual(await signup.json(), { delivery: 'sent', message: 'Verification code sent.' });
+  const code = state.lastCode();
+  const verify = (value: string) => post('verify-email', { email, code: value }, headers);
+  await expectAuthError(await verify(wrongCode(code)), 400, 'OTP_INVALID');
+  state.move(5);
+  await expectAuthError(await verify(code), 400, 'OTP_EXPIRED');
+  assert.equal((await send('signup', email)).status, 200);
+  const proof = await verify(state.lastCode());
+  assert.equal(proof.status, 204);
+  const cookie = proof.headers.getSetCookie()[0]?.split(';')[0];
+  assert.ok(cookie);
+  const completed = await post('complete-signup', { fullName: 'Local Auth', phone: '9876543210', password: signupInput.password },
+    { ...headers, Cookie: cookie });
+  assert.equal(completed.status, 201);
+  state.move(1);
+  await expectAuthError(await send('signup', ' LOCAL-AUTH@EXAMPLE.TEST '), 409, 'ACCOUNT_ALREADY_EXISTS');
+  assert.equal(state.sent.length, 2);
+
+  const recovery = await send('forgot-password', email);
+  assert.equal(recovery.status, 200);
+  assert.deepEqual(await recovery.json(), { delivery: 'sent', message: 'Reset code sent.' });
+  const verifyRecovery = (address: string, value: string) =>
+    post('forgot-password/verify', { email: address, code: value }, headers);
+  const completeRecovery = (cookie: string) =>
+    post('forgot-password/complete', { email, newPassword: 'New password 42' }, { ...headers, Cookie: cookie });
+  const resetCode = state.lastCode();
+  await expectAuthError(await verifyRecovery(unknown, resetCode), 404, 'ACCOUNT_NOT_FOUND');
+  state.move(5);
+  await expectAuthError(await verifyRecovery(email, resetCode), 400, 'OTP_EXPIRED');
+  assert.equal((await send('forgot-password', email)).status, 200);
+  const recoveryProof = async () => {
+    const response = await verifyRecovery(email, state.lastCode());
+    assert.equal(response.status, 204);
+    const cookie = response.headers.getSetCookie()[0]?.split(';')[0];
+    assert.ok(cookie);
+    return cookie;
+  };
+  const expiredCookie = await recoveryProof();
+  state.move(10);
+  await expectAuthError(await completeRecovery(expiredCookie), 401, 'INVALID_RECOVERY_GRANT');
+  assert.equal((await send('forgot-password', email)).status, 200);
+  const replacedCookie = await recoveryProof();
+  state.move(1);
+  assert.equal((await send('forgot-password', email)).status, 200);
+  await expectAuthError(await completeRecovery(replacedCookie), 401, 'INVALID_RECOVERY_GRANT');
+  const freshCookie = await recoveryProof();
+  assert.equal((await completeRecovery(freshCookie)).status, 204);
+  await expectAuthError(await completeRecovery(freshCookie), 401, 'INVALID_RECOVERY_GRANT');
+});
+
+test('local OTP responses report a provider failure and make the attempted code unusable', async (t) => {
+  let attempted: Parameters<OtpMailer['send']>[0] | undefined;
+  const state = setup({ async send(delivery) { attempted = delivery; throw new Error('Provider rejected the request'); } });
+  const { post } = await listen(t, state, true);
+  const headers = { Origin: origin, 'X-Snyper-Request': '1' };
+  const email = 'local-delivery-failure@example.test';
+  await expectAuthError(await post('signup', { email }, headers), 503, 'OTP_DELIVERY_FAILED');
+  assert.ok(attempted);
+  await expectAuthError(await post('verify-email', { email, code: attempted.code }, headers), 400, 'OTP_INVALID');
 });
 
 test('cleanup removes old credentials and preserves rate events still inside their window', async () => {

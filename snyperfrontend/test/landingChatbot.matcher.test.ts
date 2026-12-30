@@ -148,7 +148,7 @@ test('never supplies a direct reset action from an unconfirmed or negated code r
   }
   assert.equal(matchLandingChatbot('I already have my reset code', recovery).resetCodeConfirmed, true);
   assert.equal(selectChatbotSuggestion('reset_code_entry').resetCodeConfirmed, true);
-  assert.ok(!CHATBOT_KNOWLEDGE.reset_code_entry.links?.includes('reset_form'));
+  assert.ok(!CHATBOT_KNOWLEDGE.reset_code_entry.links?.includes('password_reset'));
 });
 
 test('one acknowledgment preserves context, while repeated acknowledgments and topic changes clear it', () => {
@@ -192,7 +192,7 @@ test('returns deterministic, closed result data across repeated calls', () => {
 test('curated content has approved actions, current source paths, and consistent branding', () => {
   const router = readFileSync(new URL('../src/app/router/Router.tsx', import.meta.url), 'utf8');
   const routes = new Set(Array.from(router.matchAll(/\bpath: '([^']+)'/gu), ([, path]) => path));
-  const approvedPaths = ['/about', '/ai-copilot', '/calendar', '/dashboard', '/forgot-password', '/login', '/news', '/performance', '/profile', '/reset-password', '/signup'];
+  const approvedPaths = ['/about', '/ai-copilot', '/calendar', '/dashboard', '/forgot-password', '/login', '/news', '/performance', '/profile', '/signup'];
   assert.deepEqual(Object.values(CHATBOT_LINKS).map(({ to }) => to).sort(), approvedPaths);
 
   const replies = [CHATBOT_WELCOME, CHATBOT_FALLBACK, ...Object.values(CHATBOT_KNOWLEDGE), ...Object.values(CHATBOT_UNSUPPORTED)];

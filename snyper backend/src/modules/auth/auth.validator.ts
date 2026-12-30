@@ -56,11 +56,10 @@ export function readSignup(body: unknown) {
   return { fullName, phone: '+91' + input.phone, password: newPassword(input.password) };
 }
 
-export function readReset(body: unknown) {
-  const input = fields(body, ['email', 'code', 'newPassword']);
+export function readRecoveryPassword(body: unknown) {
+  const input = fields(body, ['email', 'newPassword']);
   return {
     email: emailAddress(input.email),
-    code: verificationCode(input.code),
     password: newPassword(input.newPassword),
   };
 }

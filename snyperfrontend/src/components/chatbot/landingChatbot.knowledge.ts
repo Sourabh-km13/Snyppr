@@ -10,7 +10,6 @@ export const CHATBOT_LINKS = {
   signup: { label: 'Create an account', to: '/signup' },
   sign_in: { label: 'Sign in', to: '/login' },
   password_reset: { label: 'Forgot password', to: '/forgot-password' },
-  reset_form: { label: 'Enter reset code', to: '/reset-password' },
   profile: { label: 'Open Profile', to: '/profile' },
 } as const;
 
@@ -252,14 +251,14 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     question: 'How do I reset my password?',
     choice: 'Start password recovery',
     text: 'Open Forgot password and request a code using the email address you signed up with.',
-    details: ['On the reset form, enter that same email address, the latest reset code, and a new password. After the reset, return to Sign in and use your new password.', 'If the email hasn’t arrived, check the address you entered and look in spam before requesting a fresh code.'],
+    details: ['Verify the code on the Forgot password page, then choose a new password. Sign in with the new password afterward.', 'If the email hasn’t arrived, check the address you entered and look in spam before requesting a fresh code.'],
     links: ['password_reset'],
     suggestions: ['reset_code_delivery', 'sign_in'],
     topic: 'recovery',
     aliases: ['forgot password', 'password reset', 'reset password', 'i forgot my password', 'account recovery'],
     phrases: ['forgot password', 'forgot my password', 'forgot the password', 'no longer remember the password', 'password reset', 'reset password', 'reset my password', 'recover my password', 'account recovery', 'forgot my pw', 'reset my pw'],
     tokenGroups: [['password', 'forgotten'], ['password', 'recover'], ['password', 'reset'], ['pw', 'reset'], ['remember', 'password', 'recover']],
-    sources: [AUTH_FLOWS, ROUTES, 'snyperfrontend/src/features/auth/ResetPasswordPage.tsx'],
+    sources: [AUTH_FLOWS, ROUTES, 'snyperfrontend/src/features/auth/ForgotPasswordPage.tsx'],
   },
   reset_code_delivery: {
     question: 'What if my reset email didn’t arrive?',
@@ -277,12 +276,12 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   reset_code_entry: {
     question: 'I already have a password reset code. Where do I enter it?',
     choice: 'I already have a reset code',
-    text: 'On the reset form, enter the same email address, your reset code, and a new password. Then sign in with your new password.',
+    text: 'Enter your code on the Forgot password page before choosing a new password. If you have left that page, open Forgot password and request a fresh code.',
     suggestions: ['sign_in', 'reset_code_delivery'],
     topic: 'recovery',
     refines: ['password_reset'],
     phrases: ['have a reset code', 'got my reset code', 'got the password reset code', 'already have a password reset code'],
-    sources: [AUTH_FLOWS, 'snyperfrontend/src/features/auth/ResetPasswordPage.tsx', ROUTES],
+    sources: [AUTH_FLOWS, 'snyperfrontend/src/features/auth/ForgotPasswordPage.tsx', ROUTES],
   },
   view_profile: {
     question: 'Where can I view my profile?',

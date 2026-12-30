@@ -1,0 +1,2 @@
+ALTER TABLE "otp_challenges" ADD COLUMN "recovery_token_hash" text;--> statement-breakpoint
+ALTER TABLE "otp_challenges" ADD CONSTRAINT "otp_challenges_recovery_token_hash_unique" UNIQUE("recovery_token_hash");

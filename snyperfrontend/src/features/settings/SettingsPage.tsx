@@ -27,8 +27,8 @@ export default function SettingsPage() {
         <h2>Sign-in</h2>
         <ul role="list" className="profile-actions">
           <li>
-            <div><strong>Password</strong><p>Get a reset code by email to choose a new password.</p></div>
-            <Link to="/forgot-password" className="profile-link">Reset password</Link>
+            <div><strong>Password</strong><p>Verify your email to choose a new password.</p></div>
+            <Link to="/forgot-password" className="profile-link">Forgot password</Link>
           </li>
           <li>
             <div><strong>Signed-in devices</strong><p>Sign out every device using this account, including this one.</p></div>

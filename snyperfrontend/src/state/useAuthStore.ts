@@ -131,6 +131,12 @@ export async function completeSignup(input: { fullName: string; phone: string; p
   await restoreSession();
 }
 
+export function clearSessionAfterPasswordReset(email: string) {
+  if (useAuthStore.getState().currentUser?.email === email) {
+    useAuthStore.setState({ currentUser: null, accessToken: null, authError: null, restoreError: null });
+  }
+}
+
 export function restoreSession() {
   if (restoring) return restoring;
   useAuthStore.setState({ restoring: true, restoreError: null });

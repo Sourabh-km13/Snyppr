@@ -41,10 +41,11 @@ async function listen(t: TestContext, enableAdmin = true) {
 
   const url = `http://127.0.0.1:${address.port}/api/v1`;
   const get = (path: string, access?: string) => fetch(url + path, { headers: access ? { Authorization: `Bearer ${access}` } : {} });
-  const post = (path: string, data: object, access?: string) => fetch(url + path, {
+  const post = (path: string, data: object, access?: string, cookie?: string) => fetch(url + path, {
     method: 'POST', body: JSON.stringify(data), headers: {
       'Content-Type': 'application/json', Origin: origin, 'X-Snyper-Request': '1',
       ...(access ? { Authorization: `Bearer ${access}` } : {}),
+      ...(cookie ? { Cookie: cookie } : {}),
     },
   });
   const signIn = async (email = developmentAdmin.email, password = developmentAdmin.password) => {
@@ -192,7 +193,11 @@ test('activity records account, reset and direct database changes and retains on
   const paidId = await fixtureSubscription(subject.id, 'PREMIUM', new Date(now - 120_000), new Date(now - 60_000));
   await fixtureSubscription(subject.id, 'STANDARD', new Date(now - 92 * 86_400_000), new Date(now - 91 * 86_400_000));
   assert.equal((await post('/auth/forgot-password', { email: subject.email })).status, 202);
-  assert.equal((await post('/auth/reset-password', { email: subject.email, code: sent[0], newPassword: 'Changed fixture 12' })).status, 204);
+  const recovery = await post('/auth/forgot-password/verify', { email: subject.email, code: sent[0] });
+  assert.equal(recovery.status, 204);
+  const cookie = recovery.headers.getSetCookie()[0]?.split(';')[0];
+  assert.ok(cookie);
+  assert.equal((await post('/auth/forgot-password/complete', { email: subject.email, newPassword: 'Changed fixture 12' }, undefined, cookie)).status, 204);
 
   const [old] = await db.insert(activityEvents).values({
     subjectUserId: subject.id, kind: 'PASSWORD_RESET', occurredAt: new Date(now - 91 * 86_400_000),

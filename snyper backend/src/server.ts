@@ -59,7 +59,7 @@ async function start() {
     db, accessSecret: authConfig.accessSecret, rateSecret: authConfig.otpSecret, issuer: authConfig.origin, adminPolicy,
   });
   const auth = createAuthService({ db, secret: authConfig.otpSecret, mailer, logger, sessions });
-  const authRouter = createAuthRouter(auth, sessions, authConfig);
+  const authRouter = createAuthRouter(auth, sessions, { ...authConfig, localOtpDetails: developmentAdmin });
   const usersRouter = createUsersRouter(db, sessions);
   const adminRouter = developmentAdmin ? createAdminRouter(db, sessions) : undefined;
   const telegram = readSetupTelegram(process.env);
