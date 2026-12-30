@@ -21,7 +21,7 @@ Forex Factory news and a candidate news RSS endpoint returned HTTP 403 on 2026-1
 
 ## Activation and rollback
 
-1. On Node 24, run `npm run db:migrate` through `0014_market_news`, then `npm run db:seed`.
+1. On Node 24, run `npm run db:migrate` through `0016_market_news`, then `npm run db:seed`.
 2. Set `NEWS_ENABLED` to enable the API and `NEWS_SYNC_ENABLED` to enable the worker. Both flags default off. Set `NEWS_CONTACT_URL` to the organisation's public HTTPS contact page, without credentials, a query string or personal information. `NEWS_FEEDS` optionally narrows the comma-separated list of allowed feed keys. Omit it to include all 28 feeds registered in [news.catalogue.ts](../src/modules/news/news.catalogue.ts). An existing explicit five-feed setting must be expanded or omitted to receive the new feeds. The list controls reads and imports. No new database migrations are required.
 3. Run `npm run news:sync` against the intended database. Verify that each enabled feed has a `last_success` in `news_feed_state` and confirm the authenticated endpoint returns real items. The command processes due feeds only and exits nonzero if an attempted sync fails.
 4. To roll back, turn both flags off and restart. Keep the tables. Remove an individual feed from the allowlist to hide its retained items and stop polling it.
@@ -32,6 +32,8 @@ FROM news_feed_state ORDER BY feed;
 ```
 
 The worker checks due feeds at startup and every 30 seconds after each pass. Fed, ECB and Bank of Canada feeds become due after two minutes, and other publishers after five minutes, plus up to 15 seconds of jitter. Conditional requests use ETag and Last-Modified where provided. A 90-second lease prevents concurrent writers from committing the same feed. RSS 2.0, RSS 1.0 and Atom entries are accepted with bounded size and strict publisher host checking. EIA relative links and the Fed industrial production feed's legacy HTTP links are resolved only for those publishers. Failures preserve the prior snapshot and back off exponentially with jitter, respecting longer Retry-After directives. Transport failures (DNS, reset, timeout, rejected redirect) cap at one hour and record a sanitized code such as `network:ECONNRESET` in `failure` and the log. Publisher errors cap at six hours. Access denials wait at least 24 hours. Entries beyond the 90-day retention window are skipped during import and trimmed daily. Duplicates retain their first observed feed association.
+
+The page's refresh button reads the latest stored snapshot. It reports whether the check imported any new headlines into the view and shows the latest successful upstream check for the selected feeds. A healthy calendar and a successful headline import can still have different daily counts. The weekly calendar JSON contains scheduled events and calendar impacts only. It supplies the adjacent Today's releases section when enabled. Publisher headlines are a separate corpus and have no supplied newsroom impact rating.
 
 ## API
 

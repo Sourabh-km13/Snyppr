@@ -114,7 +114,7 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
       )) : [],
     ]);
     const linked = !!link?.generation && (!config || link.botId === config.botId);
-    const available = !!config && !bot?.authorizationFailed;
+    const available = !!config && bot?.authorizationFailed === false;
     const enabled = linked && !!link.enabled;
     const state = linked ? (link.reachable ? 'linked' : 'blocked')
       : link?.chatId ? 'reverify' : challenge ? 'pending' : 'disconnected';
@@ -127,7 +127,7 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
   async function requireAvailable(tx: Transaction, bot: TelegramConfig) {
     const [state] = await tx.select({ authorizationFailed: telegramBotState.authorizationFailed }).from(telegramBotState)
       .where(eq(telegramBotState.botId, bot.botId));
-    if (state?.authorizationFailed) throw unavailable();
+    if (state?.authorizationFailed !== false) throw unavailable();
   }
 
   async function issue(identity: SessionIdentity, ip: string, presentedContext: string | undefined) {

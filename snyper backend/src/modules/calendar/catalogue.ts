@@ -154,3 +154,4 @@ export const cpiBatchKeys = ['CUUR0000SA0', ...Object.keys(cpiChanges)] as Measu
 export const cpiBatchIds = [...new Set(Object.values(cpiChanges).map(change => change.id))];
 export const measureStream = (key: Measure): Measure => Object.hasOwn(cpiChanges, key) ? 'CUUR0000SA0' : key;
 export const measureStreams = [...new Set(measureKeys.map(measureStream))];
+export const figurePublicationDelay = (key: Measure) => Object.hasOwn(onsFigureTitles, key) ? 15 * 60_000 : 86_400_000;

@@ -40,12 +40,14 @@ export const detailSchema = z.object({ event: eventSchema, meta: metaSchema });
 export const marketEventSchema = z.object({
   id: z.uuid(), title: z.string(), currency: z.string(), impact: z.enum(['low', 'medium', 'high', 'holiday']),
   scheduledAt: instant, displayDate: daySchema, forecast: z.string().nullable(), previous: z.string().nullable(),
+  sourceLink: z.object({ kind: z.enum(['publisher', 'calendar']), label: z.string(), url: https }).optional(),
   enrichment: z.object({
     source: z.object({ institution: z.string(), url: https, notice: z.string() }).nullable(),
     status: z.enum(['unmapped', 'source_only', 'pending', 'unavailable', 'released']),
     actual: z.string().nullable(), officialPrevious: z.string().nullable(), revisedPrevious: z.string().nullable(),
     surprise: z.string().nullable(), referencePeriod: z.string().nullable(), asOf: instant.nullable(),
     preliminary: z.boolean().nullable(), figureUrl: https.nullable(), calculated: z.boolean(),
+    trackingWindow: z.object({ from: instant, to: instant }).nullable().optional(),
   }).optional(),
 });
 export const marketListSchema = z.object({
@@ -59,7 +61,14 @@ export const marketListSchema = z.object({
   }),
 });
 export type MarketEvent = z.infer<typeof marketEventSchema>;
+export function isMarketRelease(event: MarketEvent): event is MarketEvent & { impact: 'low' | 'medium' | 'high' } {
+  return event.impact !== 'holiday';
+}
 export type MarketList = z.infer<typeof marketListSchema>;
+export function isTrackingMarketRelease(event: MarketEvent, now: number) {
+  const window = event.enrichment?.trackingWindow;
+  return !!window && Date.parse(window.from) <= now && now < Date.parse(window.to);
+}
 export type CalendarEvent = z.infer<typeof eventSchema>;
 export type CalendarMeta = z.infer<typeof metaSchema>;
 export type CalendarList = z.infer<typeof listSchema>;
@@ -73,6 +82,10 @@ export const clampDay = (day: string, range: CalendarRange) =>
 export const daysIn = ({ from, to }: CalendarRange) =>
   Array.from({ length: Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / dayMs)) }, (_, i) => plusDays(from, i));
 export const weekStart = (day: string) => plusDays(day, -((new Date(day).getUTCDay() + 6) % 7));
+export function scheduleWeek(day: string): CalendarRange {
+  const from = plusDays(day, -new Date(day).getUTCDay());
+  return { from, to: plusDays(from, 7) };
+}
 export function monthRange(day: string): CalendarRange {
   const first = day.slice(0, 7) + '-01';
   const after = shiftMonth(first, 1);

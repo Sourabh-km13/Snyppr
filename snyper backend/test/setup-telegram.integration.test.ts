@@ -14,11 +14,11 @@ import { readSetupTelegram } from '../src/modules/trade-setups/setup-telegram.co
 import { createTelegramSender } from '../src/modules/trade-setups/setup-telegram-delivery.ts';
 import { createTelegramLinkService } from '../src/modules/trade-setups/setup-telegram.service.ts';
 import type { SendOutcome, TelegramTransport } from '../src/modules/trade-setups/setup-telegram.transport.ts';
-import { maintainTelegram } from '../src/modules/trade-setups/setup-telegram-worker.ts';
+import { maintainTelegram, startSetupTelegram } from '../src/modules/trade-setups/setup-telegram-worker.ts';
 import { createSetupService } from '../src/modules/trade-setups/setup.service.ts';
 import { useTestDatabase } from './database-fixture.ts';
 
-const { db } = useTestDatabase();
+const { db, pool } = useTestDatabase();
 const config = readSetupTelegram({
   SETUP_TELEGRAM_ENABLED: 'true', SETUP_TELEGRAM_BOT_TOKEN: '12345:fixture-only',
   SETUP_TELEGRAM_BOT_USERNAME: 'snyppr_test_bot', SETUP_TELEGRAM_LINK_ORIGIN: 'https://workspace.example.test',
@@ -44,6 +44,45 @@ async function account(roleCode = 'USER') {
   return addSession(user!.id);
 }
 
+test('Telegram stays unavailable until a worker verifies and takes over after the owner stops', { timeout: 8_000 }, async () => {
+  const bot = { ...config, botId: config.botId + 1, paused: true };
+  const service = createTelegramLinkService(db, bot);
+  const owner = await account();
+  const initial = await service.status(owner);
+  assert.equal(initial.available, false);
+  await assert.rejects(service.issue(owner, ip, initial.context), { code: 'TELEGRAM_UNAVAILABLE' });
+
+  const logger = pino({ level: 'silent' });
+  const workerApi = (onPoll: () => void): TelegramTransport => ({
+    verify: async () => true,
+    poll: async (_offset, signal) => { onPoll(); await delay(10_000, undefined, { signal }); return []; },
+    send: async () => { throw new Error('No Telegram requests expected'); },
+  });
+  let firstPolled = false;
+  let standbyPolled = false;
+  const stopFirst = startSetupTelegram(db, pool, logger, bot, workerApi(() => { firstPolled = true; }));
+  let stopNext: (() => Promise<void>) | undefined;
+  async function waitForPoll(polled: () => boolean) {
+    const signal = AbortSignal.timeout(5_000);
+    while (!polled()) await delay(25, undefined, { signal });
+  }
+  try {
+    await waitForPoll(() => firstPolled);
+    assert.equal((await service.status(owner)).available, true);
+    stopNext = startSetupTelegram(db, pool, logger, bot, workerApi(() => { standbyPolled = true; }));
+    await delay(250);
+    assert.equal(standbyPolled, false);
+    await stopFirst();
+    await waitForPoll(() => standbyPolled);
+    assert.equal(standbyPolled, true);
+    assert.equal((await service.status(owner)).available, true);
+  } finally {
+    await stopFirst();
+    await stopNext?.();
+  }
+  assert.equal((await service.status(owner)).available, false);
+});
+
 function start(update_id: number, chatId: number, startUrl: string) {
   return { update_id, message: {
     chat: { type: 'private', id: chatId }, from: { id: chatId, is_bot: false },
@@ -52,6 +91,7 @@ function start(update_id: number, chatId: number, startUrl: string) {
 }
 
 test('a FREE user verifies in the original session, then opts in explicitly', async () => {
+  await db.insert(telegramBotState).values({ botId: config.botId });
   const owner = await account();
   const otherSession = await addSession(owner.userId);
   const initial = await links.status(owner);
@@ -235,7 +275,7 @@ test('a release sends to two opted-in accounts once, including after a failed or
 test('sender defers stale tracking, records 429 without retrying and fences a lost send', async () => {
   const owner = await destination(5205);
   const old = await release('SOLUSDT');
-  const { api, messages } = transport([{ kind: 'throttled', retryMs: 30_000 }]);
+  const { api, messages } = transport([{ kind: 'throttled', retryMs: 60_000 }]);
   const sender = createTelegramSender(db, config, api);
   await db.update(tradeSetups).set({ trackedThroughAt: new Date(0) }).where(eq(tradeSetups.id, old));
   await db.update(telegramBotState).set({ nextSendAt: new Date(0) }).where(eq(telegramBotState.botId, config.botId));

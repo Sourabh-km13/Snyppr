@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { readCalendarConfig } from '../src/modules/calendar/calendar.config.ts';
 import { parseReviewed, reviewedDecisions, zonedInstant } from '../src/modules/calendar/central-banks.ts';
-import { cpiBatchIds, publishers, type BankSource, type EventRow } from '../src/modules/calendar/catalogue.ts';
+import { catalogue, cpiBatchIds, publishers, type BankSource, type EventRow } from '../src/modules/calendar/catalogue.ts';
 import { startOfDay, validateQuery } from '../src/modules/calendar/calendar.validator.ts';
 import { eastern, plusDays, scheduleWindow, validDate } from '../src/modules/calendar/dates.ts';
 import { observation, parseCpiBatch, parseFigures } from '../src/modules/calendar/figures.ts';
@@ -12,7 +12,7 @@ import { parseFred, reviewedBlsDates, validateFredReferencePeriod } from '../src
 import { calendarReader, transportDetail, UpstreamError, type FredResponses } from '../src/modules/calendar/reader.ts';
 import { schedule, streamsFor } from '../src/modules/calendar/sync.service.ts';
 import { parseForexFactory } from '../src/modules/calendar/forexfactory.ts';
-import { enrichMarketEvents, forecastSurprise } from '../src/modules/calendar/market-enrichment.ts';
+import { activeMarketFigureStreams, enrichMarketEvents, forecastSurprise } from '../src/modules/calendar/market-enrichment.ts';
 
 const now = new Date('2026-12-12T00:00Z');
 
@@ -67,9 +67,23 @@ test('market enrichment matches currency, indicator and exact official occurrenc
   assert.equal(read(row, [official], []).actual, null);
   assert.equal(read(row, [official], ['fred'], new Date('2026-12-09')).status, 'pending');
   assert.equal(read({ ...row, title: 'Mystery index' }).status, 'unmapped');
+  const exactTitle = { ...row, title: catalogue.usCpi.title };
+  assert.equal(read(exactTitle).source?.institution, publishers.fred.institution);
+  assert.equal(read(exactTitle, [official, { ...official, id: 'ambiguous' }]).source, null);
+  assert.equal(read({ ...exactTitle, currency: 'GBP' }).source, null);
   assert.equal(read({ ...row, title: 'Federal Funds Rate' }).status, 'source_only');
   assert.equal(read({ ...row, title: 'FOMC Member New Member Speaks' }).source?.institution, 'Federal Reserve System');
   assert.equal(read({ ...row, title: 'German Flash Manufacturing PMI', currency: 'EUR' }).source?.institution, 'S&P Global PMI');
+  assert.equal(read({ ...row, title: 'Spanish Flash CPI y/y', currency: 'EUR' }).source?.institution, 'Instituto Nacional de Estadística');
+
+  const high = { ...row, impact: 'high' as const };
+  const nextDay = new Date(+scheduledAt + 86_400_000);
+  assert.equal(enrichMarketEvents([high], [official], ['fred'], nextDay)[0]?.enrichment.trackingWindow?.from, nextDay.toISOString());
+  assert.deepEqual([...activeMarketFigureStreams([high], [official], ['fred'], nextDay)], ['CUUR0000SA0']);
+  assert.equal(activeMarketFigureStreams([high], [official], ['fred'], new Date(+nextDay - 1)).size, 0);
+  assert.equal(activeMarketFigureStreams([high], [official], ['fred'], new Date(+nextDay + 3_600_000)).size, 0);
+  assert.equal(activeMarketFigureStreams([high], [official, { ...official, id: 'ambiguous' }], ['fred'], nextDay).size, 0);
+  assert.equal(activeMarketFigureStreams([{ ...high, impact: 'medium' }], [official], ['fred'], nextDay).size, 0);
   assert.equal(forecastSurprise('125', '0.12M', 'thousand jobs'), '+5K');
   assert.equal(forecastSurprise('125', '120%', 'thousand jobs'), null);
   assert.equal(forecastSurprise('2.4', '<2.50%', '%'), null);

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
 import { Pool } from 'pg';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { createDatabase } from '../src/db/client.ts';
@@ -10,7 +10,7 @@ import { seedCatalogs } from '../src/db/seeds/catalog.seed.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
 import { tradeSetups } from '../src/db/schemas/trade-setups.schema.ts';
 
-test('a populated 0016 database upgrades with quarantine, history and no verified legacy links', async () => {
+test('a populated legacy database upgrades with quarantine, history and no verified legacy links', async () => {
   const url = new URL(process.env.TEST_DATABASE_URL);
   assert.ok(['postgres:', 'postgresql:'].includes(url.protocol));
   assert.equal(url.hostname + ':' + url.port + url.pathname, '127.0.0.1:55433/snyper_test');
@@ -32,9 +32,9 @@ test('a populated 0016 database upgrades with quarantine, history and no verifie
   }
   try {
     const migrations = readMigrationFiles({ migrationsFolder: fileURLToPath(new URL('../drizzle', import.meta.url)) });
-    const { entries } = JSON.parse(readFileSync(new URL('../drizzle/meta/_journal.json', import.meta.url), 'utf8'));
+    const { entries } = JSON.parse(await readFile(new URL('../drizzle/meta/_journal.json', import.meta.url), 'utf8'));
     const legacy = entries.findIndex(entry => entry.tag === '0016_market_news');
-    const verification = entries.findIndex(entry => entry.tag === '0019_setup_telegram_verification');
+    const verification = entries.findIndex(entry => entry.tag.endsWith('_setup_telegram_verification'));
     assert.ok(legacy >= 0 && verification > legacy);
     for (const migration of migrations.slice(0, legacy + 1)) await apply(migration);
     await seedCatalogs(db);

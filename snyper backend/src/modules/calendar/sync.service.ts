@@ -3,7 +3,7 @@ import { calendarSyncState } from '../../db/schemas/calendar-sync-state.schema.t
 import type { Logger } from 'pino';
 import type { Database, Transaction } from '../../db/client.ts';
 import type { Coverage } from '../../db/schemas/calendar-sync-state.schema.ts';
-import { claimStream, finishStream, normalize, saveFigures, saveSchedule, trimHistory } from './calendar.repository.ts';
+import { calendarReleasePollMs, claimStream, finishStream, normalize, saveFigures, saveSchedule, trimHistory } from './calendar.repository.ts';
 import { catalogue, measureStreams, measures, onsFigureTitles, type Measure, type Source } from './catalogue.ts';
 import { parseSubscription } from './ical.ts';
 import { parseCpiBatch, parseFigures } from './figures.ts';
@@ -11,7 +11,9 @@ import { parseFed, parsePetroleum } from './us-schedules.ts';
 import { transportDetail, UpstreamError, type FredResponses, type Reader } from './reader.ts';
 import { isReviewedSource, parseReviewed } from './central-banks.ts';
 import { parseFred } from './fred.ts';
-import { parseForexFactory, saveMarketEvents } from './forexfactory.ts';
+import { parseForexFactory, readHighImpactMarketEvents, readMarketOfficialEvents, saveMarketEvents } from './forexfactory.ts';
+import { activeMarketFigureStreams } from './market-enrichment.ts';
+import { isoDay, plusDays } from './dates.ts';
 
 const hour = 3600000;
 
@@ -32,14 +34,14 @@ export function streamsFor(sources: Source[]) {
 
 type Stream = Source | Measure | 'forexfactory' | 'retention';
 
-async function runStream(db: Database, logger: Logger, stream: Stream, read: Reader, signal: AbortSignal) {
+async function runStream(db: Database, logger: Logger, stream: Stream, read: Reader, signal: AbortSignal, trackingRelease = false) {
   if (Object.hasOwn(measures, stream)) {
     const source = catalogue[measures[stream as Measure].series].source;
     const [scheduleState] = await db.select({ lastSuccess: calendarSyncState.lastSuccess })
       .from(calendarSyncState).where(eq(calendarSyncState.stream, source));
     if (!scheduleState?.lastSuccess) return;
   }
-  const lease = await claimStream(db, stream);
+  const lease = await claimStream(db, stream, trackingRelease);
   if (!lease) return;
   let stage = 'network';
   try {
@@ -95,14 +97,38 @@ async function runStream(db: Database, logger: Logger, stream: Stream, read: Rea
 
 export async function syncDue(db: Database, logger: Logger, sources: Source[], read: Reader, signal: AbortSignal, marketEvents = false) {
   let succeeded = true;
-  for (const stream of [...sources, ...streamsFor(sources), ...(marketEvents ? ['forexfactory'] : []), 'retention'] as Stream[]) {
-    if (signal.aborted) return false;
+  async function run(stream: Stream, trackingRelease = false) {
     try {
-      if (await runStream(db, logger, stream, read, signal) === false) succeeded = false;
+      if (await runStream(db, logger, stream, read, signal, trackingRelease) === false) succeeded = false;
     } catch {
       succeeded = false;
       logger.error({ stream }, 'Calendar database operation failed');
     }
+  }
+  for (const stream of [...(marketEvents ? ['forexfactory'] as const : []), ...sources]) {
+    if (signal.aborted) return false;
+    await run(stream);
+  }
+  const figures = streamsFor(sources);
+  let tracking: ReadonlySet<Stream> = new Set();
+  if (marketEvents && figures.length && !signal.aborted) {
+    try {
+      const now = new Date();
+      // BLS observations can first be fetched the following day. Include that release day.
+      const from = new Date(+now - 26 * hour);
+      const rows = await readHighImpactMarketEvents(db, from, now);
+      if (rows.length) {
+        const official = await readMarketOfficialEvents(db, { from: isoDay(from), to: plusDays(isoDay(now), 1), timeZone: 'UTC' }, sources);
+        tracking = activeMarketFigureStreams(rows, official, sources, now);
+      }
+    } catch {
+      succeeded = false;
+      logger.error('High-impact calendar tracking lookup failed');
+    }
+  }
+  for (const stream of [...tracking, ...figures.filter(stream => !tracking.has(stream)), 'retention'] as Stream[]) {
+    if (signal.aborted) return false;
+    await run(stream, tracking.has(stream));
   }
   return succeeded;
 }
@@ -113,7 +139,7 @@ export function startCalendar(db: Database, logger: Logger, sources: Source[], r
   async function run() {
     await syncDue(db, logger, sources, reader, controller.signal, marketEvents);
     if (!controller.signal.aborted) {
-      timer = setTimeout(() => { pending = run(); }, 5 * 60000);
+      timer = setTimeout(() => { pending = run(); }, calendarReleasePollMs);
       timer.unref();
     }
   }

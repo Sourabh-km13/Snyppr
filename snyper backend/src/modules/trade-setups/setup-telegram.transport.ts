@@ -87,15 +87,21 @@ async function readResponse(response: Response) {
 
 class PollUnavailable extends Error {
   readonly delayMs: number;
+  readonly verifyAgain: boolean;
 
-  constructor(delayMs = 2_000) {
+  constructor(delayMs = 2_000, verifyAgain = false) {
     super('Telegram polling is unavailable.');
     this.delayMs = delayMs;
+    this.verifyAgain = verifyAgain;
   }
 }
 
 export function telegramPollDelay(error: unknown) {
   return error instanceof PollUnavailable ? error.delayMs : 2_000;
+}
+
+export function telegramPollNeedsVerification(error: unknown) {
+  return error instanceof PollUnavailable && error.verifyAgain;
 }
 
 export function createTelegramTransport(config: TelegramConfig, fetcher: typeof fetch = fetch): TelegramTransport {
@@ -124,7 +130,8 @@ export function createTelegramTransport(config: TelegramConfig, fetcher: typeof 
       const { status, data } = await call('getUpdates', { offset, allowed_updates: ['message', 'my_chat_member'], timeout: 25, limit: 25 }, signal, 32_000);
       const batch = z.array(update).safeParse(data?.result);
       if (status !== 200 || !data?.ok || !batch.success) {
-        throw new PollUnavailable(status === 429 ? retryDelay(data?.parameters?.retry_after) : undefined);
+        throw new PollUnavailable(status === 429 ? retryDelay(data?.parameters?.retry_after) : undefined,
+          status === 401 || status === 409);
       }
       return batch.data;
     },

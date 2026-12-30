@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readSetupTelegram } from '../src/modules/trade-setups/setup-telegram.config.ts';
-import { createTelegramTransport, readTelegramCommand } from '../src/modules/trade-setups/setup-telegram.transport.ts';
+import { createTelegramTransport, readTelegramCommand, telegramPollDelay, telegramPollNeedsVerification } from '../src/modules/trade-setups/setup-telegram.transport.ts';
 
 const fixture = {
   SETUP_TELEGRAM_BOT_TOKEN: '12345:fixture-only',
@@ -9,6 +9,20 @@ const fixture = {
   SETUP_TELEGRAM_LINK_ORIGIN: 'https://workspace.example.test/',
   SETUP_TELEGRAM_LINK_SECRET: 'a'.repeat(64),
 };
+
+test('poll authorization and ownership conflicts require verification again', async () => {
+  const config = readSetupTelegram({ ...fixture, SETUP_TELEGRAM_ENABLED: 'true' })!;
+  for (const status of [401, 409, 429, 500]) {
+    const api = createTelegramTransport(config, async () => Response.json({
+      ok: false, error_code: status, parameters: { retry_after: 7 },
+    }, { status }));
+    await assert.rejects(api.poll(undefined, new AbortController().signal), error => {
+      assert.equal(telegramPollNeedsVerification(error), status === 401 || status === 409);
+      assert.equal(telegramPollDelay(error), status === 429 ? 7_000 : 2_000);
+      return true;
+    });
+  }
+});
 
 test('Telegram is disabled until explicitly enabled, even with credentials present', () => {
   assert.equal(readSetupTelegram(fixture), undefined);
