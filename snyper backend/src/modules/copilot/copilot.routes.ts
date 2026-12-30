@@ -47,7 +47,11 @@ export function createCopilotRouter(db: Database, sessions: SessionService, conf
       chatAccess: onboardingStatus === 'complete' ? config.chatEnabled ? 'available' : 'unavailable' : 'onboarding_required',
     });
   };
-  const readDraft: AuthenticatedHandler = async (_req, res) => { res.json(await onboarding.getDraft(res.locals.auth.userId)); };
+  const readDraft: AuthenticatedHandler = async (req, res) => {
+    const query = req.query;
+    const mentor = Boolean(query && typeof query === 'object' && 'flow' in query && query.flow === 'mentor');
+    res.json(await onboarding.getDraft(res.locals.auth.userId, mentor));
+  };
   const saveDraft: AuthenticatedHandler = async (req, res) => {
     res.json(await onboarding.saveDraft(res.locals.auth.userId, parseInput(draftInput, req.body)));
   };

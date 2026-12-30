@@ -7,7 +7,7 @@ import { copilotOnboardingDrafts } from '../../db/schemas/copilot-onboarding-dra
 import { copilotProfiles } from '../../db/schemas/copilot-profiles.schema.ts';
 import { users } from '../../db/schemas/users.schema.ts';
 import { AuthError, invalidSession } from '../auth/auth.errors.ts';
-import { bankVersion, consentVersion, reachableSections, sections } from './copilot-onboarding.bank.ts';
+import { bankVersion, consentVersion, mentorQuestionIds, mentorSections, reachableSections, sections } from './copilot-onboarding.bank.ts';
 import { releaseConversationCredits } from './copilot-chat.service.ts';
 import { invalidProfile, validatedAnswers, type draftInput, type profileInput } from './copilot-onboarding.validation.ts';
 
@@ -39,8 +39,13 @@ async function lockAccount(tx: Transaction, userId: string) {
 }
 
 export function createCopilotOnboarding(db: Database, notesEnabled: boolean) {
-  async function getDraft(userId: string) {
+  async function getDraft(userId: string, mentor = false) {
     const [draft] = await db.select(draftFields).from(copilotOnboardingDrafts).where(ownDraft(userId));
+    if (mentor) {
+      const answers = draft && Object.fromEntries(Object.entries(draft.answers).filter(([key]) => mentorQuestionIds.has(key)));
+      const current = draft && answers && { ...draft, answers };
+      return { bankVersion, consentVersion, sections: mentorSections, notesEnabled, draft: current ?? null, flow: 'mentor' as const };
+    }
     return { bankVersion, consentVersion, sections, notesEnabled, draft: draft ?? null };
   }
 
@@ -50,8 +55,9 @@ export function createCopilotOnboarding(db: Database, notesEnabled: boolean) {
   }
 
   async function saveDraft(userId: string, input: z.infer<typeof draftInput>) {
-    const answers = validatedAnswers(input.answers, false);
-    if (!reachableSections(answers).some(section => section.id === input.step)) throw invalidProfile('Choose an available setup step.');
+    const bank = input.flow === 'mentor' ? mentorSections : sections;
+    const answers = validatedAnswers(input.answers, false, bank);
+    if (!reachableSections(answers, bank).some(section => section.id === input.step)) throw invalidProfile('Choose an available setup step.');
     return db.transaction(async tx => {
       await lockAccount(tx, userId);
       const [completed] = await tx.select({ id: copilotProfiles.userId }).from(copilotProfiles)
@@ -68,7 +74,8 @@ export function createCopilotOnboarding(db: Database, notesEnabled: boolean) {
   }
 
   async function writeProfile(userId: string, input: z.infer<typeof profileInput>, editing: boolean) {
-    const answers = validatedAnswers(input.answers, true);
+    const mentor = input.flow === 'mentor';
+    const answers = validatedAnswers(input.answers, true, mentor ? mentorSections : sections, editing);
     return db.transaction(async tx => {
       await lockAccount(tx, userId);
       const [existing] = await tx.select(profileFields).from(copilotProfiles).where(eq(copilotProfiles.userId, userId));
@@ -77,7 +84,9 @@ export function createCopilotOnboarding(db: Database, notesEnabled: boolean) {
       const previous = editing ? current : draft;
       if ((!editing && current) || previous?.revision !== input.revision) throw conflict();
       const noteConsent = input.noteConsent && notesEnabled;
-      const next = { answers, consentVersion, bankVersion, consentedAt: previous.consentedAt, revision: randomUUID(),
+      const retained = mentor && editing && current
+        ? Object.fromEntries(Object.entries(current.answers).filter(([key]) => !mentorQuestionIds.has(key))) : {};
+      const next = { answers: { ...retained, ...answers }, consentVersion, bankVersion, consentedAt: previous.consentedAt, revision: randomUUID(),
         updatedAt: now, noteConsent, noteStatus: noteConsent ? 'pending' as const : 'disabled' as const,
         noteObservations: null, noteDueAt: noteConsent ? now : null, noteLeaseId: null, noteAttempts: 0 };
       const [profile] = await tx.insert(copilotProfiles).values({ userId, ...next })

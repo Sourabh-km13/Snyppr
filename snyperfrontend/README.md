@@ -40,6 +40,12 @@ The admin navigation opens the shared Anchor workspace at `/ai-copilot`. Co-pilo
 
 ### Co-Pilot browser regression
 
+Sign-in and signup offer standalone mentor setup at `/ai-copilot/setup` for eligible accounts with incomplete profiles. **Skip for now** is remembered for that account in the current browser. Opening `/ai-copilot` still requires setup before chat, with workspace navigation available throughout. **Continue** checkpoints each submitted answer, and **Save and exit** stores the current selection. Saved drafts resume from the latest checkpoint after a refresh or departure. Completed profiles open Anchor with a welcome and a suggested prompt based on their coaching focus. Open **Mentor preferences** from chat history to edit individual answers, download data or delete the profile.
+
+The first personalization question asks what the trader wants to accomplish. Setup previews a corresponding first conversation, and chat surfaces an editable starter such as building a risk checklist or reviewing a past trade. This makes the first coaching task the end of the setup path. [Userpilot’s path-to-value guide](https://userpilot.medium.com/user-onboarding-process-101-steps-for-creating-a-great-user-onboarding-experience-9677d67197d1)
+
+Other interaction references were editable AI guidance in [ChatGPT](https://help.openai.com/en/articles/8096356-chatgpt-custom-instructions), [Claude](https://support.claude.com/en/articles/10185728-use-claude-s-personalization-features), and [Perplexity](https://www.perplexity.ai/en-GB/hub/blog/ai-memory), and gradual introduction in [Linear’s start guide](https://linear.app/docs/start-guide) and [Notion’s first-page guide](https://www.notion.com/help/create-your-first-page).
+
 With the local Vite server running, use `playwright-cli run-code --filename test/copilot-scroll.browser.js` to verify that the transcript and history scroll within the workspace when starting or reopening a chat. The check uses browser-local API fixtures.
 
 On the local Vite server with a disposable API database, sign in as a paid demo user and finish the profile. Send “How much gain is needed to recover from a hypothetical 25% drawdown?” and wait for the **Explore drawdown recovery** form. With that chat open in a Playwright CLI session, run `playwright-cli run-code --filename test/copilot-upgrade.browser.js`. It exercises both themes at desktop, tablet, mobile, and wide sizes, checks reduced-motion media, validates focus on incomplete submission, and runs the calculator by keyboard.

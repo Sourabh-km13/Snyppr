@@ -515,7 +515,30 @@ test('onboarding saves only consented answers, prunes branches and gates chat ac
     profile: null, draft: null, chats: [], messages: [], journal: [], learning: null, reports: [],
   });
 
-  const edited = await call('/profile', 'PATCH', { revision: saved.revision, bankVersion, answers: { ...base, coachStyle: 'direct' }, noteConsent: true });
+  const mentorDraftPath = draftPath + '?flow=mentor';
+  const mentorBank = await (await call(mentorDraftPath, 'GET', undefined, other.token)).json();
+  assert.equal(mentorBank.flow, 'mentor');
+  assert.equal(mentorBank.sections.length, 8);
+  const mentorAnswers = { experience: 'new', residence: 'IN', adult: 'yes', instruments: ['spot'],
+    goal: 'risk', challenges: ['fomo'], learningStyle: 'example', coachStyle: 'direct', chatLanguage: 'hinglish' };
+  const mentorSave = await call(draftPath, 'PUT', { ...consent, flow: 'mentor', revision: null, step: 'language', answers: mentorAnswers }, other.token);
+  assert.equal(mentorSave.status, 200);
+  const mentorDraft = await mentorSave.json();
+  assert.equal((await (await call(mentorDraftPath, 'GET', undefined, other.token)).json()).draft.revision, mentorDraft.revision);
+  assert.equal((await call(completePath, 'POST', { flow: 'mentor', bankVersion, revision: mentorDraft.revision,
+    answers: mentorAnswers, noteConsent: false }, other.token)).status, 201);
+  assert.equal((await (await call(mentorDraftPath, 'GET', undefined, other.token)).json()).draft, null);
+  const mentorProfile = await (await call('/profile', 'GET', undefined, other.token)).json();
+  assert.equal(mentorProfile.answers.chatLanguage, 'hinglish');
+  assert.equal((await (await call('/bootstrap', 'GET', undefined, other.token)).json()).onboardingStatus, 'complete');
+
+  const openLegacyProfile = await call('/profile', 'PATCH', { flow: 'mentor', bankVersion, revision: saved.revision,
+    answers: { ...mentorAnswers, chatLanguage: 'english' }, noteConsent: false });
+  assert.equal(openLegacyProfile.status, 200);
+  const legacyUpdated = await openLegacyProfile.json();
+  assert.equal(legacyUpdated.answers.goalNote, 'Follow my plan');
+
+  const edited = await call('/profile', 'PATCH', { revision: legacyUpdated.revision, bankVersion, answers: { ...base, coachStyle: 'direct' }, noteConsent: true });
   assert.equal(edited.status, 200);
   const newProfile = await edited.json();
   assert.equal(newProfile.answers.coachStyle, 'direct');

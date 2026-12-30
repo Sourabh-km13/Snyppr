@@ -56,7 +56,7 @@
   --desk-warning: #fbbf24;
   --desk-info: #78a9f5;
 }
-:root[data-theme="neo-dark"] :is(.copilot-shell, .copilot-dialog) {
+:root[data-theme="neo-dark"] :is(.copilot-shell, .copilot-standalone, .copilot-dialog) {
   --desk-bg: #010101;
   --desk-canvas: #080808;
   --desk-panel: #0a0a0a;
@@ -69,6 +69,15 @@
   --copilot-secondary: #b8b8b8;
   --copilot-elevated: #111111;
   --copilot-control-edge: #686868;
+}
+:root[data-theme="neo-dark"] :is(.copilot-standalone, .copilot-shell:has(.copilot-mentor-layout)) {
+  --desk-action: var(--desk-purple);
+  --desk-action-text: var(--desk-bg);
+  --desk-grid: #181818;
+  --desk-up: #38d39f;
+  --desk-down: #e38d7e;
+  --desk-warning: #fbbf24;
+  --desk-info: #78a9f5;
 }
 .trading-workspace, [data-slot="dropdown-menu-content"] {
   font-family: "IBM Plex Sans", system-ui, sans-serif;
@@ -467,7 +476,7 @@
 .workspace-nav-link:focus-visible::after { transition: none; }
 .workspace-nav-link.is-active svg { color: var(--desk-purple); }
 .workspace-topbar-actions { display: flex; align-items: center; gap: 6px; flex: none; margin-inline-start: auto; justify-content: flex-end; }
-:root:not([data-theme='neo-dark']) .copilot-dialog {
+:root:not([data-theme='neo-dark']) :is(.copilot-shell, .copilot-standalone, .copilot-dialog) {
   --desk-purple: #6936bc;
   --copilot-secondary: #484c49;
   --copilot-elevated: #efefed;

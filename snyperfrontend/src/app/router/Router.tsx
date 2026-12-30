@@ -8,6 +8,7 @@ import { AccountLayout } from '../../features/account/AccountLayout';
 import { isTelegramChartLink } from '../../features/settings/telegram-model';
 import { ChartsPageSkeleton } from '../../features/charts/ChartLoading';
 import { Button } from '@/components/workspace-ui/button';
+import { copilotSetupPath, setupReturnKey } from '../../features/ai-copilot/onboarding/onboarding-entry';
 
 // Lazy-loaded pages
 const AuthLayout = lazy(() => import('../../layouts/AuthLayout').then(module => ({ default: module.AuthLayout })));
@@ -91,8 +92,6 @@ const RootLayout = () => (
   </>
 );
 
-const setupReturnKey = 'snypper:setup-return';
-
 function SetupLoginRedirect({ returnTo }: { returnTo: string }) {
   const navigate = useNavigate();
   React.useEffect(() => {
@@ -138,11 +137,13 @@ const AppLayout = () => {
     if (location.pathname === '/calendar' && calendarEventLink(params.get('event'))) {
       return <Navigate to={'/login?event=' + params.get('event')} replace />;
     }
+    if (location.pathname === '/ai-copilot' && !params.has('welcome')) return <Navigate to="/login?copilot=1" replace />;
     if (location.pathname === '/dashboard' && (params.has('alert') || params.has('setup') || isTelegramChartLink(params))) {
       return <SetupLoginRedirect returnTo={location.pathname + location.search} />;
     }
     return <Navigate to="/login" replace />;
   }
+  if (location.pathname === copilotSetupPath) return <Suspense fallback={<WorkspacePageLoader />}><Outlet /></Suspense>;
   return (
   <AppShell>
     <Suspense fallback={charts ? <ChartsPageSkeleton admin={adminCharts} /> : <WorkspacePageLoader />}>
@@ -229,6 +230,7 @@ const router = createBrowserRouter([
           { path: '/contact', element: <ContactPage /> },
           { path: '/news', element: <NewsPage /> },
           { path: '/ai-copilot', element: <CopilotOnboardingPage /> },
+          { path: copilotSetupPath, element: <CopilotOnboardingPage standalone /> },
         ],
       },
       {

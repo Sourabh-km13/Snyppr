@@ -55,7 +55,6 @@ export function CreditsDetails({ data, isError, onReload }: {
         <li><strong>Co-pilot:</strong> {replyCost} credit per completed reply.</li>
         <li><strong>Consultation:</strong> {consultCost} credits per request (up to 2 per month; refunded if rejected or cancelled).</li>
       </ul>
-      <p>Online recharge is currently unavailable. During the pilot, credits can be granted by an administrator.</p>
       {isError && <p role="status">Couldn’t load your credit balance right now. Try reloading.</p>}
       {isError && <Button variant="outline" onClick={onReload}>Reload balance</Button>}
     </div>

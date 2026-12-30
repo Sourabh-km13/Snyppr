@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCopilotChatProvider, moderateChatTurn, parseDraft, type CopilotChatProvider } from '../src/modules/copilot/copilot-chat-engine.ts';
 import { leverageClarification, previousTradeEvidence, resolveReportedPosition } from '../src/modules/copilot/copilot-position.ts';
-import { coachingFingerprint } from '../src/modules/copilot/copilot-fingerprint.ts';
+import { coachingFingerprint, resolvePreferredLanguage, teachingDepthFor, wantsMarketPreferences, wantsProfileGoals } from '../src/modules/copilot/copilot-fingerprint.ts';
 import { reachableSections } from '../src/modules/copilot/copilot-onboarding.bank.ts';
 import { calculate, calculatorIds, calculatorPrefill, requestedCalculator } from '../src/modules/copilot/copilot-calculators.ts';
 import { createFuturesReader } from '../src/modules/copilot/copilot-futures.ts';
@@ -274,6 +274,115 @@ test('beginner and advanced onboarding branches produce selective confirmed cont
   const position = resolveReportedPosition([{ role: 'user', content: 'I have an ETH Spot entry at 1570. How could I think through exit risk?' }]);
   assert.equal(position?.market, 'spot');
   assert.equal(position?.entry, 1570);
+});
+
+test('coaching fingerprint respects confirmed preference overrides, pure gating, and language resolution', () => {
+  const onboarding = {
+    experience: 'new',
+    chatLanguage: 'hinglish',
+    coachStyle: 'gentle',
+    goal: 'risk',
+    challenges: ['fomo', 'overtrading', 'revenge', 'noPlan', 'movingStops'],
+    instruments: ['spot'],
+    timeframe: 'swing',
+    learningStyle: 'example',
+  };
+  const savedLanguage = { field: 'language' as const, value: 'en' as const, updatedAt: '2026-01-01T00:00:00.000Z', provenance: 'user_confirmed' as const };
+  const savedExperience = { field: 'experience' as const, value: 'advanced' as const, updatedAt: '2026-01-01T00:00:00.000Z', provenance: 'user_confirmed' as const };
+  const savedMarkets = { field: 'markets' as const, value: ['futures'] as ('spot' | 'futures' | 'options')[], updatedAt: '2026-01-01T00:00:00.000Z', provenance: 'user_confirmed' as const };
+
+  // Confirmed language preference overrides onboarding chatLanguage and caps multi-select at 4.
+  const withoutGoals = coachingFingerprint(onboarding, [savedLanguage, savedExperience], ['coaching'], { includeGoals: false });
+  assert.equal(withoutGoals.experience, 'advanced');
+  assert.equal(withoutGoals.confirmed.chatLanguage, 'english');
+  assert.equal(withoutGoals.confirmed.goal, undefined);
+  assert.equal(withoutGoals.confirmed.challenges, undefined);
+  assert.equal(withoutGoals.confirmed.learningStyle, 'example');
+
+  const withGoalsAndMarkets = coachingFingerprint(onboarding, [savedMarkets], ['strategy'], {
+    includeGoals: true,
+    useMarketPreferences: true,
+  });
+  assert.deepEqual(withGoalsAndMarkets.confirmed.challenges, ['fomo', 'overtrading', 'revenge', 'noPlan']);
+  assert.deepEqual(withGoalsAndMarkets.confirmed.instruments, ['futures']);
+  assert.equal(withGoalsAndMarkets.confirmed.timeframe, 'swing');
+
+  // resolvePreferredLanguage maps onboarding chatLanguage and gives saved preferences priority.
+  assert.equal(resolvePreferredLanguage({ chatLanguage: 'hindi' }), 'hi');
+  assert.equal(resolvePreferredLanguage({ chatLanguage: 'hinglish' }), 'hinglish');
+  assert.equal(resolvePreferredLanguage({ chatLanguage: 'english' }), 'en');
+  assert.equal(resolvePreferredLanguage({ chatLanguage: 'unsure' }), undefined);
+  assert.equal(resolvePreferredLanguage({ chatLanguage: 'hinglish' }, [savedLanguage]), 'en');
+
+  // Profile cue detection supports English and Hinglish without leaking unrelated prompts.
+  assert.equal(wantsProfileGoals('Based on my profile, help me slow down.'), true);
+  assert.equal(wantsProfileGoals('Mere profile ke hisaab se batao.'), true);
+  assert.equal(wantsProfileGoals('Tailor this to me.'), true);
+  assert.equal(wantsProfileGoals('What is a stop loss?'), false);
+  assert.equal(wantsMarketPreferences('Use my usual market and timeframe.'), true);
+  assert.equal(wantsMarketPreferences('Check ETH spot price now.'), false);
+
+  // Teaching depth covers ordinary psychology turns as well as coaching/strategy.
+  assert.match(teachingDepthFor('beginner', ['psychology']) ?? '', /plain-language/);
+  assert.match(teachingDepthFor('advanced', ['strategy']) ?? '', /precise trading vocabulary/);
+  assert.equal(teachingDepthFor('beginner', ['market']), undefined);
+});
+
+test('chat engine normalizes onboarding experience for retrieval, honors chatLanguage on ambiguous follow-ups, and logs redacted fingerprint trace', async () => {
+  const retrievedExperiences: Array<string | string[] | undefined> = [];
+  const traces: Array<{ experience?: string; fields: string[] } | undefined> = [];
+  const seenPlans: string[] = [];
+
+  const provider: CopilotChatProvider = {
+    classify: async () => ({ intents: ['coaching'], safety: 'ordinary', language: 'en' }),
+    generate: async input => {
+      seenPlans.push(input.plan?.language ?? '');
+      return { text: 'Focus on one rule you can verify after each practice trade.', model: 'fixture' };
+    },
+    approve: async () => true,
+    summarize: async () => '',
+  };
+
+  // Ambiguous short reply ("continue") resolves language from onboarding chatLanguage
+  // and passes normalized 'beginner' (not raw 'new') into knowledge retrieval.
+  const result = await moderateChatTurn({
+    turnId: 'fp-1',
+    chatId: 'fp-chat',
+    signal: AbortSignal.timeout(3_000),
+    provider,
+    retrieve: async (_text, experience) => {
+      retrievedExperiences.push(experience);
+      return [];
+    },
+    onTrace: trace => traces.push(trace.context.fingerprint),
+    context: {
+      profile: { experience: 'new', chatLanguage: 'hinglish', coachStyle: 'direct', goal: 'risk', challenges: ['fomo'], learningStyle: 'example' },
+      history: [{ role: 'user', content: 'continue' }],
+    },
+  });
+
+  assert.equal(result.state, 'replied');
+  assert.deepEqual(retrievedExperiences, ['beginner']);
+  assert.deepEqual(seenPlans, ['hinglish']);
+  assert.deepEqual(traces[0], { experience: 'beginner', fields: ['chatLanguage', 'coachStyle', 'learningStyle'] });
+
+  // Financial distress omits the fingerprint from trace context.
+  const distressTraces: Array<{ experience?: string; fields: string[] } | undefined> = [];
+  await moderateChatTurn({
+    turnId: 'fp-2',
+    chatId: 'fp-chat',
+    signal: AbortSignal.timeout(3_000),
+    provider: {
+      ...provider,
+      classify: async () => ({ intents: ['psychology'], safety: 'financial_distress', language: 'en' }),
+    },
+    onTrace: trace => distressTraces.push(trace.context.fingerprint),
+    context: {
+      profile: { experience: 'over3', goal: 'risk', challenges: ['revenge'] },
+      history: [{ role: 'user', content: 'I feel frustrated after a losing streak.' }],
+    },
+  });
+  assert.equal(distressTraces[0], undefined);
 });
 
 test('historical trade and practice prompts retain Roman Hindi', () => {

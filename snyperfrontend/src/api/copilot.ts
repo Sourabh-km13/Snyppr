@@ -4,7 +4,7 @@ import { browserSessionId } from './session-identity';
 import type { MemoryChange, PreferenceField, ReplyPresentation, SavedPreference } from '../features/ai-copilot/chat/copilot-reply';
 
 export type CopilotAnswers = Record<string, string | string[]>;
-type Condition = { question: string; value: string };
+type Condition = { question: string; value: string; not?: boolean };
 export type CopilotQuestion = { id: string; label: string; when?: Condition; optional?: boolean } & (
   { kind: 'single' | 'multiple' | 'select'; options: { value: string; label: string }[] } |
   { kind: 'text'; help: string; maxLength: number; placeholder: string }
@@ -17,7 +17,7 @@ export type CopilotProfile = Versioned & {
   noteObservations: { field: string; text: string }[] | null;
 };
 export type CopilotQuestionnaire = {
-  bankVersion: number; consentVersion: number; sections: CopilotSection[]; notesEnabled: boolean; draft: CopilotDraft | null;
+  bankVersion: number; consentVersion: number; sections: CopilotSection[]; notesEnabled: boolean; draft: CopilotDraft | null; flow?: 'mentor';
 };
 export type CopilotBootstrap = {
   chatEnabled: boolean;
@@ -58,11 +58,11 @@ export async function getCopilotBootstrap(signal?: AbortSignal) {
   }
 }
 
-export const getCopilotQuestionnaire = (signal?: AbortSignal) => request<CopilotQuestionnaire>('/onboarding/draft', { signal });
+export const getCopilotQuestionnaire = (signal?: AbortSignal) => request<CopilotQuestionnaire>('/onboarding/draft?flow=mentor', { signal });
 export const getCopilotProfile = (signal?: AbortSignal) => request<CopilotProfile>('/profile', { signal });
-export const saveCopilotDraft = (input: { revision: string | null; answers: CopilotAnswers; step: string; bankVersion: number; consentVersion: number }, signal?: AbortSignal) =>
+export const saveCopilotDraft = (input: { revision: string | null; answers: CopilotAnswers; step: string; bankVersion: number; consentVersion: number; flow?: 'mentor' }, signal?: AbortSignal) =>
   request<CopilotDraft>('/onboarding/draft', { method: 'PUT', body: JSON.stringify({ ...input, consentAccepted: true }), signal });
-export const saveCopilotProfile = (edit: boolean, input: { revision: string; answers: CopilotAnswers; bankVersion: number; noteConsent: boolean }, signal?: AbortSignal) =>
+export const saveCopilotProfile = (edit: boolean, input: { revision: string; answers: CopilotAnswers; bankVersion: number; noteConsent: boolean; flow?: 'mentor' }, signal?: AbortSignal) =>
   request<CopilotProfile>(edit ? '/profile' : '/onboarding/complete', { method: edit ? 'PATCH' : 'POST', body: JSON.stringify(input), signal });
 export const deleteCopilotProfile = (revision: string, signal?: AbortSignal) =>
   request<void>('/profile', { method: 'DELETE', body: JSON.stringify({ revision }), signal });

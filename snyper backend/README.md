@@ -71,7 +71,7 @@ The worker keeps one in-flight reply per account and enforces a six-per-minute l
 
 Integration tests use the disposable `db-test` service and a synthetic Graph and provider fixture. The GitHub backend workflow requires no Groq secrets. [Co-pilot authentication contract](docs/AUTH.md#co-pilot-foundation) · [Phase plan](../docs/06-plan.md)
 
-Signup offers optional setup, and active accounts can resume in Co-pilot. Saving a step updates its revision and expiry. Completion unlocks chat when chat is enabled. Profile deletion clears drafts, chat content, journal records and saved coaching preferences. The financial ledger retains credit events without chat content.
+The web app offers optional setup after sign-in and signup. Opening Co-pilot requires a completed profile, and users can resume saved drafts in either entry point. Saving a step updates its revision and expiry. Completion unlocks chat when chat is enabled. Profile deletion clears drafts, chat content, journal records and saved coaching preferences. The financial ledger retains credit events without chat content.
 
 `COPILOT_PROFILE_NOTES_ENABLED` defaults to `false`. Enable it only for a deployment with approved AI data-processing controls. When both the flag and a user's separate consent are present, the onboarding maintenance loop generates a note from a small set of structured answers. The worker checks the current revision and lease before publishing its result. Expired drafts are removed by the maintenance loop while the feature is enabled.
 

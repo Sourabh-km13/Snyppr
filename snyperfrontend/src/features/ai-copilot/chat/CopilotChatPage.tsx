@@ -3,14 +3,15 @@ import { Link, useBeforeUnload, useBlocker, useSearchParams } from 'react-router
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 import { useReducedMotion } from '../../../hooks/use-reduced-motion';
-import { ArrowDown, ArrowUp, Calculator, Copy, Ellipsis, Menu, PanelLeftClose, Plus, Square } from 'lucide-react';
+import { ArrowDown, ArrowUp, Calculator, Copy, Ellipsis, Menu, PanelLeftClose, Plus, SlidersHorizontal, Square } from 'lucide-react';
 import { cancelCopilotTurn, checkCopilotSupport, createCopilotChat, deleteCopilotChat, getCopilotChat, getCopilotChats, previewCopilotCarryover,
-  renameCopilotChat, reportCopilotReply, sendCopilotTurn, watchCopilotTurn, type Carryover, type CopilotTurn } from '../../../api/copilot';
+  renameCopilotChat, reportCopilotReply, sendCopilotTurn, watchCopilotTurn, type Carryover, type CopilotAnswers, type CopilotTurn } from '../../../api/copilot';
 import { creditsQueryKey, getCredits } from '../../../api/credits';
 import { Button } from '../../../components/workspace-ui/button';
 import { DialogHeading, WorkspaceDialog } from '../../../components/workspace-ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../components/workspace-ui/dropdown-menu';
 import { CopilotDeleteDialog } from '../onboarding/CopilotProfileView';
+import { mentorWelcome } from '../onboarding/mentor-welcome';
 import { CreditsDetails } from './CopilotCreditsControl';
 import { CopilotMarkdown } from './CopilotMarkdown';
 import { CopilotReplyBlocks, copyableReply } from './CopilotReplyBlocks';
@@ -78,7 +79,7 @@ function groupedHistory(chats: Awaited<ReturnType<typeof getCopilotChats>>) {
   return groups.filter(group => group.items.length);
 }
 
-export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
+export function CopilotChatPage({ queryKey, answers, focusHeading }: { queryKey: string[]; answers?: CopilotAnswers; focusHeading?: boolean }) {
   const [params, setParams] = useSearchParams();
   const chatId = params.get('chat');
   const client = useQueryClient();
@@ -94,6 +95,9 @@ export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
   const [rowBusy, setRowBusy] = useState(false);
   const [rowError, setRowError] = useState('');
   const layout = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusHeading) layout.current?.querySelector('h1')?.focus({ preventScroll: true });
+  }, [focusHeading]);
   const mounted = useRef(false);
   const identity = useRef({ id: chatId, key: 0 });
   if (identity.current.id !== chatId) identity.current = { id: chatId, key: identity.current.key + 1 };
@@ -147,6 +151,7 @@ export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
       </div>
       <div className="copilot-utilities">
         <Button variant="ghost" type="button" onClick={() => { setHistoryOpen(false); setUtility('calculators'); }}><Calculator aria-hidden="true" />Calculators</Button>
+        <Button asChild variant="ghost"><Link to="?view=profile"><SlidersHorizontal aria-hidden="true" />Mentor preferences</Link></Button>
       </div>
   </>;
 
@@ -162,7 +167,7 @@ export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
   return <div className="copilot-chat-layout" data-rail-open={railOpen} ref={layout}>
     <link rel="preload" as="font" type="font/woff2" href="/fonts/copilot/newsreader-latin-normal.woff2" crossOrigin="anonymous" />
     {railOpen && <aside className="copilot-history" aria-label="Conversation history">{history()}</aside>}
-    <Conversation key={identity.current.key} chatId={chatId} queryKey={queryKey} newChat={newChat} panelControls={panelControls}
+    <Conversation key={identity.current.key} chatId={chatId} queryKey={queryKey} newChat={newChat} panelControls={panelControls} welcome={mentorWelcome(answers)}
       pendingCarry={chatId ? undefined : pendingCarry} creditRemaining={wallet.data?.available} openWallet={() => { setUtility('wallet'); void wallet.refetch(); }} onStarted={id => {
       if (!mounted.current || identity.current.key !== pageKey) return;
       identity.current.id = id;
@@ -211,11 +216,12 @@ const emptyConversation: Awaited<ReturnType<typeof getCopilotChat>> = {
   id: '', title: 'New chat', turns: 0, tokens: 0, nearLimit: false, locked: false, activeTurnId: null, messages: [],
 };
 
-function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onDeleted, creditRemaining, openWallet, pendingCarry }: {
+function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onDeleted, creditRemaining, openWallet, pendingCarry, welcome }: {
   chatId: string | null; queryKey: string[]; newChat: (carry?: { from: string; revision: string }) => Promise<void>;
   panelControls: ReactNode; onStarted: (id: string) => void; onDeleted: () => void;
   creditRemaining?: number; openWallet: () => void;
   pendingCarry?: { from: string; revision: string };
+  welcome?: ReturnType<typeof mentorWelcome>;
 }) {
   const client = useQueryClient();
   const detailKey = [...queryKey, 'chat', chatId];
@@ -409,7 +415,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
       <div className="copilot-thread-identity">
         {panelControls}
         <div className="copilot-thread-title">
-          <h1>{chatId && detail.data ? <button type="button" onClick={startRename} title="Rename conversation">{chat.title}</button> : 'Anchor'}</h1>
+          <h1 tabIndex={-1}>{chatId && detail.data ? <button type="button" onClick={startRename} title="Rename conversation">{chat.title}</button> : 'Anchor'}</h1>
         </div>
       </div>
       {chatId && detail.data && <DropdownMenu>
@@ -502,7 +508,8 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
           <motion.div className="copilot-orb-position" layout={!reducedMotion && !replyCue.settling} transition={{ layout: { duration: .35, ease: [.23, 1, .32, 1] } }}>
             <CopilotAvatar phase={orbPhase} size={empty ? 112 : 40} focused={empty && focused} streamingRate={replyCue.settling ? replyCue.rate : 0} />
           </motion.div>
-          {empty ? <h2>What’s on your mind about your trading?</h2> : <div className="copilot-current-content">
+          {empty ? <><h2>{welcome ? 'Let’s work on your trading' : 'What’s on your mind about your trading?'}</h2>
+            {welcome && <p className="copilot-mentor-welcome">{welcome.welcome}</p>}</> : <div className="copilot-current-content">
             {currentReply && <CurrentReply key={currentReply.id} message={currentReply} reveal={latest?.replyId === currentReply.id && latest.state === 'replied'}
               queryKey={queryKey} disabled={working || chat.locked} onChoice={text => void send(undefined, undefined, text)} onSkip={showFullReply}
               onRichReplyReady={showRichReplyFromStart}
@@ -550,7 +557,12 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
         : <Button type="submit" size="icon" loading={sending} aria-label="Send" title="Send · 1 credit per completed reply"><ArrowUp aria-hidden="true" /></Button>}
     </motion.form>}
     {empty && <div className="copilot-starters" aria-label="Suggested prompts">
-      {prompts.map(prompt => <Button variant="outline" key={prompt} onClick={() => { setDraft(prompt); composer.current?.focus(); }}>{prompt}</Button>)}
+      {prompts.map((prompt, index) => {
+        const personalized = index === 0 ? welcome?.prompt : undefined;
+        return <Button variant={personalized ? 'default' : 'outline'} key={prompt} onClick={() => { setDraft(personalized ?? prompt); composer.current?.focus(); }}>
+          {personalized ? welcome?.label : prompt}
+        </Button>;
+      })}
     </div>}
     {!chat.locked && <p className="copilot-composer-note">Anchor is an AI mentor. Trading education, not financial advice.</p>}
     </div>

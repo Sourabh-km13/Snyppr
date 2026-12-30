@@ -27,7 +27,7 @@ import { returnGoalContext, returnGoalEvidence, type ReturnGoal } from './copilo
 import { asksForFuturesMarket, asksForInterest, futuresBlock, type FuturesObservation } from './copilot-futures.ts';
 import { expectancyReply, isDirectExpectancyTurn } from './copilot-expectancy.ts';
 import { formatCopilotProse, formatMarketPrice, hasUnsupportedFormula } from './copilot-format.ts';
-import { coachingFingerprint } from './copilot-fingerprint.ts';
+import { coachingFingerprint, resolvePreferredLanguage, teachingDepthFor, wantsMarketPreferences, wantsProfileGoals, type ExperienceLevel } from './copilot-fingerprint.ts';
 
 const moderationSchema = z.object({ approved: z.boolean() });
 const compactionSchema = z.object({ summary: z.string().min(1).max(2200) });
@@ -192,7 +192,8 @@ export type ChatInput = {
 export type CopilotTurnTrace = {
   nodes: string[]; classified?: ConversationIntent[]; intents?: ConversationIntent[]; safety?: IntentPlan['safety'];
   route?: string; provider: string[]; tools: string[]; review: string[];
-  context: { historyCount: number; summary: boolean; carriedSummary?: boolean; position: boolean; returnGoal?: 'current' | 'prior'; historicalTrade?: boolean };
+  context: { historyCount: number; summary: boolean; carriedSummary?: boolean; position: boolean; returnGoal?: 'current' | 'prior'; historicalTrade?: boolean;
+    fingerprint?: { experience?: ExperienceLevel; fields: string[] } };
   state: ModeratedOutcome['state']; reason?: string; blocks: ReplyBlock['kind'][];
 };
 type Draft = { text: string; blocks?: ReplyBlock[]; inputTokens?: number; outputTokens?: number; model: string; firstTokenMs?: number;
@@ -282,21 +283,16 @@ export function createCopilotChatProvider(config: EnabledCopilotConfig, options:
   async function streamDraft(model: typeof main, input: ChatInput, signal: AbortSignal): Promise<Draft> {
     const started = performance.now();
     const latest = input.history.at(-1)?.content ?? '';
-    const useMarketPreferences = /\b(?:use|based on|tailor(?: this)? to)\s+my\s+(?:usual|preferred)\s+(?:market|timeframe|trading style)\b/i.test(latest);
-    const fingerprint = input.plan?.safety === 'ordinary' ? coachingFingerprint(input.profile, input.preferences ?? [], input.plan.intents, useMarketPreferences) : undefined;
-    if (fingerprint && !/\b(?:my (?:saved|usual|confirmed) (?:focus|goal|challenge)|based on my profile|tailor (?:this|it) to me)\b/i.test(latest)) {
-      delete fingerprint.confirmed.goal;
-      delete fingerprint.confirmed.challenges;
-    }
-    const teachingDepth = input.plan?.intents.some(intent => ['coaching', 'strategy', 'open_position', 'trade_review'].includes(intent))
-      ? fingerprint?.experience && {
-        beginner: 'Start with one plain-language distinction. Define unfamiliar terms and use one familiar example only when it helps.',
-        intermediate: 'Explain how the mechanics affect a decision. Compare one practical trade-off or check the trader could apply.',
-        advanced: 'Use precise trading vocabulary and explain where the measure or rule breaks down. Mention only assumptions necessary for an explicitly hypothetical example.',
-      }[fingerprint.experience] : undefined;
+    const fingerprint = input.plan?.safety === 'ordinary'
+      ? coachingFingerprint(input.profile, input.preferences ?? [], input.plan.intents, {
+        useMarketPreferences: wantsMarketPreferences(latest),
+        includeGoals: wantsProfileGoals(latest),
+      })
+      : undefined;
+    const teachingDepth = fingerprint && input.plan ? teachingDepthFor(fingerprint.experience, input.plan.intents) : undefined;
     const context = JSON.stringify({ fingerprint, teachingDepth, userConfirmedCoachingFocus: input.learnedFocus, plan: input.plan, market: input.market ? qualitativeMarket(input.market) : undefined,
       sameChatHistoricalSummary: input.summary, userCarriedHistoricalSummary: input.carriedSummary, guidance: input.guidance });
-    const profileRule = 'Current messages and explicitly reported trade facts take precedence over profile preferences. Use preferences to adjust teaching depth. Never infer the venue, holding period, direction, or size from a profile.';
+    const profileRule = 'Current messages and explicitly reported trade facts take precedence over profile preferences. Follow the server plan language; use confirmed chatLanguage only as a default when the user’s language is ambiguous. Use preferences to adjust teaching depth and tone. For Hinglish use conversational Hindi mixed with English in Latin script. Never infer the venue, holding period, direction, or size from a profile.';
     const repair = input.reviewFeedback ? `\nThis is the one review retry. ${input.reviewFeedback} Answer the same latest question with the same facts. Return plain prose without an optional interactive component.` : '';
     const stream = await model.stream([['system', `${mentorInstructions}\n${profileRule}${repair}`], ['human', 'Background for teaching only. ' + context],
       ...input.history.slice(-12).map((message): BaseMessageLike => [message.role === 'user' ? 'human' : 'assistant', message.content])],
@@ -322,8 +318,9 @@ export function createCopilotChatProvider(config: EnabledCopilotConfig, options:
     async classify(text, signal, context) {
       const recent = context?.history.slice(0, -1).slice(-4).map(message => ({ ...message, content: message.content.slice(0, 650) }));
       const previousLanguage = context?.history.filter(message => message.role === 'user').slice(-2, -1).at(0)?.content;
+      const defaultLanguage = context ? resolvePreferredLanguage(context.profile, context.preferences) : undefined;
       const messages: BaseMessageLike[] = [['system', routingInstructions], ['human', JSON.stringify({ text, recent,
-        previousLanguage: previousLanguage ? languageOf(previousLanguage) : undefined, summary: context?.summary?.slice(0, 800) })]];
+        previousLanguage: previousLanguage ? languageOf(previousLanguage) : undefined, defaultLanguage, summary: context?.summary?.slice(0, 800) })]];
       const onRetry = () => context?.onPhase?.('retrying');
       let result: unknown;
       try {
@@ -803,12 +800,12 @@ export async function moderateChatTurn(options: {
           presentation: replyPresentation([{ kind: 'calculator', calculator: 'drawdown', title: 'Explore drawdown recovery' }]) };
         return { stage: 'done' };
       }
-      const savedLanguage = context.preferences?.find(item => item.field === 'language')?.value;
+      const preferredLanguage = resolvePreferredLanguage(context.profile, context.preferences);
       const savedFocus = context.preferences?.find(item => item.field === 'focus')?.value;
-      if (savedFocus && savedFocus !== 'journaling' && /\b(?:my (?:saved|usual|confirmed) (?:focus|goal|challenge)|based on my profile)\b/i.test(userText)
+      if (savedFocus && savedFocus !== 'journaling' && wantsProfileGoals(userText)
         && plan.intents.some(intent => ['psychology', 'strategy', 'coaching'].includes(intent))) context.learnedFocus ??= savedFocus;
       if (!asksForEnglish.test(userText) && /^(?:yes|no|please|thanks|continue|more)[.!?\s]*$/i.test(userText)) {
-        plan.language = savedLanguage ?? (previousPrompt ? languageOf(previousPrompt) : plan.language);
+        plan.language = preferredLanguage ?? (previousPrompt ? languageOf(previousPrompt) : plan.language);
       }
       if (plan.safety === 'ordinary') {
         if (plan.intents.length === 1 && plan.intents[0] === 'product') {
@@ -1095,7 +1092,7 @@ export async function moderateChatTurn(options: {
         const prior = context.history.filter(message => message.role === 'user').slice(-2, -1).at(0)?.content;
         const query = languageFollowup.test(userText) && prior
           ? `${userText}\n${prior}` : userText;
-        const experience = context.preferences?.find(item => item.field === 'experience')?.value ?? context.profile.experience;
+        const experience = coachingFingerprint(context.profile, context.preferences ?? [], intents).experience;
         const notes = options.retrieve ? await options.retrieve(query, experience, options.signal) : retrievePrinciples(query, experience);
         trace?.tools.push('teaching_notes');
         if (!has('psychology', 'trade_review', 'open_position') && plan.safety === 'ordinary') {
@@ -1145,6 +1142,14 @@ export async function moderateChatTurn(options: {
       const prepared = await options.prepare?.(plan);
       if (prepared?.guidance) guidance.push(prepared.guidance);
       if (prepared?.blocks) blocks.push(...prepared.blocks);
+      if (trace && plan.safety === 'ordinary') {
+        const traced = coachingFingerprint(context.profile, context.preferences ?? [], intents, {
+          useMarketPreferences: wantsMarketPreferences(userText),
+          includeGoals: wantsProfileGoals(userText),
+        });
+        const fields = Object.keys(traced.confirmed).sort();
+        if (traced.experience || fields.length) trace.context.fingerprint = { experience: traced.experience, fields };
+      }
       context.guidance = guidance.join('\n');
       return { stage: 'draft' };
     })
