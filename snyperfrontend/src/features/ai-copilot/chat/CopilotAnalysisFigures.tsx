@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, ChevronDown, Minus } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { ReplyBlock } from './copilot-reply';
 import { displayPriceChange, exposureShares, formatCopilotMetric, formatCopilotNumber, formatExactCopilotNumber, marketDisplayCopy } from './copilot-display';
@@ -6,12 +6,15 @@ import { displayPriceChange, exposureShares, formatCopilotMetric, formatCopilotN
 const time = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
 
 const figureCopy = {
-  en: { last: 'Price at last close', period: 'over this period', history: 'View price points', entry: 'Your entry', market: 'Market price',
-    since: 'Since entry · before fees', exact: 'View exact prices', up: 'Up', down: 'Down', flat: 'No change' },
-  hinglish: { last: 'Aakhri close ka price', period: 'is dauraan', history: 'Price ki list dekho', entry: 'Tumhari entry', market: 'Market price',
-    since: 'Entry se ab tak · fees ke bina', exact: 'Exact price dekho', up: 'upar', down: 'neeche', flat: 'Wahi price' },
-  hi: { last: 'आखिरी बंद भाव', period: 'इस अवधि में', history: 'भाव की सूची देखें', entry: 'आपकी एंट्री', market: 'बाज़ार भाव',
-    since: 'एंट्री से अब तक · फीस के बिना', exact: 'सटीक भाव देखें', up: 'ऊपर', down: 'नीचे', flat: 'भाव वही है' },
+  en: { last: 'Latest Closing Price', period: 'Change in this window', history: 'View Closing Prices', entry: 'Entry Price', market: 'Market Reference',
+    since: 'Price difference before fees', exact: 'View Exact Prices', up: 'Up', down: 'Down', flat: 'No change' },
+  hi: { last: 'आखिरी बंद भाव', period: 'इस अवधि में बदलाव', history: 'बंद भाव देखें', entry: 'आपकी एंट्री', market: 'बाज़ार भाव',
+    since: 'फीस से पहले भाव का अंतर', exact: 'सटीक भाव देखें', up: 'ऊपर', down: 'नीचे', flat: 'भाव वही है' },
+};
+const sequenceLabels: Record<string, string> = {
+  'Becha hua hissa': 'Closed Portion', 'Bacha hua hissa': 'Remaining Position',
+  'Exit par profit': 'Gain at Exit', 'Exit ke baad': 'Move After Exit',
+  'Trade se pehle': 'Before the Trade', 'Darr lage toh': 'When You Feel Pressure', 'Trade ke baad': 'After the Trade',
 };
 
 function figureMove(change: number, language: keyof typeof figureCopy) {
@@ -25,7 +28,7 @@ export function ReplyDetailLabel({ children }: { children: ReactNode }) {
 }
 
 export function PriceHistory({ block, digits }: { block: Extract<ReplyBlock, { kind: 'price_history' }>; digits?: number }) {
-  const language = block.language ?? 'en';
+  const language = block.language === 'hi' ? 'hi' : 'en';
   const copy = figureCopy[language];
   const first = block.points[0]!;
   const last = block.points.at(-1)!;
@@ -33,6 +36,7 @@ export function PriceHistory({ block, digits }: { block: Extract<ReplyBlock, { k
   const high = Math.max(...block.points.map(point => point.price));
   const span = high - low;
   const move = last.price / first.price - 1;
+  const MoveIcon = move > 0 ? ArrowUpRight : move < 0 ? ArrowDownRight : Minus;
   const price = (value: number) => formatCopilotNumber(value, { digits });
   const coordinates = block.points.map(point => {
     const x = 4 + (Date.parse(point.at) - Date.parse(first.at)) / (Date.parse(last.at) - Date.parse(first.at)) * 392;
@@ -41,10 +45,14 @@ export function PriceHistory({ block, digits }: { block: Extract<ReplyBlock, { k
   });
   const [endX, endY] = coordinates.at(-1)!;
   const trace = coordinates.map(point => point.join(',')).join(' ');
-  return <figure data-picture className="copilot-data-picture" aria-label={block.title} lang={language === 'hinglish' ? 'hi-Latn' : language}>
+  return <figure data-picture className="copilot-data-picture" aria-label={block.title} lang={language}
+    data-movement={move > 0 ? 'up' : move < 0 ? 'down' : 'flat'}>
     <figcaption className="copilot-figure-caption">
-      <div><span className="copilot-figure-label">{copy.last}</span><span className="copilot-figure-number">{price(last.price)} <small>{block.currency}</small></span></div>
-      <span className="copilot-figure-change">{figureMove(move, language)} <span>{copy.period}</span></span>
+      <div><span className="copilot-figure-label">{copy.last} · {block.timeframe}</span><span className="copilot-figure-number">{price(last.price)} <small>{block.currency}</small></span></div>
+      <div className="copilot-figure-window-move">
+        <span className="copilot-figure-label">{copy.period}</span>
+        <span className="copilot-figure-change"><MoveIcon aria-hidden="true" /> {figureMove(move, language)}</span>
+      </div>
     </figcaption>
     <div className="copilot-price-path">
       <svg viewBox="0 0 400 86" preserveAspectRatio="none" aria-hidden="true" focusable="false">
@@ -56,7 +64,7 @@ export function PriceHistory({ block, digits }: { block: Extract<ReplyBlock, { k
       </svg>
       <div className="copilot-price-bounds"><span>{price(high)}</span>{low < high && <span>{price(low)}</span>}</div>
     </div>
-    <div className="copilot-figure-window"><time dateTime={first.at}>{time.format(new Date(first.at))}</time>
+    <div className="copilot-figure-window"><time dateTime={first.at}>{time.format(new Date(first.at))} UTC</time>
       <time dateTime={last.at}>{time.format(new Date(last.at))} UTC</time></div>
     <details className="copilot-figure-details">
       <ReplyDetailLabel>{copy.history}</ReplyDetailLabel>
@@ -71,7 +79,7 @@ export function PriceHistory({ block, digits }: { block: Extract<ReplyBlock, { k
 }
 
 export function PriceComparison({ block, digits, pair }: { block: Extract<ReplyBlock, { kind: 'price_comparison' }>; digits?: number; pair?: string }) {
-  const language = block.language ?? 'en';
+  const language = block.language === 'hi' ? 'hi' : 'en';
   const copy = figureCopy[language];
   const movement = block.reference / block.entry - 1;
   const min = Math.min(block.entry * .98, block.reference);
@@ -80,11 +88,7 @@ export function PriceComparison({ block, digits, pair }: { block: Extract<ReplyB
   const entry = point(block.entry);
   const reference = point(block.reference);
   const price = (value: number) => formatCopilotNumber(value, { digits });
-  return <figure data-picture className="copilot-data-picture" aria-label={block.title} lang={language === 'hinglish' ? 'hi-Latn' : language}>
-    <figcaption className="copilot-position-caption">
-      <strong>{figureMove(movement, language)}</strong>
-      <span>{copy.since}</span>
-    </figcaption>
+  return <figure data-picture className="copilot-data-picture" aria-label={block.title} lang={language}>
     <div className="copilot-position-measurement">
       <dl className="copilot-price-endpoints">
         <div><dt><i aria-hidden="true" /> {copy.entry}</dt><dd>{price(block.entry)} <small>{block.currency}</small></dd></div>
@@ -96,6 +100,10 @@ export function PriceComparison({ block, digits, pair }: { block: Extract<ReplyB
         <i style={{ insetInlineStart: `${reference}%` }} />
       </div>
     </div>
+    <p className="copilot-position-caption">
+      <strong>{figureMove(movement, language)}</strong>
+      <span>{copy.since}</span>
+    </p>
     <p className="copilot-figure-window"><span>{pair && <>{pair} · </>}{marketDisplayCopy(block.source)}</span><time dateTime={block.asOf}>{time.format(new Date(block.asOf))} UTC</time></p>
     <details className="copilot-figure-details">
       <ReplyDetailLabel>{copy.exact}</ReplyDetailLabel>
@@ -115,7 +123,7 @@ export function AnalysisSequence({ block }: { block: Extract<ReplyBlock, { kind:
     {closed !== null && <div className="copilot-exposure-track" aria-hidden="true" style={{ '--copilot-exited-share': `${closed}%` } as CSSProperties}><span /></div>}
     <List className="copilot-analysis-sequence" data-purpose={block.purpose} aria-label={block.title} role="list">
       {block.items.map(({ label, value, detail }, index) => <li key={index}>
-        <div><strong>{label}</strong>{value && <span>{formatCopilotMetric(value)}</span>}</div>
+        <div><strong>{sequenceLabels[label] ?? label}</strong>{value && <span>{formatCopilotMetric(value)}</span>}</div>
         <p>{detail}</p>
       </li>)}
     </List>

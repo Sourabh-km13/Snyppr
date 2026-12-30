@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { markets } from '../../charts/market-domain.ts';
+import { calculatorForms, type CalculatorField } from './copilot-calculator-fields.ts';
 
 const title = z.string().trim().min(1).max(100);
 const detail = z.string().trim().min(1).max(360);
@@ -9,8 +10,49 @@ const point = z.strictObject({ label: title, value: z.number().finite() });
 const price = z.number().finite().positive().max(1e12);
 const expectancyInputs = z.strictObject({ winPct: z.number().min(0).max(100), averageWin: price, averageLoss: price,
   roundTripCost: z.number().min(0).max(1e12) });
-export const calculatorIds = ['reward_risk', 'drawdown', 'size', 'expectancy', 'partial_exit', 'break_even', 'fee_pnl', 'exposure'] as const;
+const calculatorInputs = z.record(z.string().regex(/^[a-z][a-zA-Z]{0,26}$/), z.union([
+  z.number().min(-1e12).max(1e12), z.enum(['long', 'short', 'isolated', 'cross', 'none', 'present']), z.iso.datetime({ offset: true }),
+])).refine(inputs => Object.keys(inputs).length <= 12);
+const direction = z.enum(['long', 'short']);
+const quoteCurrency = z.enum(['USD', 'USDT']);
+const resultCurrency = z.enum(['USD', 'USDT', 'INR']);
+const percent = z.number().min(0).max(100);
+const marketReference = z.strictObject({ price, source: z.enum(['Binance Spot', 'Binance Futures mark']), asOf: z.iso.datetime() });
+const positionBlocks = [
+  z.strictObject({ kind: z.literal('position_insight'), title, asset: title,
+    instrument: z.enum(['spot', 'margin', 'futures']).optional(), direction: direction.optional(),
+    entry: price.optional(), entryCurrency: quoteCurrency.optional(),
+    reference: marketReference.optional(),
+    movement: z.enum(['favourable', 'unfavourable', 'flat']).optional(),
+    quantity: price.optional(), leverage: price.optional(), stop: price.optional(), missing: z.array(title).max(5).optional(), note: detail.optional() }),
+  z.strictObject({ kind: z.literal('position_pnl'), title, asset: title, quantity: price,
+    perUnit: z.number().finite(), gross: z.number().finite(), fees: z.number().nonnegative().optional(), net: z.number().finite().optional(),
+    currency: resultCurrency, rate: price.optional(), reference: marketReference.optional(),
+    assumptions: z.array(detail).max(6), conditional: z.boolean() }),
+  z.strictObject({ kind: z.literal('position_management'), title, direction: direction.optional(), note: detail.optional(),
+    scenarios: z.array(z.strictObject({ label: title, exposure: percent, detail })).min(2).max(3) }),
+  z.strictObject({ kind: z.literal('partial_exit'), title, asset: title, direction: direction.optional(), quantity: price.optional(),
+    gross: z.number().finite().optional(), net: z.number().finite().optional(), currency: resultCurrency, quoteCurrency: quoteCurrency.optional(),
+    sensitivity: z.number().finite().optional(), initialPercent: percent.optional(), note: detail.optional() }),
+  z.strictObject({ kind: z.literal('position_market'), title, timeframe: title, asOf: z.iso.datetime(),
+    items: z.array(z.strictObject({ label: title, meaning: detail, detail: detail.optional() })).min(1).max(4) }),
+  z.strictObject({ kind: z.literal('trade_review'), title,
+    items: z.array(z.strictObject({ label: title, value: title.optional(), detail })).min(2).max(5) }),
+] as const;
+export type PositionReplyBlock = z.infer<(typeof positionBlocks)[number]>;
+export const calculatorIds = ['reward_risk', 'drawdown', 'size', 'expectancy', 'partial_exit', 'break_even', 'fee_pnl', 'exposure',
+  'liquidation', 'funding', 'dca', 'session'] as const;
 export type InteractiveCalculator = typeof calculatorIds[number];
+
+function validCalculatorPrefill(id: InteractiveCalculator, values: Record<string, number | string>) {
+  const fields: readonly CalculatorField[] = calculatorForms[id].fields;
+  return Object.entries(values).every(([key, value]) => {
+    const field = fields.find(item => item.key === key);
+    if (field?.kind === 'number') return typeof value === 'number';
+    if (field?.kind === 'choice') return typeof value === 'string' && Object.hasOwn(field.options, value);
+    return field?.kind === 'time' && typeof value === 'string' && z.iso.datetime({ offset: true }).safeParse(value).success;
+  });
+}
 
 export const preferenceField = z.enum(['markets', 'language', 'experience', 'focus']);
 export const memoryChange = z.discriminatedUnion('field', [
@@ -21,10 +63,12 @@ export const memoryChange = z.discriminatedUnion('field', [
 ]);
 
 export const replyBlockSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('metrics'), purpose: z.enum(['market', 'risk', 'performance', 'trade_review']), title,
+  ...positionBlocks,
+  z.strictObject({ kind: z.literal('metrics'), purpose: z.enum(['market', 'risk', 'performance', 'trade_review', 'return_goal']), title,
     metrics: z.array(metric).min(1).max(8), description: detail.optional() }),
-  z.strictObject({ kind: z.literal('calculator'), title, calculator: z.enum(calculatorIds), expectancyInputs: expectancyInputs.optional() })
-    .refine(block => block.calculator === 'expectancy' || block.expectancyInputs === undefined),
+  z.strictObject({ kind: z.literal('calculator'), title, calculator: z.enum(calculatorIds), expectancyInputs: expectancyInputs.optional(), inputs: calculatorInputs.optional() })
+    .refine(block => (block.calculator === 'expectancy' || block.expectancyInputs === undefined)
+      && (block.inputs === undefined || validCalculatorPrefill(block.calculator, block.inputs))),
   z.strictObject({ kind: z.literal('price_history'), title, timeframe: title, currency: z.literal('USDT'), source: title,
     language: z.enum(['en', 'hi', 'hinglish']).optional(),
     points: z.array(z.strictObject({ at: z.iso.datetime(), price })).min(3).max(20)

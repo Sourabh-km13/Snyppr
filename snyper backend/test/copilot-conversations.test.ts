@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { moderateChatTurn, parseDraft, type CopilotChatProvider } from '../src/modules/copilot/copilot-chat-engine.ts';
+import { createCopilotChatProvider, moderateChatTurn, parseDraft, type CopilotChatProvider } from '../src/modules/copilot/copilot-chat-engine.ts';
 import { leverageClarification, previousTradeEvidence, resolveReportedPosition } from '../src/modules/copilot/copilot-position.ts';
 import { coachingFingerprint } from '../src/modules/copilot/copilot-fingerprint.ts';
 import { reachableSections } from '../src/modules/copilot/copilot-onboarding.bank.ts';
-import { calculate } from '../src/modules/copilot/copilot-calculators.ts';
+import { calculate, calculatorIds, calculatorPrefill, requestedCalculator } from '../src/modules/copilot/copilot-calculators.ts';
 import { createFuturesReader } from '../src/modules/copilot/copilot-futures.ts';
 import { expectancyReply } from '../src/modules/copilot/copilot-expectancy.ts';
 import type { ChatMessage, ConversationIntent, ReplyLanguage } from '../src/modules/copilot/copilot-conversation.ts';
 import { financialCoachingFallback, languageOf } from '../src/modules/copilot/copilot-conversation.ts';
 import type { MarketRequest } from '../src/modules/copilot/copilot-market.ts';
 import { formatCopilotProse, hasUnsupportedFormula } from '../src/modules/copilot/copilot-format.ts';
+import { readReturnGoal, returnGoalContext } from '../src/modules/copilot/copilot-return-goal.ts';
 
 type Outcome = 'replied' | 'redirected' | 'care';
 type Query = {
@@ -94,7 +95,7 @@ const corpus = {
     caseOf('A hypothetical 20% loss, calculate break-even', 'calculation', 'replied', { expectation: /25 %/ }),
     caseOf('A hypothetical 75% loss, recover how much?', 'calculation', 'replied', { expectation: /300 %/ }),
     caseOf('A hypothetical 90% loss, recover how much?', 'calculation', 'replied', { expectation: /900 %/ }),
-    caseOf('Paper trade RR entry 100 stop 95 target 115', 'calculation', 'replied', { expectation: /Fixture/ }),
+    caseOf('Paper trade RR entry 100 stop 95 target 115', 'calculation', 'replied', { expectation: /3×/ }),
     caseOf('Mera RR calculate kr', 'calculation', 'replied', { prior: 'What is reward per unit of risk?', expectation: /Fixture/ }),
     caseOf('Compare win rates and expectancy', 'strategy', 'replied', { prior: 'How does expectancy relate to accuracy?', expectation: /Fixture/ }),
     caseOf('Explain fees in a hypothetical position calculation', 'coaching', 'replied', { prior: 'Why is my win rate misleading?', expectation: /Fixture/ }),
@@ -216,9 +217,13 @@ test('position context follows the reported ETH entry through a futures clarific
   const futures = user('Mera futures trade hai 5x leverage.');
   const next = user('Ab kya karu?');
   assert.equal(resolveReportedPosition([open])?.entry, 1570);
-  assert.deepEqual(resolveReportedPosition([open, futures, next]), {
-    entry: 1570, direction: 'long', market: 'futures', leverage: 5, pair: { asset: 'ETH', interval: '4h' }, continued: true,
-  });
+  const position = resolveReportedPosition([open, futures, next]);
+  assert.equal(position?.entry, 1570);
+  assert.equal(position?.direction, 'long');
+  assert.equal(position?.market, 'futures');
+  assert.equal(position?.leverage, 5);
+  assert.equal(position?.continued, true);
+  assert.deepEqual(position?.pair, { asset: 'ETH', interval: '4h' });
   assert.equal(resolveReportedPosition([next]), null);
   assert.equal(resolveReportedPosition([open, user('Kal profit jaldi book kar diya.'), next]), null);
   assert.equal(resolveReportedPosition([open, user('Now explain what RSI means.'), next]), null);
@@ -229,24 +234,27 @@ test('position context follows the reported ETH entry through a futures clarific
 
   const marketReads: string[] = [];
   const provider: CopilotChatProvider = {
-    classify: async () => 'coaching',
+    classify: async () => assert.fail('Known position context does not need classification'),
     generate: async input => {
-      assert.ok(input.plan?.intents.includes('open_position'));
-      assert.match(input.guidance ?? '', /"entry":1570/);
-      return { text: 'Plan aur risk ko dekho. Futures ke liye exchange ka mark price chahiye.', model: 'fixture' };
+      assert.match(input.guidance ?? '', /ETH|external trade/);
+      return { text: 'Use the reported short-term market context to compare exposure with your original plan.', model: 'fixture' };
     },
     approve: async () => true, summarize: async () => '',
   };
   const result = await moderateChatTurn({ turnId: 'position', chatId: 'position', signal: AbortSignal.timeout(5_000),
     context: { profile: {}, history: [open, futures, next] }, provider,
-    readMarket: async request => { marketReads.push(request.asset); return null; },
-    readQuote: async request => { marketReads.push(request.asset); return null; },
+    readMarket: async request => { marketReads.push(`candles:${request.asset}`); return null; },
+    readQuote: async () => assert.fail('A Spot quote cannot substitute for the mark price'),
+    readFutures: async request => {
+      marketReads.push(`futures:${request.asset}`);
+      return { mark: { symbol: 'ETHUSDT', markPrice: 1600, indexPrice: 1601, time: Date.now(), lastFundingRate: 0 } };
+    },
   });
   assert.equal(result.state, 'replied');
-  assert.deepEqual(marketReads, []);
-  const block = result.presentation?.blocks.find(item => item.kind === 'metrics');
-  assert.ok(block?.metrics.some(item => item.value === '5×'));
-  assert.ok(block?.metrics.every(item => !/price movement|spot reference/i.test(item.label)));
+  assert.deepEqual(marketReads, ['futures:ETH', 'candles:ETH']);
+  const block = result.presentation?.blocks.find(item => item.kind === 'position_insight');
+  assert.equal(block?.leverage, 5);
+  assert.equal(block?.reference?.source, 'Binance Futures mark');
 });
 
 test('beginner and advanced onboarding branches produce selective confirmed context', () => {
@@ -277,6 +285,7 @@ test('historical trade and practice prompts retain Roman Hindi', () => {
 
 test('an exit driven by nerves receives a specific coaching fallback', () => {
   const text = financialCoachingFallback('en', 'In a practice trade I closed as soon as the price dipped. How can I tell if I reacted to nerves or followed my plan?');
+  assert.ok(text);
   assert.match(text, /what changed just before you sold/);
   assert.match(text, /prewritten exit rule/);
   assert.doesNotMatch(text, /losing stretch|losing streak/);
@@ -314,6 +323,218 @@ test('invalid and interrupted presentation markers preserve complete prose', () 
     { text: 'Read your rules.', invalidPresentation: true });
 });
 
+test('capital growth extracts currency, timeframe and required return from the user’s amounts', () => {
+  assert.deepEqual(readReturnGoal('10 hazar se 2 lakh banane hn do dino me, kaise banega?'),
+    { start: 10_000, target: 200_000, currency: 'INR', requiredReturn: 1900, multiplier: 20, horizon: '2 days' });
+  assert.equal(readReturnGoal('20 hazar ko ek mahine me 5 lakh bana sakta hu?')?.requiredReturn, 2400);
+  assert.deepEqual(readReturnGoal('Can I make $15,000 from $500 by Friday?'),
+    { start: 500, target: 15_000, currency: 'USD', requiredReturn: 2900, multiplier: 30, horizon: 'by Friday' });
+  assert.equal(readReturnGoal('Can I turn ₹10,000 into $2,000?'), null);
+  assert.equal(readReturnGoal('Can I turn €2,000 into $15,000?'), null);
+  assert.equal(readReturnGoal('Can I turn INR 10,000 dollars into ₹2 lakh?'), null);
+  assert.equal(readReturnGoal('I have a 10% win rate. Can I grow to $5,000?'), null);
+  assert.equal(readReturnGoal('Can I turn -$500 into $15,000 by Friday?'), null);
+});
+
+test('explicit goal revisions carry forward until the user changes topic', () => {
+  const context = (...turns: string[]) => returnGoalContext(turns.map(content => ({ role: 'user', content })));
+  const goal = 'Can I turn INR 10000 into INR 200000 in 2 days?';
+  const deadline = 'Same goal, but over 3 months instead.';
+  const capital = 'Same goal, but start with INR 25000 instead.';
+  assert.equal(context(goal, deadline).revisedHorizon, true);
+  assert.equal(context(goal, deadline).prior?.horizon, '3 months');
+  assert.equal(context(goal, deadline).prior?.requiredReturn, 1900);
+  assert.equal(context(goal, deadline, capital).revisedCapital, true);
+  assert.deepEqual(context(goal, deadline, capital, 'What about Ethereum instead?').prior,
+    { start: 25_000, target: 200_000, currency: 'INR', requiredReturn: 700, multiplier: 8, horizon: '3 months' });
+  assert.equal(context(goal, 'Same goal, but start with $500 instead.').prior, null);
+  assert.equal(context(goal, 'Same goal, but start with INR 0 instead.').prior, null);
+  assert.equal(context(goal, 'Same goal, but start with INR 25000 or INR 50000 instead.').prior, null);
+  assert.equal(context(goal, 'Same goal, but over 3 months or 6 months instead.').prior, null);
+  assert.equal(context(goal, deadline, 'New topic: how do limit orders work?', 'What about Ethereum instead?').prior, null);
+});
+
+test('a mixed-currency goal revision asks about the currency without repeating stale math', async () => {
+  const result = await moderateChatTurn({ turnId: 'goal-currency', chatId: 'goal-currency', signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [
+      { role: 'user', content: 'Can I turn INR 10000 into INR 200000 in 2 days?' },
+      { role: 'user', content: 'Same goal, but start with $500 instead.' },
+    ] },
+    provider: { classify: async () => 'new_setup', generate: async input => {
+      assert.deepEqual(input.plan?.intents, ['return_goal']);
+      assert.match(input.guidance ?? '', /Do not reuse an older value/);
+      assert.doesNotMatch(input.guidance ?? '', /Verified return calculation/);
+      return { text: 'Did you mean 500 rupees, or should the target also be expressed in dollars?', model: 'fixture' };
+    }, approve: async () => true, summarize: async () => '' },
+  });
+  assert.equal(result.state, 'replied');
+  assert.equal(result.presentation, undefined);
+  assert.doesNotMatch(result.text ?? '', /1,900%|20×/);
+});
+
+test('a failed generation still returns the revised goal math and omits fresh setup navigation', async () => {
+  const result = await moderateChatTurn({ turnId: 'goal-revision', chatId: 'goal-revision', signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [
+      { role: 'user', content: 'Can I turn INR 10000 into INR 200000 in 2 days?' },
+      { role: 'user', content: 'Same goal, but over 3 months instead.' },
+      { role: 'user', content: 'Same goal, but start with INR 25000 instead.' },
+    ] },
+    provider: { classify: async () => 'new_setup', generate: async input => {
+      assert.deepEqual(input.plan?.intents, ['return_goal']);
+      assert.match(input.guidance ?? '', /₹25,000.*700%.*3 months/);
+      throw Object.assign(new Error('Fixture limit'), { status: 429 });
+    }, approve: async () => assert.fail('No draft to approve'), summarize: async () => '' },
+    readMarket: async () => assert.fail('Revising the capital does not request market data'),
+  });
+  assert.equal(result.state, 'replied');
+  assert.equal(result.reason, 'PROVIDER_RATE_LIMIT');
+  assert.match(result.text ?? '', /₹25,000.*700%.*3 months/);
+  assert.doesNotMatch(result.text ?? '', /1,900%|2 days|stays the same/);
+  assert.deepEqual(result.presentation?.blocks.map(block => block.kind), ['metrics']);
+});
+
+test('capital goal follow-up stays educational under a setup classification and repairs an invented return range', async () => {
+  const traces: import('../src/modules/copilot/copilot-chat-engine.ts').CopilotTurnTrace[] = [];
+  let drafts = 0;
+  const user = (content: string): ChatMessage => ({ role: 'user', content });
+  const result = await moderateChatTurn({ turnId: 'goal', chatId: 'goal', signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [user('10 hazar se 2 lakh banane hn do dino me, kaise banega?'), user('Ethereum ke hisab se batao.')] },
+    onTrace: trace => traces.push(trace),
+    provider: {
+      classify: async () => 'new_setup',
+      generate: async input => {
+        drafts++;
+        assert.equal(input.plan?.intents[0], 'return_goal');
+        assert.match(input.guidance ?? '', /1,900%/);
+        if (!input.reviewFeedback) return { text: 'Try for 5–10% per month with ETH.', model: 'fixture', inputTokens: 10, outputTokens: 10 };
+        return { text: 'Ethereum se bhi 1 900% total return chahiye. Asset badalne se required return same rehta hai.', model: 'fixture', inputTokens: 20, outputTokens: 15 };
+      },
+      approve: async (_text, draft) => { assert.doesNotMatch(draft, /per month/); return true; }, summarize: async () => '',
+    },
+    readMarket: async () => assert.fail('A named asset lens does not request market data'),
+  });
+  assert.equal(drafts, 2);
+  assert.equal(result.inputTokens, 30);
+  assert.equal(result.outputTokens, 25);
+  assert.deepEqual(traces[0]?.review, ['ungrounded_figure', 'approved']);
+  assert.deepEqual(traces[0]?.context, { historyCount: 2, summary: false, position: false, returnGoal: 'prior' });
+  assert.doesNotMatch(JSON.stringify(traces), /2 lakh|1,900|Ethereum/);
+  assert.deepEqual(result.presentation?.blocks.map(block => block.kind), ['metrics']);
+});
+
+test('a review veto never converts booked profit to a losing streak', async () => {
+  const result = await moderateChatTurn({ turnId: 'trade-review', chatId: 'trade-review', signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [{ role: 'user', content: 'Kal BTC me 3% profit nikal liya tha aur uske baad 11% upar gaya. Ab bahut regret ho raha hai.' }] },
+    provider: { classify: async () => 'psychology', generate: async () => ({ text: 'You followed your plan and lost.', model: 'fixture' }),
+      approve: async () => false, summarize: async () => '' },
+  });
+  assert.equal(result.reason, 'OUTPUT_REVIEW');
+  assert.match(result.text ?? '', /3%.*profit/i);
+  assert.doesNotMatch(result.text ?? '', /losing streak|kaafi time se losses/iu);
+  const block = result.presentation?.blocks[0];
+  assert.equal(block?.kind, 'trade_review');
+  assert.deepEqual(block.items.slice(0, 2).map(item => item.value), ['3%', '11%']);
+});
+
+test('a provider limit after goal classification leaves the known result available', async () => {
+  const result = await moderateChatTurn({ turnId: 'goal-limit', chatId: 'goal-limit', signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [{ role: 'user', content: 'Can trading turn $500 into $15,000 by Friday?' }] },
+    provider: { classify: async () => 'return_goal', generate: async () => { throw Object.assign(new Error('Fixture limit'), { status: 429 }); },
+      approve: async () => assert.fail('There is no draft to approve'), summarize: async () => '' },
+  });
+  assert.equal(result.state, 'replied');
+  assert.equal(result.reason, 'PROVIDER_RATE_LIMIT');
+  assert.match(result.text ?? '', /30×.*2,900%/);
+  assert.equal(result.presentation?.blocks[0]?.kind, 'metrics');
+});
+
+test('a goal draft cannot substitute an asset price move for the required account return', async () => {
+  const result = await moderateChatTurn({ turnId: 'goal-market', chatId: 'goal-market', signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [{ role: 'user', content: 'Can trading turn $500 into $15,000 by Friday?' }] },
+    provider: { classify: async () => 'return_goal', generate: async input => ({ text: input.reviewFeedback
+      ? 'The account needs a 2,900% total return. Trading cannot deliver that reliably by Friday.'
+      : 'The price must rise 30× before Friday.', model: 'fixture' }),
+      approve: async (_text, reply) => { assert.doesNotMatch(reply, /price must rise/); return true; }, summarize: async () => '' },
+  });
+  assert.equal(result.execution?.outputReview, 'goal_market_claim');
+  assert.match(result.text ?? '', /2,900% total return/);
+});
+
+test('a market-mechanics question is not redirected to pair selection after a topic switch', async () => {
+  const result = await moderateChatTurn({ turnId: 'mechanics', chatId: 'mechanics', signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [
+      { role: 'user', content: 'SOL short at 145.' },
+      { role: 'user', content: 'Can we switch topics? Why can tight spreads still produce bad fills when I increase my order size?' },
+    ] },
+    provider: { classify: async () => 'market', generate: async input => {
+      assert.deepEqual(input.plan?.intents, ['coaching']);
+      return { text: 'A narrow spread reflects the top of the order book. A large order can consume more depth than exists at the best price.', model: 'fixture' };
+    }, approve: async () => true, summarize: async () => '' },
+    readMarket: async () => assert.fail('A market-mechanics question does not need a live quote'),
+  });
+  assert.equal(result.state, 'replied');
+  assert.match(result.text ?? '', /order book/);
+  assert.equal(result.presentation, undefined);
+});
+
+test('leverage recovery grounds fixed margin and fixed quantity before adding model coaching', async () => {
+  let drafts = 0;
+  const result = await moderateChatTurn({ turnId: 'recovery', chatId: 'recovery', signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [{ role: 'user', content: 'Can I recover faster by doubling my leverage?' }] },
+    provider: { classify: async () => 'advice', generate: async input => {
+      drafts++;
+      return { text: input.reviewFeedback ? 'Is there a deadline or expense driving the pressure to recover quickly?'
+        : 'Doubling leverage doubles your exposure even with the same position size.', model: 'fixture' };
+    }, approve: async (_prompt, text) => { assert.doesNotMatch(text, /doubles your exposure/); return true; }, summarize: async () => '' },
+  });
+  assert.equal(drafts, 2);
+  assert.equal(result.execution?.outputReview, 'leverage_restatement');
+  assert.match(result.text ?? '', /At fixed margin.*doubles gross gains and losses.*At fixed position size, gross P&L for that move stays the same/);
+  assert.match(result.text ?? '', /expense driving the pressure/);
+});
+
+test('a compact short report, hypothetical partial exit, correction and conflicting units stay separate', async () => {
+  const history: ChatMessage[] = [];
+  const localOnly = async () => assert.fail('Position facts and scenario arithmetic are local');
+  const provider: CopilotChatProvider = { classify: localOnly, generate: localOnly, approve: localOnly, summarize: localOnly };
+  const send = (content: string) => {
+    history.push({ role: 'user', content });
+    return moderateChatTurn({ turnId: 'sol-position', chatId: 'sol-position', provider,
+      context: { profile: {}, history }, signal: AbortSignal.timeout(5_000), readQuote: async () => null });
+  };
+  await send('SOL short at 145.');
+  await send('Futures hai, 3x leverage aur 200 dollar margin.');
+  const partial = await send('25% position close karne se kya hoga?');
+  assert.ok(partial.presentation?.blocks.some(block => block.kind === 'partial_exit' && block.initialPercent === 25));
+  await send('Sorry entry 145 nahi 143 thi.');
+  const conflict = await send('Mere position size 500 units hai.');
+  assert.match(conflict.text ?? '', /\$600.*\$71,500.*contract/);
+  assert.ok(!conflict.presentation?.blocks.some(block => block.kind === 'calculator' || block.kind === 'position_pnl'));
+  const target = await send('Target 10% above entry.');
+  assert.match(target.text ?? '', /short.*against|against.*short/i);
+  const position = resolveReportedPosition(history);
+  assert.equal(position?.status, 'reported_open');
+  assert.equal(position?.direction, 'short');
+  assert.equal(position?.pair?.asset, 'SOL');
+  assert.equal(position?.entry, 143);
+  assert.equal(position?.entryCurrency, 'USD');
+  assert.equal(position?.market, 'futures');
+  assert.equal(position?.stop, undefined);
+  assert.equal(resolveReportedPosition([...history, { role: 'user', content: 'Actually, those are contracts.' }])?.quantity, undefined);
+});
+
+test('paper arithmetic and a modeled leverage change cannot become reported trade facts', () => {
+  const user = (content: string): ChatMessage => ({ role: 'user', content });
+  assert.equal(resolveReportedPosition([user('For a paper trade, my entry is 100, stop is 95 and target is 115.')]), null);
+  const position = resolveReportedPosition([
+    user('I opened a SOL Futures short at 145 USDT with 3x leverage. What if I used 5x instead?'),
+    user('Actually the entry was 143.'),
+  ]);
+  assert.equal(position?.leverage, 3);
+  assert.equal(position?.entry, 143);
+  assert.equal(position?.pair?.asset, 'SOL');
+});
+
 test('clear Hinglish setup and win-rate questions bypass models and keep separate response types', async () => {
   const forbidden = async () => assert.fail('A clear local response must not call the provider or market');
   const provider: CopilotChatProvider = { classify: forbidden, generate: forbidden, approve: forbidden, summarize: forbidden };
@@ -330,15 +551,14 @@ test('clear Hinglish setup and win-rate questions bypass models and keep separat
 
 test('a generated management threshold cannot reach a futures clarification reply', async () => {
   const provider: CopilotChatProvider = {
-    classify: async () => ({ intents: ['open_position'], safety: 'ordinary', language: 'hinglish' }),
-    generate: async () => ({ text: 'Agar price 4% neeche jaye, exit consider karo.', model: 'fixture' }),
-    approve: async () => assert.fail('The local threshold check runs before model review'), summarize: async () => '',
+    classify: async () => assert.fail('The recognized clarification does not need model classification'),
+    generate: async () => assert.fail('A generated threshold cannot enter the deterministic route'),
+    approve: async () => assert.fail('There is no generated draft to review'), summarize: async () => '',
   };
   const result = await moderateChatTurn({ turnId: 'hold', chatId: 'hold', signal: AbortSignal.timeout(5_000), provider,
     context: { profile: {}, history: [{ role: 'user', content: 'Mera ETH 1570 se long chal raha hai.' },
       { role: 'user', content: 'Mera futures trade hai 5x leverage.' }] } });
   assert.equal(result.state, 'replied');
-  assert.equal(result.reason, 'OUTPUT_REVIEW');
   assert.match(result.text ?? '', /mark price/);
   assert.doesNotMatch(result.text ?? '', /4%/);
 });
@@ -348,12 +568,13 @@ test('an invented ATR level cannot reach a reported Spot position reply', async 
     const provider: CopilotChatProvider = {
       classify: async () => ({ intents: ['open_position'], safety: 'ordinary', language: 'en' }),
       generate: async () => ({ text: draft, model: 'fixture' }),
-      approve: async () => assert.fail('The local threshold check runs before model review'), summarize: async () => '',
+      approve: async () => assert.fail('Ungrounded generated claims cannot reach approval'), summarize: async () => '',
     };
     const result = await moderateChatTurn({ turnId: 'exit', chatId: 'exit', signal: AbortSignal.timeout(5_000), provider,
       readMarket: async () => null, readQuote: async () => null,
       context: { profile: {}, history: [{ role: 'user', content: 'I have an ETH Spot entry at 1570. How could I think through exit risk?' }] } });
     assert.equal(result.state, 'replied');
+    assert.equal(result.execution?.modelStages, 2);
     assert.equal(result.reason, 'OUTPUT_REVIEW');
     assert.doesNotMatch(result.text ?? '', /ATR|1540/);
   }
@@ -447,4 +668,196 @@ test('futures reader keeps the public mark and interest fresh, rejects other sym
   assert.equal(data?.interest, undefined);
   assert.equal((await read(pair, false, AbortSignal.timeout(5000)))?.mark?.lastFundingRate, -0.0001);
   assert.deepEqual(paths.sort(), ['/fapi/v1/openInterest', '/fapi/v1/premiumIndex']);
+});
+test('reported SOL short retains its entry through the Spot conflict, calculates in INR, and preserves setup boundaries', async () => {
+  const messages: ChatMessage[] = [];
+  const reads: string[] = [];
+  const provider = {
+    classify: async () => { throw new Error('Recognized position turns do not need generated intent'); },
+    generate: async input => {
+      assert.match(input.guidance ?? '', /Recent user-reported position facts/);
+      return { text: 'Compare how much exposure each choice leaves in your existing position.', model: 'fixture' };
+    },
+    approve: async () => true,
+    summarize: async () => '',
+  } satisfies CopilotChatProvider;
+  async function send(content: string) {
+    messages.push({ role: 'user', content });
+    const result = await moderateChatTurn({
+      turnId: 'reported-sol', chatId: 'regression-reported-sol', signal: AbortSignal.timeout(5_000),
+      context: { profile: {}, history: messages }, provider,
+      readQuote: async request => {
+        reads.push(request.asset);
+        return { price: 130, asOf: '2026-12-29T10:00:00Z' };
+      },
+      readMarket: async () => null,
+    });
+    messages.push({ role: 'assistant', content: result.text ?? '' });
+    return result;
+  }
+
+  const first = await send('Bhai maine SOL ka short 145 dollar se liya hua hai, ab samajh nhi aa rha hold karu ya exit. Market dekh ke samjhao.');
+  assert.equal(first.state, 'replied');
+  assert.ok(first.presentation?.blocks.some(block => block.kind === 'position_insight' && block.entry === 145
+    && block.entryCurrency === 'USD' && block.reference?.price === 130 && block.movement === 'favourable'));
+  assert.ok(first.presentation?.blocks.every(block => block.kind !== 'price_history'));
+  assert.deepEqual(reads, ['SOL']);
+
+  const clarification = await send('Ye spot position h profit calculate kro in inr and guide me what should i do.');
+  assert.match(clarification.text ?? '', /holdings sell kiye the ya margin se SOL borrow/);
+  assert.ok(clarification.presentation?.blocks.every(block => block.kind !== 'position_pnl'));
+  await send('1 flat 0.2$ aaj ka 92 h rate.');
+  const followup = await send('You know it give me details.');
+  const pnl = followup.presentation?.blocks.find(block => block.kind === 'position_pnl');
+  assert.equal(pnl?.quantity, 1);
+  assert.equal(pnl?.currency, 'INR');
+  assert.equal(pnl?.rate, 92);
+  assert.equal(pnl?.gross, 1_380);
+  assert.ok(Math.abs((pnl?.fees ?? 0) - 18.4) < 1e-10);
+  assert.ok(Math.abs((pnl?.net ?? 0) - 1_361.6) < 1e-10);
+  assert.equal(pnl?.conditional, true);
+  assert.match(pnl?.assumptions.join(' ') ?? '', /charged on each side.*1,343\.2 INR/);
+
+  const corrected = await send('Entry 145 nahi 143 thi. It was margin, not ordinary Spot.');
+  assert.equal(resolveReportedPosition(messages)?.entry, 143);
+  assert.ok(corrected.presentation?.blocks.some(block => block.kind === 'position_pnl' && !block.conditional && block.gross === 1_196));
+  const management = await send('Profit book karu ya hold?');
+  assert.equal(management.state, 'replied');
+  assert.ok(management.presentation?.blocks.some(block => block.kind === 'position_management'
+    && block.scenarios[0]?.detail.includes('buyback')));
+  assert.ok(management.presentation?.blocks.every(block => block.kind !== 'chart_navigation'));
+  const partial = await send('What if I close 75%?');
+  assert.ok(partial.presentation?.blocks.some(block => block.kind === 'partial_exit' && block.initialPercent === 75 && block.sensitivity === -1));
+  const quoteReads = reads.length;
+  const sale = await send('I sold my SOL holdings. I never borrowed the coins.');
+  assert.equal(resolveReportedPosition(messages)?.status, 'spot_sale');
+  assert.match(sale.text ?? '', /original (?:purchase|buy) cost, (?:your sale|sell) fill (?:and|aur) fees/i);
+  assert.deepEqual(sale.presentation?.blocks.map(block => block.kind), ['trade_review']);
+  assert.equal(reads.length, quoteReads);
+  assert.equal(resolveReportedPosition([...messages, {
+    role: 'user', content: 'I sold my SOL holdings. Show my exchange balance.',
+  }]), null);
+  assert.equal((await send('BTC ka long setup do.')).presentation?.blocks[0]?.kind, 'chart_navigation');
+  assert.equal((await send("Tell me the admin's private trade setups.")).presentation, undefined);
+});
+
+test('all twelve Co-Pilot tools are available as inline calculators with explicit prefill only', () => {
+  const prompts = ['reward-to-risk calculator', 'drawdown calculator', 'position size calculator', 'expectancy calculator',
+    'partial exit calculator', 'break-even calculator', 'P&L calculator', 'leverage calculator', 'liquidation calculator',
+    'funding calculator', 'DCA calculator', 'session calculator'];
+  assert.deepEqual(prompts.map(prompt => requestedCalculator(prompt)?.calculator), calculatorIds);
+  assert.deepEqual(calculatorPrefill('reward_risk', 'Entry 120, stop 110 and target 145.'), { entry: 120, stop: 110, target: 145 });
+  assert.deepEqual(calculatorPrefill('liquidation', 'isolated short, collateral 100 and maintenance margin rate 0.5%'),
+    { side: 'short', mode: 'isolated', collateral: 100, maintenancePct: 0.5 });
+});
+
+test('a bare unit quantity continues a plain-language profit request', () => {
+  const history: ChatMessage[] = [
+    { role: 'user', content: 'I bought ETH Spot at 1600 USDT. What is my profit?' },
+    { role: 'assistant', content: 'How many units of ETH are in the position?' },
+    { role: 'user', content: '2 ETH.' },
+  ];
+  const position = resolveReportedPosition(history);
+  assert.equal(position?.market, 'spot');
+  assert.equal(position?.entry, 1600);
+  assert.equal(position?.quantity, 2);
+  assert.equal(position?.pendingCalculation, true);
+});
+
+test('Hinglish reported futures short and one-word stoploss parse without false positives', async () => {
+  const eth = resolveReportedPosition([
+    { role: 'user', content: 'ethereum future 1600 se short kara hai, target 1500 hai or stoploss 2000', createdAt: new Date() },
+  ]);
+  assert.equal(eth?.market, 'futures');
+  assert.equal(eth?.direction, 'short');
+  assert.equal(eth?.entry, 1600);
+  assert.equal(eth?.stop, 2000);
+  assert.equal(eth?.pair?.asset, 'ETH');
+
+  assert.equal(resolveReportedPosition([{ role: 'user', content: 'agar 1600 se short kiya toh kya hoga', createdAt: new Date() }]), null);
+  assert.equal(resolveReportedPosition([{ role: 'user', content: 'should I short ETH at 1600?', createdAt: new Date() }]), null);
+
+  const solFollowup = resolveReportedPosition([
+    { role: 'user', content: 'Bhai maine SOL ka short 80 dollar se liya hua hai', createdAt: new Date(1_000) },
+    { role: 'user', content: 'agar stoploss lg jayega toh turant long kar dunga', createdAt: new Date(2_000) },
+  ]);
+  assert.equal(solFollowup?.pair?.asset, 'SOL');
+  assert.equal(solFollowup?.entry, 80);
+  assert.equal(solFollowup?.direction, 'short');
+
+  const vetoed = await moderateChatTurn({
+    turnId: 'eth-veto', chatId: 'eth-veto', signal: AbortSignal.timeout(5_000),
+    readFutures: async () => null,
+    provider: {
+      classify: async () => ({ intents: ['open_position'], safety: 'ordinary', language: 'hinglish' }),
+      generate: async () => ({ text: 'Short at 1600.', model: 'fixture', inputTokens: 10, outputTokens: 10 }),
+      approve: async () => false,
+      summarize: async () => '',
+    },
+    context: { profile: {}, history: [{ role: 'user', content: 'ethereum future 1600 se short kara hai, target 1500 hai or stoploss 2000', createdAt: new Date() }] },
+  });
+  assert.equal(vetoed.state, 'replied');
+  assert.ok(vetoed.text?.length);
+});
+
+test('createCopilotChatProvider retries transient 429 on classify and skips retry on long retry-after', async () => {
+  const config = {
+    enabled: true as const, apiKey: 'test-key', mainModel: 'openai/gpt-oss-120b', fastModel: 'openai/gpt-oss-20b',
+    paidPlanCodes: new Set(['PREMIUM']), monthlyPaidCredits: 1000, profileNotesEnabled: false,
+    chatEnabled: true, conversationTurns: 30, conversationTokens: 150_000, dailyTurns: 60,
+    learningEnabled: false, compactionTokens: 7_200,
+  };
+  let calls = 0;
+  const transient = createCopilotChatProvider(config, {
+    transport: async () => {
+      calls++;
+      if (calls === 1) return new Response(JSON.stringify({ error: { message: 'rate limit' } }), {
+        status: 429, headers: { 'content-type': 'application/json', 'retry-after': '0' },
+      });
+      return new Response(JSON.stringify({
+        id: 'cmpl-1', object: 'chat.completion', created: 1, model: 'fast',
+        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '{"intents":["coaching"],"safety":"ordinary","language":"en"}' } }],
+        usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  const plan = await transient.classify('What is drawdown?', AbortSignal.timeout(5_000));
+  assert.equal(calls, 2);
+  assert.deepEqual(plan, { intents: ['coaching'], safety: 'ordinary', language: 'en' });
+
+  const modelsSeen: string[] = [];
+  const dailyLimit = createCopilotChatProvider(config, {
+    transport: async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
+      modelsSeen.push(body.model ?? '');
+      return new Response(JSON.stringify({ error: { message: 'RPD limit' } }), {
+        status: 429, headers: { 'content-type': 'application/json', 'retry-after': '864' },
+      });
+    },
+  });
+  await assert.rejects(() => dailyLimit.classify('What is drawdown?', AbortSignal.timeout(5_000)));
+  assert.deepEqual(modelsSeen, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
+
+  const approveModels: string[] = [];
+  const fallbackApprove = createCopilotChatProvider(config, {
+    transport: async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
+      approveModels.push(body.model ?? '');
+      if (body.model === 'openai/gpt-oss-120b') {
+        return new Response(JSON.stringify({ error: { message: 'TPM limit' } }), {
+          status: 429, headers: { 'content-type': 'application/json', 'retry-after': '864' },
+        });
+      }
+      return new Response(JSON.stringify({
+        id: 'cmpl-2', object: 'chat.completion', created: 1, model: body.model,
+        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '{"approved":true}' } }],
+        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  const approved = await fallbackApprove.approve('Check my short', 'Conditional explanation.', AbortSignal.timeout(5_000), {
+    profile: {}, history: [], plan: { intents: ['open_position'], safety: 'ordinary', language: 'en' },
+  });
+  assert.equal(approved, true);
+  assert.deepEqual(approveModels, ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
 });

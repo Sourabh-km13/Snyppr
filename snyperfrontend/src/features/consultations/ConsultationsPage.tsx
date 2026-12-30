@@ -4,6 +4,8 @@ import { ArrowUpRight, CalendarDays, Clock3, MessageSquare, Video } from 'lucide
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/state/useAuthStore';
 import { ApiError } from '@/api/http';
+import { creditsQueryKey } from '@/api/credits';
+import { browserSessionId } from '@/api/session-identity';
 import { Button } from '@/components/workspace-ui/button';
 import { SuccessIndicator } from '@/components/motion/SuccessIndicator';
 import { consultationKey, getConsultations, requestConsultation, type Consultation, type ConsultationHistory } from './consultation-api';
@@ -33,7 +35,12 @@ function ActiveConsultation({ record, zone }: { record: Consultation; zone: stri
 
 export default function ConsultationsPage() {
   const account = useAuthStore(state => state.currentUser?.id);
+  const accessToken = useAuthStore(state => state.accessToken);
+  const sessionId = browserSessionId(accessToken, account);
   const client = useQueryClient();
+  const invalidateCredits = () => {
+    if (account && sessionId) void client.invalidateQueries({ queryKey: creditsQueryKey(account, sessionId) });
+  };
   const [page, setPage] = useState(1);
   const [note, setNote] = useState('');
   const [notice, setNotice] = useState('');
@@ -48,10 +55,14 @@ export default function ConsultationsPage() {
       client.setQueriesData<ConsultationHistory>({ queryKey: key }, previous => previous && { ...previous, active: consultation });
       setNote('');
       setNotice('Consultation request submitted.');
+      invalidateCredits();
       await client.invalidateQueries({ queryKey: key });
     },
     onError: error => {
-      if (error instanceof ApiError && (error.status === 403 || error.status === 409)) void client.invalidateQueries({ queryKey: key });
+      if (error instanceof ApiError && (error.status === 403 || error.status === 409)) {
+        invalidateCredits();
+        void client.invalidateQueries({ queryKey: key });
+      }
     },
   });
   useEffect(() => {
@@ -87,6 +98,7 @@ export default function ConsultationsPage() {
             <label htmlFor="consult-topic">What would you like to discuss? <span>Optional</span></label>
             <textarea id="consult-topic" maxLength={1000} rows={3} value={note} onChange={event => setNote(event.target.value)} placeholder="Share a topic to help the team prepare." />
             {request.isError && <ConsultationError error={request.error} />}
+            <p className="consult-secondary">Uses 100 credits per request (refunded if rejected or cancelled). Limited to 2 consultations per month.</p>
             <div><Button className="consult-button" type="submit" loading={request.isPending} loadingText="Submitting…">Request consultation</Button></div>
           </form> : <div className="flex flex-wrap gap-2">
             <Button asChild className="consult-button"><Link to="/subscriptions">Upgrade to Premium <ArrowUpRight aria-hidden="true" /></Link></Button>

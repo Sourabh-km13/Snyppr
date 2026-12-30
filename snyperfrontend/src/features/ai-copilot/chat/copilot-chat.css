@@ -45,10 +45,6 @@
   max-width: none;
   padding: 0;
 }
-.copilot-shell:has(.copilot-chat-workspace) .workspace-topbar-actions button { color: var(--copilot-secondary, var(--desk-muted)); }
-.copilot-shell .workspace-topbar-actions .copilot-credit-chip { gap: 6px; padding-inline: 8px; color: var(--desk-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.copilot-credit-chip svg { width: 14px; color: var(--desk-muted); }
-.copilot-credit-chip[data-low] strong { color: var(--desk-warning); }
 
 .copilot-workspace.copilot-chat-workspace {
   display: flex;
@@ -297,19 +293,8 @@
   display: flex; flex-direction: column; width: min(20rem, calc(100vw - 44px)); background: var(--desk-panel);
   padding-top: max(1rem, env(safe-area-inset-top)); padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
-@media (min-width: 1200px) and (max-width: 1599px) {
-  .copilot-shell:has(.copilot-chat-workspace) .workspace-topbar-inner { gap: 8px; }
-  .copilot-shell:has(.copilot-chat-workspace) .workspace-nav-link { padding-inline: 8px; }
-  .copilot-shell:has(.copilot-chat-workspace) :is(.workspace-search-trigger span, .workspace-search-trigger kbd, .workspace-account-tier) { display: none; }
-}
 @media (max-width: 1199px) {
   .copilot-shell:has(.copilot-chat-workspace) .workspace-content { padding-bottom: var(--workspace-nav-height); }
-}
-@media (max-width: 380px) {
-  .copilot-shell:has(.copilot-chat-workspace) .workspace-topbar-actions .workspace-icon-action { display: none; }
-  .copilot-shell:has(.copilot-chat-workspace) .workspace-brand-mark { width: 96px; }
-  .copilot-shell .workspace-topbar-actions .copilot-credit-chip { padding-inline: 6px; }
-  .copilot-credit-chip svg { display: none; }
 }
 @media (max-width: 899px) {
   .copilot-chat-layout { grid-template-columns: minmax(0, 1fr); }

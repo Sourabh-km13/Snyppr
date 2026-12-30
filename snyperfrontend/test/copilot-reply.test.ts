@@ -42,6 +42,22 @@ test('all interactive calculators are allowlisted and invalid siblings preserve 
   assert.deepEqual(displayedReplyBlocks({ version: 1, blocks: [
     { kind: 'calculator', title: 'Script', calculator: 'javascript:' }, source, { kind: 'future_component' },
   ] }), [source]);
+  const funding = { kind: 'calculator', calculator: 'funding', title: 'Estimate funding', inputs: { side: 'short', notional: 2500, fundingPct: 0.01 } };
+  assert.deepEqual(displayedReplyBlocks({ version: 1, blocks: [source, funding] }), [source, funding]);
+  assert.deepEqual(displayedReplyBlocks({ version: 1, blocks: [source, { ...funding, inputs: { side: 'cross' } }] }), [source]);
+  assert.deepEqual(displayedReplyBlocks({ version: 1, blocks: [source, { ...funding, inputs: { start: '2026-12-27T08:00:00Z' } }] }), [source]);
+});
+
+test('position replies isolate invalid blocks and require typed public references', () => {
+  const position = { kind: 'position_insight', title: 'Position insight', asset: 'SOL', direction: 'short',
+    entry: 145, entryCurrency: 'USD', reference: { source: 'Binance Spot', price: 130, asOf: '2026-12-27T08:00:00Z' } };
+  const explorer = { kind: 'partial_exit', title: 'Partial exit explorer', asset: 'SOL', initialPercent: 75,
+    currency: 'INR', quoteCurrency: 'USDT', quantity: 1, gross: 1380, sensitivity: -1 };
+  assert.deepEqual(displayedReplyBlocks({ version: 1, blocks: [position, explorer] }), [position, explorer]);
+  assert.deepEqual(displayedReplyBlocks({ version: 1, blocks: [
+    { ...position, reference: { ...position.reference, source: 'Private setup' } },
+    { ...explorer, initialPercent: 101 }, source,
+  ] }), [source]);
 });
 
 test('analytical charts admit only ordered, finite observations and retain the other evidence', () => {

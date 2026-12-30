@@ -297,7 +297,7 @@ export async function deleteConversation(tx: Transaction, userId: string, chatId
 
 export type ModeratedOutcome = { state: 'replied' | 'care' | 'redirected' | 'failed' | 'stopped'; text?: string; reason?: string;
   inputTokens?: number; outputTokens?: number; model?: string; durationMs?: number; firstTokenMs?: number; billable?: boolean; presentation?: ReplyPresentation;
-  execution?: { modelStages: number; toolReads: number; invalidPresentation: boolean } };
+  execution?: { modelStages: number; toolReads: number; invalidPresentation: boolean; outputReview?: string } };
 
 export async function finalizeTurn(db: Database, job: ClaimedCopilotJob, turnId: string, result: ModeratedOutcome,
   context?: { profileRevision: string; carriedFrom: string | null }) {

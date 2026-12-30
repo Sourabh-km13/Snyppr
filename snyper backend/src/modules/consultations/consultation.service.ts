@@ -1,9 +1,11 @@
-import { and, eq, lt, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Database } from '../../db/client.ts';
 import { consultationEmails } from '../../db/schemas/consultation-emails.schema.ts';
 import { consultations } from '../../db/schemas/consultations.schema.ts';
 import { AuthError } from '../auth/auth.errors.ts';
+import { consultationCost, lockCreditAccount, refundCredits, spendCredits } from '../credits/credit.service.ts';
+import { consultationMonthlyLimit } from './consultation.constants.ts';
 import type { createConsultationEmail } from './consultation.email.ts';
 import { consultationNow, hasMeetingConflict, readAdminConsultation, readOwnedConsultation } from './consultation.repository.ts';
 import type { ScheduleInput } from './consultation.validator.ts';
@@ -24,7 +26,20 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
   async function create(userId: string, userNote?: string) {
     try {
       return await db.transaction(async tx => {
+        await lockCreditAccount(tx, userId);
+        const monthStart = sql`date_trunc('month', statement_timestamp(), 'UTC')`;
+        const [usage] = await tx.select({ count: sql<number>`count(*)::int` })
+          .from(consultations)
+          .where(and(
+            eq(consultations.userId, userId),
+            gte(consultations.createdAt, monthStart),
+            inArray(consultations.status, ['REQUESTED', 'SCHEDULED', 'COMPLETED']),
+          ));
+        if ((usage?.count ?? 0) >= consultationMonthlyLimit) {
+          throw new AuthError(409, 'CONSULTATION_MONTHLY_LIMIT', `You have reached the limit of ${consultationMonthlyLimit} consultations this month.`);
+        }
         const [created] = await tx.insert(consultations).values({ userId, userNote: userNote || null }).returning({ id: consultations.id });
+        await spendCredits(tx, userId, consultationCost, `consultation:${created!.id}`, "You don't have enough credits.");
         return (await readOwnedConsultation(tx, userId, created!.id))!;
       });
     } catch (error) {
@@ -43,7 +58,10 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
       }
       const before = operation.kind === 'schedule' || operation.kind === 'reject' ? 'REQUESTED' : 'SCHEDULED';
       const target = eq(consultations.id, id);
-      const [current] = await tx.select({ status: consultations.status }).from(consultations).where(target).for('update');
+      const [owner] = await tx.select({ userId: consultations.userId }).from(consultations).where(target);
+      if (!owner) throw notFound();
+      await lockCreditAccount(tx, owner.userId);
+      const [current] = await tx.select({ status: consultations.status, userId: consultations.userId }).from(consultations).where(target).for('update');
       if (!current) throw notFound();
       if (current.status !== before) throw invalidTransition();
       const changes: ConsultationUpdate = { adminId, updatedAt: consultationNow };
@@ -73,6 +91,9 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
       }
       if (updated.status === 'SCHEDULED' || updated.status === 'REJECTED' || updated.status === 'CANCELLED') {
         await tx.insert(consultationEmails).values({ consultationId: id, event: updated.status });
+      }
+      if (updated.status === 'REJECTED' || updated.status === 'CANCELLED') {
+        await refundCredits(tx, current.userId, `consultation:${id}`);
       }
       return (await readAdminConsultation(tx, id))!;
     }).catch(error => {

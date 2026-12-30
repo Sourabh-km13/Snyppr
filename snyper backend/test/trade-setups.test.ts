@@ -42,7 +42,7 @@ test('a free account pays once per actual unlock, paid checks are included and a
   ]);
   const pending = randomUUID();
   const empty = await Promise.all([service.check(free, 'BTCUSDT', pending), service.check(free, 'BTCUSDT', pending)]);
-  assert.deepEqual(empty, [{ setupId: null, balance: 20, debit: 0 }, { setupId: null, balance: 20, debit: 0 }]);
+  assert.deepEqual(empty, [{ setupId: null, balance: 17, debit: 3 }, { setupId: null, balance: 17, debit: 3 }]);
   const draft = { ...terms('BTCUSDT'), adminAnalysis: 'Looking for a retest.', analysisInterval: '4h', invalidationNote: 'Reconsider if the prior range breaks.' };
   const [a, b] = await Promise.all([service.publish(admin, draft), service.publish(admin, draft)]);
   assert.equal(a.id, b.id);
@@ -56,8 +56,8 @@ test('a free account pays once per actual unlock, paid checks are included and a
   await assert.rejects(service.open(free, a.id), { code: 'SETUP_LOCKED' });
   await assert.rejects(service.open(paid, a.id), { code: 'SETUP_ANALYSIS_UNAVAILABLE' });
   const pendingCheck = randomUUID();
-  assert.deepEqual(await service.check(free, 'BTCUSDT', pendingCheck), { setupId: null, balance: 20, debit: 0 });
-  assert.equal((await service.readAccess(free)).balance, 20);
+  assert.deepEqual(await service.check(free, 'BTCUSDT', pendingCheck), { setupId: null, balance: 14, debit: 3 });
+  assert.equal((await service.readAccess(free)).balance, 14);
   assert.equal((await service.readAccess(free, 'BTCUSDT')).unlockedSetupId, undefined);
   assert.equal((await service.adminList('BTCUSDT'))?.analysisStatus, 'PENDING');
   const jobs = () => db.select().from(setupAnalysisJobs).where(eq(setupAnalysisJobs.setupId, a.id));
@@ -74,8 +74,8 @@ test('a free account pays once per actual unlock, paid checks are included and a
   assert.equal(privateDraft?.releasedAt, null);
   assert.deepEqual(await alerts(), []);
   await assert.rejects(service.open(paid, a.id), { code: 'SETUP_AWAITING_APPROVAL' });
-  assert.deepEqual(await service.check(free, 'BTCUSDT', pendingCheck), { setupId: null, balance: 20, debit: 0 });
-  assert.equal((await service.readAccess(free)).balance, 20);
+  assert.deepEqual(await service.check(free, 'BTCUSDT', pendingCheck), { setupId: null, balance: 14, debit: 3 });
+  assert.equal((await service.readAccess(free)).balance, 14);
   const approve = randomUUID();
   await assert.rejects(service.manage(admin, a.id, 'release', undefined, approve, a.version), { code: 'SETUP_TRACKING_UNAVAILABLE' });
   const tracked = new Date();
@@ -92,12 +92,12 @@ test('a free account pays once per actual unlock, paid checks are included and a
   await db.update(tradeSetups).set({ trackedThroughAt: lastConfirmed }).where(eq(tradeSetups.id, a.id));
   const paidRequest = randomUUID();
   const included = await service.check(paid, 'BTCUSDT', paidRequest);
-  assert.deepEqual(included, { setupId: a.id, balance: 20, debit: 0 });
+  assert.deepEqual(included, { setupId: a.id, balance: 1497, debit: 3 });
   const unlockRequest = randomUUID();
   const receipt = await service.check(free, 'BTCUSDT', unlockRequest);
-  assert.deepEqual(receipt, { setupId: a.id, balance: 17, debit: 3 });
+  assert.deepEqual(receipt, { setupId: a.id, balance: 11, debit: 3 });
   assert.deepEqual(await service.check(free, 'BTCUSDT', unlockRequest), receipt);
-  assert.deepEqual(await service.check(free, 'BTCUSDT', randomUUID()), { setupId: a.id, balance: 17, debit: 0 });
+  assert.deepEqual(await service.check(free, 'BTCUSDT', randomUUID()), { setupId: a.id, balance: 11, debit: 0 });
   assert.equal((await service.readAccess(free, 'BTCUSDT')).unlockedSetupId, a.id);
   const [paidSetup, freeSetup] = await Promise.all([service.open(paid, a.id), service.open(free, a.id)]);
   assert.deepEqual(paidSetup, freeSetup);
@@ -121,7 +121,7 @@ test('a free account pays once per actual unlock, paid checks are included and a
   assert.equal((await service.manage(admin, a.id, 'cancel', undefined, cancelRequest, released.version)).state, 'CANCELLED');
   await assert.rejects(service.manage(admin, a.id, 'cancel', undefined, randomUUID(), released.version), { code: 'SETUP_CHANGED' });
   assert.equal((await service.open(free, a.id)).reference, '100.00000000');
-  assert.equal((await service.readAccess(free)).balance, 17);
+  assert.equal((await service.readAccess(free)).balance, 11);
   assert.equal((await service.readAccess(free, 'BTCUSDT')).unlockedSetupId, undefined);
   assert.equal((await service.check(paid, 'BTCUSDT', randomUUID())).setupId, null);
   const archive = await service.archive(other, 0);
@@ -138,12 +138,12 @@ test('a free account pays once per actual unlock, paid checks are included and a
   assert.equal((await service.archive(paid, 0)).items[0]?.canOpen, true);
   assert.equal((await service.open(paid, a.id)).state, 'CANCELLED');
   assert.deepEqual(await service.check(paid, 'BTCUSDT', paidRequest), included);
-  assert.equal((await service.readAccess(paid)).balance, 20);
+  assert.equal((await service.readAccess(paid)).balance, 1494);
   assert.notEqual((await service.publish(admin, terms('BTCUSDT'))).id, a.id);
   for (let index = 0; index < 5; index++) await service.check(other, 'ETHUSDT', randomUUID());
   const concurrent = await Promise.allSettled([service.check(other, 'ETHUSDT', randomUUID()), service.check(other, 'ETHUSDT', randomUUID())]);
-  assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 2);
-  assert.equal((await service.readAccess(other)).balance, 20);
+  assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal((await service.readAccess(other)).balance, 2);
 });
 
 test('Wait unlocks are private, paid once per revision, and end when a replacement is published', async () => {
@@ -187,7 +187,7 @@ test('Wait unlocks are private, paid once per revision, and end when a replaceme
     assert.deepEqual(await service.check(user, symbol, randomUUID(), false, draft.id), { setupId: null, waitId: draft.id, balance: 17, debit: 0 });
     assert.deepEqual(await service.signalStatus(user, visible), visible);
     assert.deepEqual(await service.signalStatus(premium, visible), locked);
-    assert.deepEqual(await service.check(premium, symbol, randomUUID(), false, draft.id), { setupId: null, waitId: draft.id, balance: 20, debit: 0 });
+    assert.deepEqual(await service.check(premium, symbol, randomUUID(), false, draft.id), { setupId: null, waitId: draft.id, balance: 1497, debit: 3 });
     assert.deepEqual(await service.signalStatus(premium, visible), visible);
     const direction = await service.publish(admin.id, { ...terms(symbol), direction: 'SHORT', stop: '110', targetOne: '98', targetTwo: '95' });
     assert.equal((await readSetupStatus(db, symbol)).kind, 'WAIT');
@@ -224,7 +224,7 @@ test('Wait unlocks are private, paid once per revision, and end when a replaceme
     assert.equal((await service.check(user, symbol, randomUUID(), false, revision.id)).debit, 3);
     await wait.manage(symbol, revision.id, 'clear');
     assert.equal((await readSetupStatus(db, symbol)).kind, 'NONE');
-    assert.deepEqual(await service.check(user, symbol, randomUUID(), false, null), { setupId: null, balance: 8, debit: 0 });
+    assert.deepEqual(await service.check(user, symbol, randomUUID(), false, null), { setupId: null, balance: 5, debit: 3 });
   } finally { feed.stop(); }
 });
 

@@ -9,8 +9,8 @@ const leverage = z.number().finite().min(1).max(200);
 const side = z.enum(['long', 'short']);
 const direction = (value: z.infer<typeof side>) => value === 'long' ? 1 : -1;
 
-export const interactiveCalculatorIds = ['reward_risk', 'drawdown', 'size', 'expectancy', 'partial_exit', 'break_even', 'fee_pnl', 'exposure'] as const;
-export const calculatorIds = [...interactiveCalculatorIds, 'liquidation', 'funding', 'dca', 'session'] as const;
+export const calculatorIds = ['reward_risk', 'drawdown', 'size', 'expectancy', 'partial_exit', 'break_even', 'fee_pnl', 'exposure',
+  'liquidation', 'funding', 'dca', 'session'] as const;
 export const calculatorId = z.enum(calculatorIds);
 type Inputs = Record<string, number | string>;
 type Result = { assumption: string; values: { label: string; value: number; unit: string }[] };
@@ -29,15 +29,86 @@ export function requestedCalculator(text: string) {
   const catalog = [
     ['partial_exit', 'Explore a partial exit', /\b(?:partial (?:exit|profit|book)|scale out|kitna book)\b/i],
     ['expectancy', 'Explore trading expectancy', /\b(?:expectancy|win rate|\d+\s*%?\s+accuracy)\b/i],
-    ['drawdown', 'Explore drawdown recovery', /\b(?:drawdown|loss|down)\b.*\b(?:recover|recovery|wapas|break[ -]?even)\b/i],
-    ['break_even', 'Calculate break-even after fees', /\bbreak[ -]?even\b.*\b(?:fees?|costs?)\b|\b(?:fees?|costs?)\b.*\bbreak[ -]?even\b/i],
-    ['fee_pnl', 'Calculate fee-adjusted P&L', /\b(?:net profit|profit after fees|fee[ -]adjusted|net p[&n]l)\b/i],
-    ['exposure', 'Explore leverage and exposure', /\b(?:leverage|collateral)\b.*\b(?:exposure|notional|calculate)\b|\b(?:exposure|notional|calculate)\b.*\bleverage\b/i],
+    ['drawdown', 'Explore drawdown recovery', /\b(?:drawdown|loss|down)\b.*\b(?:recover|recovery|wapas|break[ -]?even|calculator)\b|\bdrawdown\b/i],
+    ['break_even', 'Calculate break-even after fees', /\bbreak[ -]?even\b.*\b(?:fees?|costs?|price|calculator)\b|\b(?:fees?|costs?|price)\b.*\bbreak[ -]?even\b/i],
+    ['fee_pnl', 'Calculate fee-adjusted P&L', /\b(?:net profit|profit after fees|fee[ -]adjusted|net p(?:&?n?)l|p(?:&?n?)l calculator)\b/i],
+    ['liquidation', 'Estimate a liquidation price', /\bliquidation\b/i],
+    ['funding', 'Estimate perpetual funding costs', /\bfunding\b/i],
+    ['dca', 'Compare adding to a position', /\b(?:dca|averag(?:e|ing) down|dollar[ -]cost averaging)\b/i],
+    ['session', 'Review a trading session', /\b(?:session (?:length|loss limit|calculator|review|risk)|loss limit calculator|trading session)\b/i],
+    ['exposure', 'Explore leverage and exposure', /\b(?:leverage|collateral)\b.*\b(?:exposure|notional|calculate|calculator)\b|\b(?:exposure|notional|calculate)\b.*\bleverage\b/i],
     ['size', 'Calculate position size', /\b(?:position siz(?:e|ing)|how (?:much|many) (?:units|coins))\b/i],
-    ['reward_risk', 'Try a reward-to-risk example', /\b(?:rr|r:r|risk[ -]reward|reward[ -]risk)\b/i],
+    ['reward_risk', 'Try a reward-to-risk example', /\b(?:rr|r:r|risk[ -](?:to[ -])?reward|reward[ -](?:to[ -])?risk)\b/i],
   ] as const;
   const match = catalog.find(([, , pattern]) => pattern.test(text));
   return match ? { calculator: match[0], title: match[1] } : undefined;
+}
+
+const inputLabels = {
+  entry: 'entry(?: price)?', stop: '(?:stop(?:[- ]loss)?|sl)', target: '(?:target(?: price)?|tp)',
+  capital: '(?:available capital|account (?:balance|size)|capital)', riskPct: '(?:risk(?: budget)?|risk percentage)',
+  leverage: 'leverage', feePct: '(?:fee(?: rate| percentage)?|commission)', slippagePct: 'slippage', lot: '(?:lot(?: size)?|quantity step)',
+  lossPct: '(?:drawdown|loss|down)', winPct: 'win rate', averageWin: 'average win', averageLoss: 'average loss',
+  roundTripCost: '(?:round[- ]trip cost|total fees|fees per trade|average fee)',
+  quantity: '(?:quantity|qty|units)', firstExit: 'first exit(?: price)?', firstPct: '(?:first exit (?:share|percentage)|close)',
+  finalExit: 'final exit(?: price)?', exit: '(?:exit|close)(?: price)?', collateral: '(?:collateral|posted margin)',
+  notional: '(?:notional|position value|exposure)', changePct: '(?:price (?:move|change)|move)', maintenancePct: 'maintenance(?: margin)?(?: rate)?',
+  fundingPct: 'funding(?: rate)?', intervals: '(?:funding )?intervals', firstPrice: '(?:first|initial) (?:price|entry)',
+  firstSpend: '(?:initial|first) (?:spend|amount)', addPrice: '(?:add|second) price', unplannedAdd: 'unplanned (?:add|spend)',
+  plannedAdd: 'planned (?:add|spend)', adversePrice: '(?:adverse|stress) price', lossLimit: 'loss limit', lossRecorded: '(?:loss recorded|recorded loss)',
+};
+const fieldSets = {
+  reward_risk: ['entry', 'stop', 'target'],
+  drawdown: ['lossPct'],
+  size: ['capital', 'riskPct', 'entry', 'stop', 'side', 'leverage', 'feePct', 'slippagePct', 'lot'],
+  expectancy: ['winPct', 'averageWin', 'averageLoss', 'roundTripCost'],
+  partial_exit: ['entry', 'quantity', 'firstExit', 'firstPct', 'finalExit', 'side', 'feePct'],
+  break_even: ['entry', 'side', 'feePct'],
+  fee_pnl: ['entry', 'exit', 'quantity', 'side', 'feePct'],
+  exposure: ['collateral', 'leverage', 'changePct', 'side'],
+  liquidation: ['entry', 'quantity', 'collateral', 'maintenancePct', 'side', 'mode', 'otherExposure'],
+  funding: ['notional', 'leverage', 'changePct', 'fundingPct', 'intervals', 'side'],
+  dca: ['firstPrice', 'firstSpend', 'addPrice', 'unplannedAdd', 'plannedAdd', 'adversePrice', 'feePct'],
+  session: ['start', 'end', 'lossLimit', 'lossRecorded'],
+} as const;
+
+export function validCalculatorPrefill(id: z.infer<typeof calculatorId>, values: Inputs) {
+  return Object.entries(values).every(([key, value]) => (fieldSets[id] as readonly string[]).includes(key)
+    && (key === 'side' ? value === 'long' || value === 'short'
+      : key === 'mode' ? value === 'cross' || value === 'isolated'
+      : key === 'otherExposure' ? value === 'none' || value === 'present'
+      : key === 'start' || key === 'end' ? typeof value === 'string' && z.iso.datetime({ offset: true }).safeParse(value).success
+      : typeof value === 'number'));
+}
+
+export function calculatorPrefill(id: z.infer<typeof calculatorId>, text: string): Inputs {
+  const number = String.raw`([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)`;
+  const values: Inputs = {};
+  for (const field of fieldSets[id]) {
+    if (field === 'side' || field === 'mode') {
+      const choices = field === 'side' ? /\b(long|short)\b/gi : /\b(isolated|cross)\b/gi;
+      const matches = new Set([...text.toLowerCase().matchAll(choices)].map(match => match[1]!));
+      if (matches.size === 1) values[field] = [...matches][0]!;
+    } else if (field === 'otherExposure') {
+      if (/\bno other (?:exposure|positions?)\b/i.test(text)) values[field] = 'none';
+      else if (/\bother (?:exposure|positions?) (?:present|open)\b/i.test(text)) values[field] = 'present';
+    } else if (field === 'start' || field === 'end') {
+      const value = new RegExp(String.raw`\b${field}(?:\s+time)?\s*[:=]?\s*(\d{4}-\d{2}-\d{2}T[^\s,]+)`, 'i').exec(text)?.[1];
+      if (value && z.iso.datetime({ offset: true }).safeParse(value).success) values[field] = value;
+    } else {
+      const percent = field.endsWith('Pct') ? '%' : '';
+      const atom = String.raw`\$?\s*${number}(?![\d]|[.,]\d)${percent ? '\\s*%' : ''}`;
+      const pattern = new RegExp(String.raw`\b${inputLabels[field]}\b\s*(?:of\s+|at\s+|is\s+|was\s+|[:=]\s*)?${atom}|(?<![\w,.])${atom}\s*(?:x\s+)?${inputLabels[field]}\b`, 'i');
+      const matched = pattern.exec(text);
+      const raw = matched?.[1] ?? matched?.[2];
+      if (raw !== undefined) {
+        const amount = Number(raw.replaceAll(',', ''));
+        const magnitude = field === 'lossPct' || field === 'averageLoss' ? Math.abs(amount) : amount;
+        if (Number.isFinite(magnitude) && Math.abs(magnitude) <= 1e12) values[field] = magnitude;
+      }
+    }
+  }
+  return values;
 }
 
 export function calculate(id: z.infer<typeof calculatorId>, data: Inputs): Result {

@@ -19,7 +19,10 @@ async page => {
         'Invalid field receives keyboard focus');
       await field.fill('40');
       await field.press('Enter');
-      await form.getByText(/66[.,]66666667/).waitFor();
+      await form.getByText(/66[.,]67%/).waitFor();
+      await form.getByText('View full numbers').click();
+      await form.getByText(/66[.,]66666666666667%/).waitFor();
+      await form.getByText('View full numbers').press('Enter');
       const measurements = await field.evaluate(input => ({
         fieldHeight: input.getBoundingClientRect().height,
         documentWidth: document.documentElement.scrollWidth,

@@ -44,6 +44,12 @@ In local development, **Administration → Users** shows each account's name, em
 
 New reviewed replies appear in short phrases with a brief fade on the newest text and a small pause at sentence and paragraph breaks. Only the active reply updates during the reveal. The transcript follows new lines while the reader is at the end. Comparison rows appear whole and keep numerical columns aligned. **Show full reply** reveals the answer at the reader's current scroll position. Reduced motion and background tabs display the complete answer immediately. Saved replies open in full.
 
+Position replies can show entry and verified reference prices on a two-point price scale, estimated profit or loss, market evidence, management scenarios and a completed trade review. Technical evidence is expandable. The Partial Exit Explorer models the selected size in the browser and updates the remaining price exposure without another chat turn.
+
+The Goal reality check uses verified starting and target capital, required total return, capital multiple, and the reported time limit. The card keeps full figures in both themes. Run `test/copilot-mentor.browser.js` against the disposable API and staged provider to capture the reply prose, structured blocks, screenshots, and console errors for mentor scenarios.
+
+All twelve Co-pilot calculators share the same form in the Calculators dialog and in chat. Chat can prefill explicitly reported inputs, and **Try an example** lets beginners try a calculation before entering their own figures. The authenticated calculator endpoint runs the math. Assumptions and exact figures are available in the result details.
+
 Reviewed replies can also show verified market and journal figures, sources, educational steps, practice choices, and user-confirmed journal or memory actions. Figures and sources are included when copying a reply. Choosing a follow-up submits a normal conversation turn. Saving or removing personal data requires a separate action inside the reply.
 
 ## GoCharting setup

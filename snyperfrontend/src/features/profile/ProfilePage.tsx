@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../state/useAuthStore';
 
 const plans = {
-  FREE: { name: 'Free', note: 'Starter access with 20 setup credits.', action: 'Compare plans' },
-  STANDARD: { name: 'Standard', note: 'Full details for published setups, with no credits spent on checks.', action: 'View plan details' },
-  PREMIUM: { name: 'Premium', note: 'Everything in Standard, plus private consultations.', action: 'View plan details' },
+  FREE: { name: 'Free', note: 'Starter access with 20 credits valid for 7 days.', action: 'Compare plans' },
+  STANDARD: { name: 'Standard', note: '500 credits monthly for Find Setup checks and Co-pilot replies.', action: 'View plan details' },
+  PREMIUM: { name: 'Premium', note: '1,500 credits monthly plus private consultations (100 credits each, up to 2/month).', action: 'View plan details' },
 } as const;
 
 // Signup only accepts 10-digit Indian mobile numbers; anything else is shown as stored.

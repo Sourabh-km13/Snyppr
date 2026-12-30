@@ -467,9 +467,22 @@
 .workspace-nav-link:focus-visible::after { transition: none; }
 .workspace-nav-link.is-active svg { color: var(--desk-purple); }
 .workspace-topbar-actions { display: flex; align-items: center; gap: 6px; flex: none; margin-inline-start: auto; justify-content: flex-end; }
+:root:not([data-theme='neo-dark']) .copilot-dialog {
+  --desk-purple: #6936bc;
+  --copilot-secondary: #484c49;
+  --copilot-elevated: #efefed;
+  --copilot-control-edge: #858585;
+}
+.copilot-dialog { overscroll-behavior: contain; background: var(--copilot-elevated, var(--desk-panel)); }
+.copilot-utility-dialog { overflow-y: auto; max-height: calc(100dvh - 2rem); overscroll-behavior: contain; }
+.copilot-credit-details { display: grid; justify-items: start; gap: .75rem; padding-block: .5rem; }
+.workspace-credit-rules { display: grid; gap: .375rem; padding-inline-start: 1.125rem; list-style: disc; font-size: .875rem; line-height: 1.45; color: var(--copilot-secondary, var(--desk-muted)); }
+.workspace-credit-rules strong { color: var(--desk-text); font-weight: 600; }
+.workspace-topbar-actions .copilot-credit-chip { gap: 6px; padding-inline: 8px; color: var(--desk-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.copilot-credit-chip svg { width: 14px; color: var(--desk-muted); }
+.copilot-credit-chip[data-low] strong { color: var(--desk-warning); }
 .workspace-topbar-actions button { min-height: 44px; border-radius: 9px; color: var(--chart-secondary); transition: color 160ms var(--chart-ease), background-color 160ms var(--chart-ease), transform 120ms var(--chart-ease); }
-.workspace-search-trigger { gap: 8px; padding-inline: 10px; min-width: 44px; border: 1px solid var(--desk-border); background: var(--desk-panel); }
-.workspace-search-trigger kbd, .workspace-search-footer kbd { display: inline-flex; align-items: center; justify-content: center; min-height: 20px; min-width: 20px; padding: 0 5px; border: 1px solid var(--desk-border); border-radius: 4px; font-family: inherit; font-size: 11px; line-height: 16px; color: var(--desk-muted); background: var(--desk-subtle); }
+.workspace-search-footer kbd { display: inline-flex; align-items: center; justify-content: center; min-height: 20px; min-width: 20px; padding: 0 5px; border: 1px solid var(--desk-border); border-radius: 4px; font-family: inherit; font-size: 11px; line-height: 16px; color: var(--desk-muted); background: var(--desk-subtle); }
 .workspace-icon-action { min-width: 44px; }
 .workspace-account-trigger { gap: 8px; padding-inline: 8px; }
 .workspace-account-avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--desk-border); background: var(--desk-subtle); color: var(--desk-text); font-size: 13px; font-weight: 600; }
@@ -482,7 +495,7 @@
 .workspace-topbar :is(.workspace-nav-link, .workspace-topbar-actions button):active { transform: scale(.98); translate: none; }
 .workspace-topbar :is(.workspace-nav-link, .workspace-topbar-actions button):focus-visible { transition: none; }
 @media (min-width: 1440px) { .workspace-topbar-inner { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); } .workspace-brand { justify-self: start; } }
-@media (min-width: 1200px) and (max-width: 1359px) { .workspace-topbar-inner { gap: 10px; padding-inline: 16px; } .workspace-search-trigger kbd { display: none; } .workspace-nav-link { padding-inline: 8px; } }
+@media (min-width: 1200px) and (max-width: 1359px) { .workspace-topbar-inner { gap: 10px; padding-inline: 16px; } .workspace-nav-link { padding-inline: 8px; } }
 @media (max-width: 1199px) {
   .trading-workspace { --workspace-nav-height: calc(66px + env(safe-area-inset-bottom)); }
   :root:has(.trading-workspace) { scroll-padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
@@ -495,18 +508,21 @@
   .workspace-topbar-nav .workspace-nav-link.is-active { color: var(--desk-purple); font-weight: 600; }
   .workspace-topbar-nav :focus-visible { outline-offset: -2px; }
   .workspace-topbar-actions { gap: 4px; }
-  .workspace-search-trigger kbd { display: none; }
 }
 @media (max-width: 640px) {
   .workspace-topbar-inner { padding-inline: 12px; gap: 8px; }
   .workspace-brand-mark { width: 104px; height: 30px; }
   .workspace-topbar-actions { gap: 2px; }
-  .workspace-topbar-actions :is(.workspace-search-trigger, .workspace-icon-action, .workspace-account-trigger) { width: 44px; min-width: 44px; height: 44px; padding: 0; border: 0; background: transparent; }
-  .workspace-search-trigger span, .workspace-account-tier, .workspace-account-chevron { display: none; }
+  .workspace-topbar-actions :is(.workspace-icon-action, .workspace-account-trigger) { width: 44px; min-width: 44px; height: 44px; padding: 0; border: 0; background: transparent; }
+  .workspace-account-tier, .workspace-account-chevron { display: none; }
   .workspace-topbar-nav .workspace-nav-link { font-size: 11px; line-height: 14px; gap: 4px; }
   .workspace-topbar-nav .workspace-consultation-nav { flex-basis: 28px; }
   .workspace-nav-label { display: none; }
   .workspace-nav-compact-label { display: block; }
+}
+@media (max-width: 380px) {
+  .workspace-topbar-actions .copilot-credit-chip { padding-inline: 6px; }
+  .copilot-credit-chip svg { display: none; }
 }
 @media (pointer: coarse) {
   .workspace-nav-link { min-height: 44px; }

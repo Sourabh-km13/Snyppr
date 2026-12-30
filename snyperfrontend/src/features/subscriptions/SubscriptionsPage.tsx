@@ -6,11 +6,11 @@ import { loadAccount, useAuthStore } from '../../state/useAuthStore';
 
 const plans = [
   { code: 'FREE', name: 'Free', previewId: null, description: 'The default plan for new accounts.',
-    features: ['20 setup credits for the life of the account', 'Each setup check costs 3 credits', 'Browse closed setups and revisit the ones you unlocked'] },
+    features: ['20 credits valid for 7 days from signup', 'Find Setup: 3 credits per completed check', 'Co-pilot: 1 credit per completed reply'] },
   { code: 'STANDARD', name: 'Standard', previewId: 'plan_standard', description: 'For individual traders.',
-    features: ['Full details for published setups', 'No credits spent on checks', 'Archived setups included'] },
+    features: ['500 credits monthly', 'Find Setup: 3 credits per completed check · Co-pilot: 1 credit per reply', 'Archived setups included'] },
   { code: 'PREMIUM', name: 'Premium', previewId: 'plan_premium', description: 'For advanced market analysis.',
-    features: ['Everything in Standard', 'Private consultations'] },
+    features: ['1,500 credits monthly', 'Everything in Standard', 'Private consultations (100 credits each, up to 2 per month)'] },
 ] as const;
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 

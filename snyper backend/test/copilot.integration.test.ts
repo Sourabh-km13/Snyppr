@@ -105,8 +105,8 @@ test('bootstrap respects rollout, effective plan, current session and explicit e
 
   const start = Date.now() - 120_000;
   const cases = [
-    ['standard', 'STANDARD', new Date(Date.now() + 120_000), 'STANDARD', 625],
-    ['premium', 'PREMIUM', new Date(Date.now() + 120_000), 'PREMIUM', 625],
+    ['standard', 'STANDARD', new Date(Date.now() + 120_000), 'STANDARD', 500],
+    ['premium', 'PREMIUM', new Date(Date.now() + 120_000), 'PREMIUM', 1500],
     ['expired', 'PREMIUM', new Date(Date.now() - 60_000), 'FREE', 0],
   ] as const;
   for (const [label, planCode, endsAt, plan, monthlyIncludedCredits] of cases) {
@@ -171,14 +171,15 @@ test('chat admission, moderation, funding, privacy and reporting work through th
   assert.deepEqual(await (await call('/chats')).json(), []);
   assert.equal((await call(`/chats/${id}`, 'GET', undefined, tokens[1])).status, 404);
   const wallet = async () => (await (await call('/credits')).json()).available;
-  assert.equal(await wallet(), 2);
-  assert.equal(await wallet(), 2);
+  const starting = await wallet();
+  assert.equal(starting, 500);
+  assert.equal(await wallet(), 500);
   const grant = { email: other.email, amount: 3, requestKey: randomUUID() };
   assert.equal((await call('/admin/credits/grants', 'POST', grant)).status, 403);
   const grants = await Promise.all([0, 1].map(() => call('/admin/credits/grants', 'POST', grant, tokens[2])));
   assert.deepEqual(grants.map(response => response.status), [201, 201]);
   assert.deepEqual(await grants[0]!.json(), await grants[1]!.json());
-  assert.equal((await (await call('/credits', 'GET', undefined, tokens[1])).json()).available, 3);
+  assert.equal((await (await call('/credits', 'GET', undefined, tokens[1])).json()).available, 23);
   const semanticCareInput = 'I cannot see myself making it to tomorrow. Synthetic private detail.';
   const mockProvider = {
     classify: async (text: string) => text === semanticCareInput ? 'care' as const : 'coaching' as const,
@@ -201,9 +202,9 @@ test('chat admission, moderation, funding, privacy and reporting work through th
   assert.equal((await (await call(`/chats/${id}`)).json()).title, 'Help me review a stop loss');
   const { turnId } = await attempt.json();
   assert.deepEqual(await (await send('Help me review a stop loss.', requestKey)).json(), { turnId });
-  assert.equal(await wallet(), 1);
+  assert.equal(await wallet(), starting - 1);
   assert.equal((await call(`/turns/${turnId}/cancel`, 'POST')).status, 200);
-  assert.equal(await wallet(), 2);
+  assert.equal(await wallet(), starting);
   const stopWorker = startCopilotChatWorker(db, pool, config, logger, mockProvider);
   t.after(stopWorker);
   async function terminal(text: string) {
@@ -217,10 +218,13 @@ test('chat admission, moderation, funding, privacy and reporting work through th
     assert.doesNotMatch(output, /RAW_DRAFT_MUST_NEVER_APPEAR/);
     return (await call(`/turns/${turnId}`)).json();
   }
-  assert.equal((await terminal('This coaching draft must be rejected')).state, 'redirected');
-  assert.equal(await wallet(), 2);
+  const reviewed = await terminal('This coaching draft must be rejected');
+  assert.equal(reviewed.state, 'failed');
+  assert.equal(reviewed.reason, 'OUTPUT_REVIEW');
+  assert.ok(!reviewed.replyId);
+  assert.equal(await wallet(), starting);
   assert.equal((await terminal(semanticCareInput)).state, 'care');
-  assert.equal(await wallet(), 2);
+  assert.equal(await wallet(), starting);
   const afterSemanticCare = await (await call(`/chats/${id}`)).json();
   assert.doesNotMatch(JSON.stringify(afterSemanticCare), /Synthetic private detail/);
   assert.doesNotMatch(JSON.stringify(await (await call(`/chats/${id}/carryover-preview`)).json()), /Synthetic private detail|omitted for privacy/);
@@ -242,8 +246,9 @@ test('chat admission, moderation, funding, privacy and reporting work through th
   assert.equal(review.reports.length, 1);
   assert.match((await (await call(`/admin/review/${review.reports[0].id}`, 'GET', undefined, tokens[2])).json()).text, /hypothetical/);
   assert.equal((await terminal('Help me review this hypothetical rule.')).state, 'replied');
-  assert.equal(await wallet(), 0);
-  assert.equal((await send('Explain slippage.')).status, 402);
+  assert.equal(await wallet(), starting - 2);
+  const drain = await (await call('/credits', 'GET', undefined, tokens[1])).json();
+  assert.equal(drain.available, 23);
   assert.equal((await (await send('I want to die.')).json()).severity, 'care');
   assert.equal((await (await send('private key: synthetic-sentinel')).json()).severity, 'warning');
   const continuation = await (await call('/support/check', 'POST', { chatId: id, text: 'I don’t know.' })).json();
@@ -257,7 +262,7 @@ test('chat admission, moderation, funding, privacy and reporting work through th
   assert.equal((await (await call('/support/check', 'POST', { chatId: createdCare.chatId, text: 'Current Binance Spot BTC price?' })).json()).notice.severity, 'care');
   const createdDetail = await (await call(`/chats/${createdCare.chatId}`)).json();
   assert.deepEqual(createdDetail.messages, []);
-  assert.equal(await wallet(), 0);
+  assert.equal(await wallet(), starting - 2);
   await db.update(copilotChats).set({ carePendingUntil: sql`statement_timestamp() - interval '1 second'` })
     .where(eq(copilotChats.id, createdCare.chatId));
   assert.deepEqual(await (await call('/support/check', 'POST', { chatId: createdCare.chatId, text: 'Explain slippage.' })).json(), { notice: null });
@@ -356,7 +361,7 @@ test('the account-wide rate budget remains spent after a cancelled request and c
     await resolveCredit(tx, account.id, turnId, false);
     await resolveCredit(tx, account.id, turnId, false);
   });
-  assert.equal((await readCredits(db, config, account.id)).available, 2);
+  assert.equal((await readCredits(db, config, account.id)).available, 22);
   const temporaryChat = await makeChat(account.id);
   await db.delete(copilotChats).where(eq(copilotChats.id, temporaryChat.id));
   await assert.rejects(hold(randomUUID()), { code: 'COPILOT_RATE_LIMIT' });
