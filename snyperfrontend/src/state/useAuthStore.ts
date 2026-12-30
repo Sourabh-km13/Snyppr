@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { ApiError, post, request } from '../api/http';
-import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 
 interface Account {
   id: string;
@@ -12,11 +11,6 @@ interface Account {
   adminAccess?: boolean;
   developmentAdmin?: boolean;
 }
-
-type AdminChallenge = { id: string } & (
-  { kind: 'enroll'; options: PublicKeyCredentialCreationOptionsJSON } |
-  { kind: 'authenticate'; options: PublicKeyCredentialRequestOptionsJSON }
-);
 
 type CurrentUser = Omit<Account, 'fullName' | 'plan'> & {
   name: string;
@@ -31,7 +25,7 @@ interface AuthState {
   restoreError: string | null;
   isLoading: boolean;
   authError: string | null;
-  login: (email: string, password: string, enrollmentCode?: string) => Promise<CurrentUser>;
+  login: (email: string, password: string) => Promise<CurrentUser>;
   logout: (all?: boolean) => Promise<void>;
   clearError: () => void;
 }
@@ -42,22 +36,11 @@ let signingOut: Promise<void> | undefined;
 
 export const useAuthStore = create<AuthState>((set) => ({
   currentUser: null, accessToken: null, restoring: true, restoreError: null, isLoading: false, authError: null,
-  login: async (email, password, enrollmentCode) => {
+  login: async (email, password) => {
     await restoring;
     set({ isLoading: true, authError: null });
     try {
-      const result = await post<{ accessToken: string } | { adminChallenge: AdminChallenge }>('/auth/signin', { email, password, enrollmentCode });
-      let accessToken: string;
-      if ('adminChallenge' in result) {
-        const { adminChallenge: challenge } = result;
-        const { startAuthentication, startRegistration } = await import('@simplewebauthn/browser');
-        const response = challenge.kind === 'enroll'
-          ? await startRegistration({ optionsJSON: challenge.options })
-          : await startAuthentication({ optionsJSON: challenge.options });
-        ({ accessToken } = await post<{ accessToken: string }>('/auth/signin/admin', { challengeId: challenge.id, response }));
-      } else {
-        ({ accessToken } = result);
-      }
+      const { accessToken } = await post<{ accessToken: string }>('/auth/signin', { email, password });
       set({ accessToken, restoreError: null });
       return await loadAccount();
     } catch (error) {

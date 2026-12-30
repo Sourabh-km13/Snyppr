@@ -172,6 +172,7 @@ export async function reconcileSetup(
 
 export function startSetupTracking(db: Database, logger: Logger) {
   const ring = new Map<string, BinanceTrade[]>();
+  const latest = new Map<string, BinanceTrade>();
   const streams = symbols.map(symbol => symbol.toLowerCase() + '@aggTrade').join('/');
   let socket: WebSocket | undefined;
   let liveConnected = false;
@@ -198,8 +199,11 @@ export function startSetupTracking(db: Database, logger: Logger) {
         if (typeof symbol !== 'string' || !symbols.some(known => known === symbol) || !validTrade(trade)) return;
         liveConnected = true;
         delay = 1000;
+        const tradeRecord = { a: trade.a, T: trade.T, p: trade.p };
+        const previous = latest.get(symbol);
+        if (!previous || (trade.a > previous.a && trade.T >= previous.T)) latest.set(symbol, tradeRecord);
         const pending = ring.get(symbol) ?? [];
-        if (pending.at(-1)?.a !== trade.a) pending.push({ a: trade.a, T: trade.T, p: trade.p });
+        if (pending.at(-1)?.a !== trade.a) pending.push(tradeRecord);
         if (pending.length > 3000) pending.splice(0, 1000);
         ring.set(symbol, pending);
       } catch { /* Ignore malformed feed payloads. */ }
@@ -210,6 +214,7 @@ export function startSetupTracking(db: Database, logger: Logger) {
       liveConnected = false;
       resumeSince = Date.now();
       ring.clear();
+      latest.clear();
       reconnect = setTimeout(connect, delay);
       delay = Math.min(delay * 2, 30_000);
     });
@@ -228,5 +233,18 @@ export function startSetupTracking(db: Database, logger: Logger) {
   const timer = setInterval(tick, 3000);
   connect();
   tick();
-  return async () => { stopped = true; liveConnected = false; clearInterval(timer); clearTimeout(reconnect); socket?.close(); await task; };
+  return {
+    readLatestTrade(symbol: string): Readonly<BinanceTrade> | undefined {
+      return liveConnected && !stopped ? latest.get(symbol) : undefined;
+    },
+    async stop() {
+      stopped = true;
+      liveConnected = false;
+      latest.clear();
+      clearInterval(timer);
+      clearTimeout(reconnect);
+      socket?.close();
+      await task;
+    },
+  };
 }

@@ -1,6 +1,7 @@
 import { bigint, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { users } from './users.schema.ts';
 
+// Historical tables retained so future Drizzle migrations leave existing credential records intact.
 export const adminAuthenticators = pgTable('admin_authenticators', {
   id: text().primaryKey(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),

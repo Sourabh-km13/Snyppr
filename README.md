@@ -29,7 +29,7 @@ npm run dev
 
 Docker starts PostgreSQL 17 on `127.0.0.1:55432` and stores its data in a named volume. The example `DATABASE_URL` uses database `snyper`, user `snyper`, and password `snyper-local`. The seed inserts the reference roles and plans, the demo accounts, and subscription history. Rerunning it preserves existing accounts and grants. Keep `.env` local to each developer.
 
-The setup block configures email placeholders so developers can sign in with the seeded accounts immediately. To receive signup and password-reset codes, configure a verified Resend sender or Gmail SMTP in your local `.env` before starting the API. [Backend configuration](snyper%20backend/README.md#local-setup)
+The setup block configures email placeholders so developers can sign in with the seeded accounts immediately. To receive signup and password-reset codes, configure a verified Resend sender in your local `.env` before starting the API. [Backend configuration](snyper%20backend/README.md#local-setup)
 
 ## 2. Start the frontend
 
@@ -68,3 +68,9 @@ Set `CALENDAR_ENABLED=true` in `snyper backend/.env`, restart the API, and sign 
 `CALENDAR_FOREXFACTORY_ENABLED=true` enables the weekly JSON calendar import with the same worker and exposes the saved forecasts. Keep it off in public environments until redistribution is approved. To populate publisher headlines, enable `NEWS_ENABLED` and `NEWS_SYNC_ENABLED` and set `NEWS_CONTACT_URL`. The app's refresh controls read the saved snapshots. [Market data and Telegram rollout](snyper%20backend/docs/MARKET_DATA_ROLLOUT.md)
 
 Add `fred` to `CALENDAR_SOURCES` and set `FRED_API_KEY` to opt in to U.S. CPI and Employment Situation schedules at 8:30 a.m. Eastern. Figures for those releases come from the BLS API.
+
+## Deploy the frontend to Vercel
+
+The [frontend deployment workflow](.github/workflows/deploy-frontend.yml) deploys to Vercel when a push to `main` changes `snyperfrontend/` or the workflow itself. To deploy the latest `main` manually, select **Deploy frontend to Vercel → Run workflow** in GitHub Actions. Render handles backend deployments independently.
+
+Use a Vercel project with the Git connection and Root Directory unset. Add `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, and a deployment token named `VERCEL_TOKEN` under the GitHub repository's Actions secrets. Configure the frontend's production environment variables in Vercel. The workflow builds from `snyperfrontend/` and uploads the build output to that project.

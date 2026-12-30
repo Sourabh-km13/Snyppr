@@ -15,3 +15,7 @@ export const Logo: React.FC<LogoProps> = ({ className = 'h-9 w-auto object-conta
     />
   );
 };
+
+export function LogoMark({ className }: LogoProps) {
+  return <img src="/tab%20bar%20logo.png" alt="Snyprr.ai" className={className} />;
+}

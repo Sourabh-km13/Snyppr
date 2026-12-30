@@ -1,0 +1,17 @@
+.rising-arc {
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  overflow: hidden;
+  padding-block: clamp(5rem, 9vw, 9rem);
+  mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent),
+              linear-gradient(to bottom, transparent, black 12%, black 88%, transparent);
+  mask-composite: intersect;
+}
+.rising-arc:focus-visible { mask-image: none; outline-offset: -3px; }
+.rising-arc > * { grid-area: 1 / 1; width: 69%; align-self: stretch; }
+.rising-arc > [aria-hidden="true"] { pointer-events: none; user-select: none; }
+@media (max-width: 720px) {
+  .rising-arc { padding-block: 4.5rem; }
+  .rising-arc > * { width: 79%; }
+}

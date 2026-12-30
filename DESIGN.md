@@ -185,6 +185,8 @@ Contrast targets: WCAG AA 4.5:1 for ordinary text and 3:1 for large text and ess
 
 **IBM Plex Sans variable** remains the preferred UI family, already installed and self-hosted by workspace CSS. Use it with expressive, clearly stepped heading sizes and considered tracking rather than an entirely uniform terminal-like scale. Keep body and controls familiar, while headings and key figures can lead the composition. Use tabular numerals for comparable prices, percentages and timestamps. A system mono is reserved for genuine precision contexts, not an entire UI. Existing public Inter can remain until that surface is assigned a migration; do not add font downloads or redesign it now.
 
+**Anchor reading surface.** Co-pilot uses self-hosted Newsreader for mentor prose, the empty-state prompt, emphasis and quotations. Its UI controls, user messages, tables and numerical results retain IBM Plex Sans. This approved typography exception is scoped to Co-pilot.
+
 | Role | Size / line height | Weight | Purpose |
 |---|---|---|---|
 | Marketing display | 56px / 1.08 (36–44px mobile; up to 64px when justified) | 600 | Short, specific product headline |

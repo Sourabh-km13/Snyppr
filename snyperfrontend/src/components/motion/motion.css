@@ -135,3 +135,19 @@
   .motion-button:active { scale: 1 !important; }
   .motion-spinner { animation: none; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-settle="true"] {
+    animation: article-settle var(--motion-slow) var(--motion-ease-standard) backwards;
+  }
+  @keyframes article-settle {
+    from { transform: perspective(800px) translateY(-10px) rotateX(1deg); }
+    to { transform: none; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .magnetic-icon {
+    transform: translate(var(--magnet-x, 0px), var(--magnet-y, 0px));
+    transition: transform var(--motion-fast) var(--motion-ease-standard);
+  }
+}

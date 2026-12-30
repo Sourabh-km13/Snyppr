@@ -1,0 +1,20 @@
+.flow-carousel { min-width: 0; }
+.flow-carousel-controls { display: flex; align-items: center; gap: .5rem; margin-bottom: 1.25rem; }
+.flow-carousel-controls button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-width: 44px; min-height: 44px; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--text-primary); }
+.flow-carousel-controls button:hover { color: var(--brand-primary); border-color: var(--brand-primary); }
+.flow-carousel-controls .flow-carousel-pause { border: 0; border-radius: 0; padding-inline: .65rem; color: var(--text-secondary); font-size: .85rem; }
+.flow-carousel-viewport { overflow: hidden; cursor: grab; touch-action: pan-y pinch-zoom; outline-offset: 3px; }
+.flow-carousel-viewport[data-dragging='true'] { cursor: grabbing; user-select: none; }
+.flow-carousel-track, .flow-carousel-sequence { display: flex; width: max-content; }
+.flow-carousel-track { will-change: transform; }
+.flow-carousel-sequence { gap: var(--flow-gap); padding-inline-end: var(--flow-gap); }
+.flow-carousel-item { flex: none; width: clamp(270px, 29vw, 370px); outline-offset: -3px; }
+.flow-carousel :is(button, .flow-carousel-viewport, .flow-carousel-item):focus-visible { outline: 2px solid var(--brand-primary); }
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .flow-carousel[data-hover-effect='true'] .flow-carousel-item > * { transition: transform var(--motion-moderate) var(--motion-ease-standard), border-color var(--motion-moderate) var(--motion-ease-standard); }
+  .flow-carousel[data-hover-effect='true'] .flow-carousel-item:hover > * { transform: perspective(1000px) translateY(-4px) rotateX(1deg); border-color: var(--brand-primary); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-carousel-viewport { overflow-x: auto; cursor: auto; touch-action: auto; }
+  .flow-carousel-track { transform: none !important; will-change: auto; }
+}

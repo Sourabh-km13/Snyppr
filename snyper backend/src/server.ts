@@ -4,12 +4,12 @@ import { allowsDevelopmentAdmin } from './modules/admin/admin-development.config
 import { createAdminRouter } from './modules/admin/admin.routes.ts';
 import { createApp } from './app.ts';
 import { readAuthConfig } from './modules/auth/auth.config.ts';
-import { createGmailTransport, createResendTransport } from './modules/email/email.transport.ts';
+import { createResendTransport } from './modules/email/email.transport.ts';
 import { createOtpMailer } from './modules/auth/utils/otp-email.util.ts';
 import { createAuthRouter } from './modules/auth/auth.routes.ts';
 import { createAuthService } from './modules/auth/services/auth.service.ts';
 import { createSessionService } from './modules/auth/services/session.service.ts';
-import { readAdminPolicy } from './modules/auth/services/admin-mfa.service.ts';
+import { readAdminPolicy } from './modules/auth/services/admin-session.config.ts';
 import { readConfig } from './config.ts';
 import { createDatabase } from './db/client.ts';
 import { scheduleDatabaseMaintenance } from './db/maintenance.ts';
@@ -32,22 +32,26 @@ import { createSetupStatusFeed } from './modules/trade-setups/setup-status.ts';
 
 import { readSetupTelegram } from './modules/trade-setups/setup-telegram.config.ts';
 import { startSetupTelegram } from './modules/trade-setups/setup-telegram-worker.ts';
+import { readCopilotConfig } from './modules/copilot/copilot.config.ts';
+import { createSpotQuoteReader } from './modules/copilot/copilot-market.ts';
 
 loadEnvironment({ quiet: true });
 
-function start() {
+async function start() {
   const config = readConfig(process.env);
   const calendar = readCalendarConfig(process.env);
   const news = readNewsConfig(process.env);
+  const copilot = readCopilotConfig(process.env);
   const authConfig = readAuthConfig(process.env);
+  const copilotModules = copilot.enabled ? await Promise.all([
+    import('./modules/copilot/copilot.routes.ts'), import('./modules/copilot/copilot-profile-notes.ts'),
+  ]) : undefined;
+  const chatWorker = copilot.enabled && copilot.chatEnabled ? await import('./modules/copilot/copilot-chat-worker.ts') : undefined;
   const logger = pino({ level: config.logLevel });
   const { db, pool } = createDatabase(config.databaseUrl);
   pool.on('error', () => logger.error('An idle PostgreSQL connection failed'));
 
-  const delivery = authConfig.emailDelivery;
-  const transport = delivery.provider === 'gmail'
-    ? createGmailTransport(delivery.appPassword, authConfig.emailFrom)
-    : createResendTransport(delivery.apiKey);
+  const transport = createResendTransport(authConfig.resendApiKey);
   const mailer = createOtpMailer(transport, authConfig.emailFrom);
   const developmentAdmin = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl);
   const adminPolicy = readAdminPolicy(process.env, authConfig.origin, developmentAdmin);
@@ -61,10 +65,11 @@ function start() {
   const telegram = readSetupTelegram(process.env);
   const calendarRouter = calendar.enabled ? createCalendarRouter(db, sessions, calendar.sources, calendar.marketEvents) : undefined;
   const newsRouter = news.enabled ? createNewsRouter(db, sessions, news.feeds) : undefined;
+  const copilotRouter = copilot.enabled ? copilotModules?.[0].createCopilotRouter(db, sessions, copilot, pool) : undefined;
   const consultationRouters = createConsultationRouters(db, sessions, transport, authConfig.emailFrom,
     () => logger.warn('Consultation email delivery could not be confirmed'));
   const statusFeed = createSetupStatusFeed(db, () => logger.warn('Setup status listener disconnected. Reconnecting.'));
-  const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter, consultationRouters, newsRouter,
+  const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter, consultationRouters, newsRouter, copilotRouter,
     setupRouter: createSetupRouter(db, sessions, telegram, authConfig.accessSecret, statusFeed), checkDatabase: () => pool.query('SELECT 1') });
   let stopCalendar: (() => Promise<void>) | undefined;
   let stopNews: (() => Promise<void>) | undefined;
@@ -72,14 +77,22 @@ function start() {
   let stopAnalysis: (() => Promise<void>) | undefined;
   let stopTracking: (() => Promise<void>) | undefined;
   let stopCleanup: (() => Promise<void>) | undefined;
+  let stopCopilotOnboarding: (() => Promise<void>) | undefined;
+  let stopCopilotChat: (() => Promise<void>) | undefined;
   const server = app.listen(config.port, config.host);
   server.once('listening', () => {
     statusFeed.start();
-    stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram);
+    stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram, consultationRouters.maintain);
+    const setupWorkersEnabled = process.env.SETUP_WORKERS_ENABLED !== 'false';
+    const tracking = setupWorkersEnabled ? startSetupTracking(db, logger) : undefined;
+    stopTracking = tracking?.stop;
+    if (copilot.enabled) stopCopilotOnboarding = copilotModules?.[1].startCopilotOnboardingMaintenance(db, copilot, logger);
+    if (copilot.enabled && chatWorker) stopCopilotChat = chatWorker.startCopilotChatWorker(db, pool, copilot, logger, undefined,
+      { news: news.enabled ? news.feeds : [], calendar: calendar.enabled ? calendar.sources : [] },
+      tracking ? createSpotQuoteReader(tracking.readLatestTrade) : undefined);
     if (calendar.sync) stopCalendar = startCalendar(db, logger, calendar.sources, calendarReader(calendar.agent, calendar.fredApiKey), calendar.marketEvents);
     if (news.sync) stopNews = startNews(db, logger, news.feeds, newsReader(news.agent));
-    if (process.env.SETUP_WORKERS_ENABLED !== 'false') {
-      stopTracking = startSetupTracking(db, logger);
+    if (setupWorkersEnabled) {
       stopAnalysis = startSetupAnalysis(db, logger, process.env);
       stopTelegram = startSetupTelegram(db, pool, logger, telegram);
     }
@@ -97,7 +110,8 @@ function start() {
     if (shuttingDown) return;
     shuttingDown = true;
     statusFeed.stop();
-    const cleanup = Promise.all([stopCleanup?.(), stopTracking?.(), stopAnalysis?.(), stopTelegram?.(), stopCalendar?.(), stopNews?.()]);
+    const cleanup = Promise.all([stopCleanup?.(), stopTracking?.(), stopAnalysis?.(), stopTelegram?.(), stopCalendar?.(), stopNews?.(),
+      stopCopilotOnboarding?.(), stopCopilotChat?.()]);
     server.close(() => {
       void Promise.resolve(cleanup).then(() => pool.end()).catch(() => {
         logger.error('Failed to close PostgreSQL connections');
@@ -110,7 +124,7 @@ function start() {
 }
 
 try {
-  start();
+  await start();
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Backend could not start.');
   process.exitCode = 1;

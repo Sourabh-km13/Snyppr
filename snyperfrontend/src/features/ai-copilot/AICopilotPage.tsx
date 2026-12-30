@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef } from 'react';
 import { Sparkles, Mic, MessageSquare, AlertTriangle, RefreshCw, WifiOff, MicOff, Volume2, VolumeX, PhoneOff } from 'lucide-react';
+import { LogoMark } from '../../components/ui/Logo';
 import { VoiceOrb } from './components/VoiceOrb';
 import { VoiceSubtitle } from './components/VoiceSubtitle';
 import { ConversationView } from './components/ConversationView';
@@ -151,16 +152,11 @@ export default function AICopilotPage() {
       {/* ── Page Header ─────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between pb-4 flex-shrink-0">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[var(--brand-primary)] to-[var(--brand-vivid)] flex items-center justify-center shadow-lg shadow-[var(--brand-glow)] relative">
-            <Sparkles className="w-5 h-5 text-white" />
+          <div className="relative size-10 shrink-0" aria-hidden="true">
+            <LogoMark className="size-full object-contain" />
             <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[var(--color-success)] border-2 border-[var(--bg-base)]" />
           </div>
-          <div>
-            <h1 className="text-xl font-extrabold text-[var(--text-primary)] leading-tight">AI Copilot</h1>
-            <p className="text-[11px] font-semibold text-[var(--brand-primary)] tracking-wide">
-              Powered by Gemini · Your trading intelligence, always within reach
-            </p>
-          </div>
+          <h1 className="text-xl font-extrabold text-[var(--text-primary)] leading-tight">AI Copilot</h1>
         </div>
 
         <div className="flex items-center gap-3">

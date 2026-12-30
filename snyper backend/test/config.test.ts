@@ -31,6 +31,14 @@ test('loads configuration with local defaults', () => {
   });
 });
 
+test('binds Render web services to all interfaces with or without a copied local host', () => {
+  const env = { DATABASE_URL: databaseUrl, RENDER: 'true', RENDER_SERVICE_TYPE: 'web', PORT: '10000' };
+  assert.equal(readConfig(env).host, '0.0.0.0');
+  assert.equal(readConfig({ ...env, HOST: '127.0.0.1' }).host, '0.0.0.0');
+  assert.equal(readConfig(env).port, 10000);
+  assert.equal(readConfig({ ...env, RENDER_SERVICE_TYPE: 'worker' }).host, '127.0.0.1');
+});
+
 test('rejects invalid database URLs without including credentials in the error', () => {
   assert.throws(() => readConfig({}), { message: 'DATABASE_URL is required' });
   assert.throws(() => readConfig({ DATABASE_URL: 'https://user:secret@localhost/database' }), {
@@ -70,7 +78,7 @@ test('server reports a port conflict without announcing readiness or starting wo
         ...process.env, NODE_ENV: 'development', DATABASE_URL: databaseUrl,
         HOST: '127.0.0.1', PORT: String(address.port), LOG_LEVEL: 'info',
         APP_ORIGIN: 'http://127.0.0.1:5173', OTP_HMAC_SECRET: 'ab'.repeat(32),
-        ACCESS_TOKEN_SECRET: 'cd'.repeat(32), AUTH_EMAIL_PROVIDER: 'resend',
+        ACCESS_TOKEN_SECRET: 'cd'.repeat(32),
         AUTH_EMAIL_FROM: 'hello@example.test', RESEND_API_KEY: 'test-fixture',
         SETUP_WORKERS_ENABLED: 'false',
       },
@@ -92,7 +100,6 @@ test('auth configuration requires an exact secure origin and a dedicated OTP sec
     RESEND_API_KEY: 'test-fixture', AUTH_EMAIL_FROM: 'hello@example.test',
   };
   assert.equal(readAuthConfig(env).secureCookies, true);
-  assert.deepEqual(readAuthConfig(env).emailDelivery, { provider: 'resend', apiKey: env.RESEND_API_KEY });
   assert.deepEqual(readAuthConfig(env).allowedOrigins, [env.APP_ORIGIN]);
   assert.throws(() => readAuthConfig({ ...env, APP_ORIGIN: 'http://localhost:4000' }), /APP_ORIGIN/);
   assert.throws(() => readAuthConfig({ ...env, APP_ORIGIN: env.APP_ORIGIN + '/path' }), /APP_ORIGIN/);
@@ -106,14 +113,15 @@ test('auth configuration requires an exact secure origin and a dedicated OTP sec
     ['http://localhost:5173', 'http://127.0.0.1:5173']);
 });
 
-test('Gmail delivery uses the configured sender and app password', () => {
+test('email delivery requires a sender address and a Resend API key', () => {
   const env = {
     APP_ORIGIN: 'http://localhost:5173',
     OTP_HMAC_SECRET: 'ab'.repeat(32), ACCESS_TOKEN_SECRET: 'cd'.repeat(32),
-    AUTH_EMAIL_PROVIDER: 'gmail', AUTH_EMAIL_FROM: 'sender@gmail.com',
-    GOOGLE_APP_PASSWORD: 'abcd efgh ijkl mnop',
+    AUTH_EMAIL_FROM: ' sender@example.test ', RESEND_API_KEY: ' test-fixture ',
   };
-  assert.deepEqual(readAuthConfig(env).emailDelivery, { provider: 'gmail', appPassword: 'abcdefghijklmnop' });
-  assert.throws(() => readAuthConfig({ ...env, GOOGLE_APP_PASSWORD: 'invalid' }), /GOOGLE_APP_PASSWORD/);
-  assert.throws(() => readAuthConfig({ ...env, AUTH_EMAIL_FROM: 'sender@example.test' }), /AUTH_EMAIL_FROM/);
+  const config = readAuthConfig(env);
+  assert.equal(config.emailFrom, 'sender@example.test');
+  assert.equal(config.resendApiKey, 'test-fixture');
+  assert.throws(() => readAuthConfig({ ...env, RESEND_API_KEY: ' ' }), /RESEND_API_KEY/);
+  assert.throws(() => readAuthConfig({ ...env, AUTH_EMAIL_FROM: 'not-an-email' }), /AUTH_EMAIL_FROM/);
 });

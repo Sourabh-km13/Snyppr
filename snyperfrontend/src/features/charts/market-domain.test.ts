@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { epochMilliseconds, findMarket, isCandle, markets, mergeCandles, nextCandleTime, parseKlineRows, resolveInterval, sdkBar, sdkInterval, sdkSymbol, type Candle } from './market-domain.ts';
-import { persistErasedDrawings, personalDrawingState, preferenceKey, restorePersonalDrawings, validateLineTools } from './gocharting-persistence.ts';
+import { persistErasedDrawings, personalDrawingState, preferenceKey, readChartLayout, restorePersonalDrawings, validateLineTools, writeChartLayout } from './gocharting-persistence.ts';
 import type { ChartApi, LineToolsState } from './gocharting-loader.ts';
 
 const second = 1_700_000_000;
@@ -99,6 +99,34 @@ test('an explicit erase survives saved layout restoration and blocks legacy draw
     } as unknown as ChartApi;
     restorePersonalDrawings(api, key, userId, market);
     assert.deepEqual(drawings, { charts: { MAIN_CHART: { objects: {}, objectGroups: {} } } });
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
+
+test('legacy UTC chart displays migrate to IST without changing exchange time or layout data', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const storage = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  } });
+  try {
+    const key = preferenceKey('test-user', markets[0], 'chart');
+    const pane = (zone: string) => ({
+      settings: { zone, showCrosshairPlusIcon: false },
+      config: { settings: { zone } },
+      security: { timezone: 'Etc/UTC', exchange_info: { zone: 'Etc/UTC' } },
+      drawings: [{ x: second * 1000, y: 100 }],
+    });
+    const legacy = { version: 1, kind: 'gocharting-layout', charts: [pane('Etc/UTC'), pane('America/New_York'), null] };
+    storage.set(key + ':layout', JSON.stringify(legacy));
+    assert.deepEqual(readChartLayout(key), { ...legacy, charts: [pane('Asia/Kolkata'), pane('America/New_York'), null] });
+    assert.deepEqual(JSON.parse(storage.get(key + ':layout')!), legacy);
+
+    writeChartLayout(key, legacy);
+    assert.deepEqual(readChartLayout(key), legacy, 'A newly saved UTC choice must be preserved');
   } finally {
     if (original) Object.defineProperty(globalThis, 'localStorage', original);
     else Reflect.deleteProperty(globalThis, 'localStorage');

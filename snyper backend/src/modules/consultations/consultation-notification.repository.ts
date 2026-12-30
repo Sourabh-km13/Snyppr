@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.ts';
-import { consultationNotificationReads as reads, type consultationNotificationEvents } from '../../db/schemas/consultation-notification-reads.schema.ts';
+import { consultationNotificationReads as reads } from '../../db/schemas/consultation-notification-reads.schema.ts';
 import { consultations } from '../../db/schemas/consultations.schema.ts';
+import type { consultationNotificationEvents } from './consultation.constants.ts';
 import type { readPage } from '../admin/admin.validator.ts';
 
 type Event = typeof consultationNotificationEvents[number];
@@ -17,7 +18,11 @@ function ownedEvents(userId: string) {
     CROSS JOIN LATERAL (VALUES
       ('SCHEDULED', ${consultations.scheduledAt}, NULL::text),
       ('REJECTED', ${consultations.rejectedAt}, ${consultations.rejectionReason}),
-      ('CANCELLED', ${consultations.cancelledAt}, ${consultations.cancellationReason})
+      ('CANCELLED', ${consultations.cancelledAt}, ${consultations.cancellationReason}),
+      ('EXPIRED', ${consultations.expiredAt}, NULL::text),
+      ('COMPLETED', ${consultations.completedAt}, NULL::text),
+      ('DID_NOT_TAKE_PLACE', ${consultations.didNotTakePlaceAt}, ${consultations.didNotTakePlaceReason}),
+      ('UNVERIFIED', ${consultations.unverifiedAt}, NULL::text)
     ) AS activity(event, occurred_at, reason)
     WHERE ${consultations.userId} = ${userId} AND activity.occurred_at IS NOT NULL`;
 }

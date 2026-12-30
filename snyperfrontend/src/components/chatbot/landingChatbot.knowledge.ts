@@ -4,14 +4,13 @@ export const CHATBOT_LINKS = {
   about: { label: 'About Snyperr', to: '/about' },
   dashboard: { label: 'Open dashboard', to: '/dashboard' },
   copilot: { label: 'Open AI Copilot', to: '/ai-copilot' },
-  watchlist: { label: 'Open Watchlist', to: '/watchlist' },
+  performance: { label: 'Open Performance', to: '/performance' },
   news: { label: 'Open News', to: '/news' },
   calendar: { label: 'Open Calendar', to: '/calendar' },
   signup: { label: 'Create an account', to: '/signup' },
   sign_in: { label: 'Sign in', to: '/login' },
   password_reset: { label: 'Forgot password', to: '/forgot-password' },
   reset_form: { label: 'Enter reset code', to: '/reset-password' },
-  subscriptions: { label: 'Open Subscriptions', to: '/subscriptions' },
   profile: { label: 'Open Profile', to: '/profile' },
 } as const;
 
@@ -58,16 +57,16 @@ const ABOUT = 'snyperfrontend/src/features/landing/AboutPage.tsx';
 const PREVIEWS = 'snyperfrontend/README.md';
 const PLAN_NAMES = 'snyper backend/src/db/seeds/catalog.seed.ts';
 const SETUP_ACCESS = 'snyper backend/docs/TRADE_SETUPS.md#access-and-operations';
-const SUBSCRIPTIONS = 'snyperfrontend/src/features/subscriptions/SubscriptionsPage.tsx';
-const SUBSCRIPTION_OPTIONS = 'snyperfrontend/src/hooks/useSubscriptionsQuery.ts';
+const PROFILE = 'snyperfrontend/src/features/profile/ProfilePage.tsx';
+const LANDING = 'snyperfrontend/src/features/landing/LandingPage.tsx';
 const SCOPE = 'snyperfrontend/README.md#landing-chat';
-const DASHBOARD_SOURCE = 'snyperfrontend/src/hooks/usePredictionsQuery.ts';
+const DASHBOARD_SOURCE = 'snyperfrontend/src/features/dashboard/UserDashboardPage.tsx';
 
 const FREE_SETUP_CREDITS = 'Free comes with 20 setup credits for the lifetime of the account. A new check costs 3 credits, even if no setup is available. If it finds one, you unlock the full details. You can also browse closed setup summaries and revisit the details you unlocked.';
 const PLAN_COMPARISON = [
   FREE_SETUP_CREDITS,
   'Standard is the paid option described for individual traders. Premium is described for advanced market analysis. Both currently include full details for published setups, including archived setups, with no credits spent on checks while the plan is active.',
-  'Sign in and open Subscriptions to see the plan active on your account. When a paid term ends, the account returns to Free.',
+  'Sign in and open Profile to see the plan active on your account. When a paid term ends, the account returns to Free.',
 ] as const;
 
 export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> = {
@@ -114,7 +113,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     details: [
       'Charts and Performance: open trade setups to see their marked zones and reasoning, then review how closed setups played out.',
       'News and Calendar: follow headlines from the Fed, ECB and Bank of Canada, and check the economic calendar with forecasts and FX session hours.',
-      'AI Copilot, Watchlist and Telegram alerts: explore sample Copilot conversations, keep setups to review, and get a Telegram message when a new setup is published. Premium also includes private consultations.',
+      'AI Copilot and Telegram alerts: explore sample Copilot conversations and get a Telegram message when a new setup is published. Premium also includes private consultations.',
       'Everything is available from the signed-in workspace.',
     ],
     links: ['dashboard', 'news', 'calendar', 'copilot'],
@@ -173,13 +172,13 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   watchlist: {
     question: 'Where is the Watchlist?',
-    text: 'Sign in and open Watchlist to see the example setups marked for review. Watchlist uses preview data.',
-    links: ['watchlist'],
+    text: 'The Watchlist preview has been retired. Sign in and open Performance to review closed setups and their outcomes.',
+    links: ['performance'],
     suggestions: ['dashboard', 'features'],
     topic: 'product',
     aliases: ['watchlist', 'open watchlist'],
     tokenGroups: [['watchlist', 'where'], ['watchlist', 'open'], ['watchlist', 'preview'], ['watchlist', 'snyperr']],
-    sources: [ROUTES, 'snyperfrontend/src/features/watchlist/WatchlistPage.tsx', DASHBOARD_SOURCE],
+    sources: [ROUTES, 'snyperfrontend/src/features/performance/PerformancePage.tsx'],
   },
   chat_capabilities: {
     question: 'What can this chat help with?',
@@ -294,19 +293,19 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     aliases: ['profile', 'open profile', 'wheres profile'],
     phrases: ['wheres profile', 'open my profile', 'view my profile'],
     tokenGroups: [['profile', 'where'], ['profile', 'find'], ['registered', 'phone', 'see'], ['registered', 'email', 'see']],
-    sources: [ROUTES, 'snyperfrontend/src/features/profile/ProfilePage.tsx'],
+    sources: [ROUTES, PROFILE],
   },
   plans: {
     question: 'What plans does Snyperr have?',
     text: 'New Snyperr accounts start on Free. Standard and Premium are the two paid tiers.',
     details: PLAN_COMPARISON,
-    links: ['subscriptions'],
+    links: ['profile'],
     suggestions: ['plan_details', 'view_plan', 'free_plan'],
     topic: 'plans',
     aliases: ['plans', 'subscription tiers', 'snyperr plans', 'which plan is right for me'],
     phrases: ['snyperr plans', 'plan options', 'subscription tiers', 'available plans', 'subscription options'],
     tokenGroups: [['snyperr', 'plans'], ['snyperr', 'tiers'], ['plans', 'available'], ['subscription', 'options']],
-    sources: [AUTH_DECISIONS, PLAN_NAMES, SETUP_ACCESS, SUBSCRIPTIONS, ROUTES],
+    sources: [AUTH_DECISIONS, PLAN_NAMES, SETUP_ACCESS, PROFILE, ROUTES],
   },
   free_plan: {
     question: 'Can I start on the Free plan?',
@@ -323,9 +322,9 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   plan_details: {
     question: 'What are the prices and plan benefits?',
-    text: 'The plan screen shows example prices while checkout is pending. Trial terms and extra Premium benefits are unconfirmed.',
+    text: 'The homepage pricing section shows example prices while checkout is pending. Trial terms and extra Premium benefits are unconfirmed.',
     details: PLAN_COMPARISON,
-    links: ['subscriptions'],
+    links: ['profile'],
     suggestions: ['plans', 'free_plan', 'view_plan'],
     topic: 'plans',
     refines: ['plans'],
@@ -336,19 +335,19 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     ],
     phrases: ['plan benefits', 'subscription cost', 'premium include', 'standard include', 'premium plan include', 'standard plan include'],
     tokenGroups: [['snyperr', 'cost'], ['snyperr', 'price'], ['trial', 'snyperr'], ['plan', 'cost'], ['plans', 'price'], ['trial', 'price']],
-    sources: [AUTH_DECISIONS, PLAN_NAMES, SETUP_ACCESS, SUBSCRIPTIONS, SUBSCRIPTION_OPTIONS, ROUTES],
+    sources: [AUTH_DECISIONS, PLAN_NAMES, SETUP_ACCESS, PROFILE, LANDING, ROUTES],
   },
   view_plan: {
     question: 'Where can I view my plan?',
-    text: 'Sign in and open Subscriptions to view your current plan.',
+    text: 'Sign in and open Profile to view your current plan.',
     details: ['Plan changes are managed outside the app. Standard and Premium access applies while the paid term is active. When it expires, your account returns to Free.'],
-    links: ['subscriptions'],
+    links: ['profile'],
     suggestions: ['plans', 'sign_in'],
     topic: 'plans',
     aliases: ['where is subscriptions', 'open subscriptions', 'view my plan', 'how can i check my plan'],
     phrases: ['view my plan', 'check my plan', 'find my plan', 'open subscriptions', 'open the subscriptions', 'subscriptions page', 'see my tier', 'subs page'],
     tokenGroups: [['where', 'subscriptions'], ['see', 'my', 'plan'], ['view', 'current', 'subscription'], ['see', 'subscription', 'have'], ['my', 'plan', 'myself']],
-    sources: [ROUTES, AUTH_DECISIONS, SUBSCRIPTIONS],
+    sources: [ROUTES, AUTH_DECISIONS, PROFILE],
   },
   greeting: {
     question: 'Say hello',

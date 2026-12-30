@@ -6,9 +6,13 @@ The customer Charts route and both setup administration chart consumers share `f
 
 The supported catalog is the existing eight Binance Spot USDT pairs. The customer URL remains authoritative for `pair`, `interval`, `setup`, `alert` and explicit `archive` mode. Selecting a different pair clears incompatible setup context. Selecting a pair with a previously unlocked open setup automatically loads its authorized levels and analysis without spending credits. Admin Charts supports the same interval and focus controls, defaults to 1h, and preserves an unpublished draft across interval changes. A change of pair or page prompts before discarding edits. The native Compare control is disabled and symbol lookup remains constrained to the supported market catalog. There is no order-execution provider, broker, position, simulated order, or P&L integration.
 
+GoCharting defaults to Indian Standard Time (`Asia/Kolkata`) for the clock and time axis in customer and admin charts, including archives. Legacy layouts using the old UTC display default open in IST. The timezone control remains available, and new layout saves preserve the selected zone. Binance candle boundaries, exchange metadata, drawing timestamps, and archive cutoffs retain their existing UTC basis.
+
 ## Customer setup ticket
 
-The selected pair shows availability until the account explicitly unlocks the published signal. Unlocks cost three credits on Free and are included with eligible paid access. Wait uses the shared setup ticket with a yellow status card, approved AI analysis, and a table of marked ranges. Both chart providers show named zone boundaries. The production chart also shades the range. An authenticated status request follows published revisions, clearing the Wait card and zone overlays when the admin replaces or removes it. Each replacement requires its own unlock. Unlocked directional setups retain live tracking and remain openable in the archive.
+The selected pair uses the same **Find Setup** action before a check, regardless of whether a published signal is available. The result appears after the check. Unlocks cost three credits on Free and are included with eligible paid access. Wait uses the shared setup ticket with a yellow status card, approved AI analysis, and a table of marked ranges. GoCharting shows named zone boundaries. An authenticated status request follows published revisions, clearing the Wait card and zone overlays when the admin replaces or removes it. Each replacement requires its own unlock. Unlocked directional setups retain live tracking and remain openable in the archive.
+
+With local Vite running, `playwright-cli run-code --filename test/chart-setup-discovery.browser.js` checks this flow using browser-local API fixtures.
 
 During an API interruption, the customer and admin panels display the last confirmed status and retry their status reads after three and six seconds. If admin analysis fails, **Retry analysis** runs the same saved draft again. An overdue draft can also be retried or discarded from the same panel. A Groq rate limit shows when the manual action becomes available.
 
@@ -28,9 +32,9 @@ The customer setup ticket uses the approved snapshot and server events. Only the
 
 Use `analysis=details` to open the evidence, risk profile and trade journey, and `levels=hidden` to hide chart levels. Click, tap or activate a level with the keyboard to select it on the chart. The panel loads detailed analysis on first open. The trade journey presents recorded milestones and the current stage. Best, midpoint and worst entry comparisons are local scenarios. Gross break-even assumes one full target or stop exit. The optional size estimate divides the entered USDT budget by the stop distance plus fees at entry and stop using the entered per-side rate. These controls never update the setup, charge credits or submit orders.
 
-## Local SDK access
+## SDK access
 
-The official [Quick Start](https://gocharting.com/sdk/docs/tutorials/quick-start) documents a public demo CDN bundle and sample credential. The development-only lazy loader uses that exact option with ordinary SDK validation intact, and only on loopback hosts. The normal production build excludes the demo loader and uses the incumbent renderer until an authorized SDK distribution is ready. No `skipLicenseValidation`, private npm package copying, credential sharing, or unofficial bundle is used. Demo evaluation is separate from the project's later registered distribution under [Free Library Terms](https://gocharting.com/docs/documents/GoCharting-Free-Charting-Library-Terms.pdf). Do not use real customer accounts or send sensitive application data to a demo chart.
+The local development server can evaluate GoCharting's public demo SDK on a loopback host using seeded accounts. Hosted builds use the same public demo SDK by default, including the Vercel deployment. Set `VITE_GOCHARTING_DEMO=false` to require a licensed browser SDK URL and key instead. Those values are passed to the SDK by the shared chart component. Missing or invalid licensed configuration shows an unavailable state in the chart frame. [Deployment variables](../README.md#gocharting-setup)
 
 ## Responsibilities
 
@@ -40,19 +44,19 @@ The official [Quick Start](https://gocharting.com/sdk/docs/tutorials/quick-start
 | `binance-market-data.ts` | Public REST paging, bounded cache and coalescing, per-waiter cancellation, independent ticker and candle streams, shared subscriptions, reconnect/backoff and gap recovery. |
 | `market.ts` | React Query history and selected-pair feed state for all existing consumers. |
 | `gocharting-datafeed.ts` | SDK `resolveSymbol`, `onReady`, range history, restricted comparison search, native `subscribeBars`/`unsubscribeBars`, no live subscription in archives. |
-| `gocharting-loader.ts` | Official local demo script, single load promise, timeout/error recovery and narrow documented SDK API contract. |
-| `gocharting-startup.ts` | Bounded readiness probes and automatic retry budget before falling back. |
+| `gocharting-loader.ts` | Local demo and hosted SDK configuration, shared script load promise, timeout recovery and SDK API contract. |
+| `gocharting-startup.ts` | Bounded readiness probes and automatic retry budget before showing the unavailable state. |
 | `GoChartingChart.tsx` | Stable widget lifecycle, controlled primary symbol/timeframe, native controls, website-owned theme and toolbar actions, measured resizing, setup shapes and automatic layout persistence. |
 | `gocharting-persistence.ts` | Per-user, per-market storage, safe personal drawing filtering and import of existing levels/trends. |
 | `InstrumentControls.tsx` | Visible pair buttons, search dialog, favorites and recents, recognizable locally vendored coin marks, market quote. |
 
-Binance prices and timestamps are validated before chart display. App-domain timestamps use epoch seconds; SDK bars and shape time coordinates use milliseconds. The older chart uses the same domain values at its own renderer boundary. A closed setup's archive excludes a bucket whose final close occurs after the cutoff; the quote is honestly labeled a historical candle close. Ticker data and candle data have separate validity; a stale connection is not labeled live. No simulated tick path or fake market data is used.
+Binance prices and timestamps are validated before chart display. App-domain timestamps use epoch seconds; SDK bars and shape time coordinates use milliseconds. A closed setup's archive excludes a bucket whose final close occurs after the cutoff; the quote is labeled a historical candle close. Ticker data and candle data have separate validity; a stale connection is not labeled live. No simulated tick path or fake market data is used.
 
 ### Startup recovery and erase drawings
 
-The public SDK can report `onReady` before its primary chart store or `onDataLoaded` subscription is usable. Snyppr waits for the actual chart API and retries the readiness probe every 150 ms for up to six seconds following the callback. A widget that never reports ready has an 18-second deadline. The integration makes up to three widget/SDK initialization attempts, cleaning up each failed instance before showing the Lightweight Charts fallback. Successful history requests provide a secondary, market-and-timeframe-scoped signal when an early data-loaded event was missed. Market-feed errors remain visible in GoCharting with a retry action rather than immediately switching providers.
+The SDK can report `onReady` before its primary chart store or `onDataLoaded` subscription is usable. Snyppr retries the readiness probe every 50 ms for up to six seconds following the callback. A widget that never reports ready has an 18-second deadline. The integration makes up to three widget or SDK initialization attempts. After the final failure, the chart frame shows the error and **Retry chart** starts a fresh attempt. Successful history requests provide a secondary, market-and-timeframe-scoped signal when an early data-loaded event was missed. Market-feed errors appear with a retry action inside the GoCharting frame.
 
-The eraser in the chart header removes personal drawing objects (including annotations in other visible chart panes), not indicators, candle data, or authoritative published setup levels. An empty personal drawing snapshot replaces the previous snapshot for the current market and user, and migrated legacy marks/trends are removed. Existing local layout snapshots are refreshed when possible and saved personal drawings take precedence when a layout is restored. Other markets and users are unaffected. The incumbent renderer also provides erase drawings for its own personal mark and trend.
+The eraser in the chart header removes personal drawing objects (including annotations in other visible chart panes) and retains indicators, candle data, and published setup levels. An empty personal drawing snapshot replaces the previous snapshot for the current market and user, and migrated legacy marks/trends are removed. Existing local layout snapshots are refreshed when possible and saved personal drawings take precedence when a layout is restored. Other markets and users are unaffected.
 
 ### Customer focus mode and theme ownership
 
@@ -74,7 +78,7 @@ The customer panel shows status, direction and prices first. The entry, targets 
 
 Preview and Generate analysis validate the complete price setup. A long requires the stop below the entry low, TP1 above the entry high, and TP2 above TP1. A short requires the stop above the entry high, TP1 below the entry low, and TP2 below TP1. Field messages identify the invalid price and the API also checks Binance tick size when preparing a setup.
 
-GoCharting pairs two green horizontal boundaries with one entry-zone label. Lightweight Charts adds a translucent fill between them. Both providers use a bold red stop, a bold dashed purple TP1 and a dotted purple TP2. The native SDK attaches text to its lines and reconciles drawings by ID on the main price pane. Rescaling uses the existing drawings. Changing a price replaces only that drawing, and personal annotations stay separate.
+GoCharting pairs purple horizontal entry boundaries with one entry-zone label and uses distinct greens for the targets and red for the stop. The native SDK attaches text to its lines and reconciles drawings by ID on the main price pane. Rescaling uses the existing drawings. Changing a price replaces only that drawing, and personal annotations stay separate.
 
 ## Analytical capability matrix
 
@@ -93,11 +97,11 @@ The documented GoCharting chart types, study library, drawing tools, chart setti
 
 References: [configuration](https://gocharting.com/sdk/docs/api/configuration), [chart API](https://gocharting.com/sdk/docs/api/chart), [datafeed](https://gocharting.com/sdk/docs/api/datafeed), [advanced features](https://gocharting.com/sdk/docs/tutorials/advanced-features), [official developer library](https://gocharting.com/developers/libraries), [Binance Spot API](https://developers.binance.com/en/docs/products/spot/rest-api).
 
-## Required browser gate before removing Lightweight Charts
+## Hosted SDK verification
 
 Use the real local app in both site themes at desktop 1440x900/1024x768, tablet 768x1024, mobile 390x844 and small/zoom stress. Exercise fast pair and interval switches, settings and available indicator/drawing controls, chart layouts, historical/replay navigation, outline visibility, keyboard/focus return, reduced motion, in-page focus mode, persistence, reconnect and missing history, both admin chart branches and paid/locked/archive setup links. In focus mode verify that the document never enters browser fullscreen, the selected coin controls stay visible, navigation and analysis are hidden, the volume and native timeline fit inside the host, and the same widget is retained. Confirm Compare and the SDK theme controls are absent, settings remain available, the drawing tools can still scroll, and the canvas follows the website theme after reload and restore. Inspect actual console/network and check live subscriptions and cleanup. Use only seeded disposable data and do not trigger real external alerts in tests.
 
-The incumbent renderer remains available until the full provider acceptance gate passes. The frontend test commands are `npm run test:charts` and `npm run test:workspace`; run them together with `npm run typecheck` and `npm run build`.
+Repeat the browser checks on the authorized host with the licensed SDK before the client walkthrough. Verify the configured build loads GoCharting and a failed SDK request leads to **Retry chart**. The frontend test commands are `npm run test:charts` and `npm run test:workspace`; run them together with `npm run typecheck` and `npm run build`.
 
 Focus-mode regression verification (12 December 2026): the actual local demo SDK was exercised with a seeded account at 1440×900, 1024×768, 768×1024, 390×844 and 320×640. Both website themes rendered the intended chart background. Expanded chart host and SDK dimensions matched, volume and scale controls fit, browser fullscreen remained inactive, and the widget instance survived the toggle. Escape returned focus, reduced-motion mode worked, Compare/theme controls and the redundant footer were absent, the clear action reported success, other settings remained accessible, and pair/route switching worked. Native SDK font-decoding warnings remained; the focused checks reported no page errors. This scoped verification does not replace the full provider acceptance gate or physical touch-device testing.
 

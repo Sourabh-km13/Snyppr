@@ -35,6 +35,16 @@ export function meetingTime(value: string | number | Date, timeZone: string) {
   return new Intl.DateTimeFormat('en-IN', { timeZone, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(value));
 }
 
+export function consultationDeadline(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat('en-IN', { timeZone, dateStyle: 'medium', timeStyle: 'medium' }).format(new Date(value));
+}
+
+export function requestAge(createdAt: string, serverTime: string) {
+  const minutes = Math.max(0, Math.floor((Date.parse(serverTime) - Date.parse(createdAt)) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+}
+
 export function meetingTimes(start: string, end: string, zone: string) {
   const overnight = localDay(Date.parse(start), zone) !== localDay(Date.parse(end), zone);
   return `${meetingTime(start, zone)} – ${overnight ? `${meetingDate(end, zone)}, ` : ''}${meetingTime(end, zone)}`;

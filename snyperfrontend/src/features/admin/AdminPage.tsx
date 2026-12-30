@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, CalendarDays, CandlestickChart, UsersRound } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { authenticatedRequest, loadAccount, useAuthStore } from '../../state/useAuthStore';
+import { getCopilotBootstrap } from '../../api/copilot';
 import { Button } from '@/components/workspace-ui/button';
 import { DialogHeading, WorkspaceDialog } from '@/components/workspace-ui/dialog';
 import { AnimatedContent } from '@/components/motion/AnimatedContent';
@@ -11,6 +12,7 @@ import { AnimatedTabs } from '@/components/motion/AnimatedTabs';
 import { notify } from '@/components/feedback/notify';
 import { Input } from '../../components/ui/Input';
 import { ConsultationError, ConsultationPagination, ConsultationSkeleton } from '../consultations/ConsultationUI';
+import { CopilotReview } from './CopilotReview';
 import './admin-dashboard.css';
 
 const AdminConsultationsPage = lazy(() => import('../consultations/AdminConsultationsPage'));
@@ -192,6 +194,8 @@ export default function AdminPage() {
   const accountId = useAuthStore(state => state.currentUser?.id);
   const canManageUsers = useAuthStore(state => Boolean(state.currentUser?.developmentAdmin));
   const [search] = useSearchParams();
+  const copilot = useQuery({ queryKey: ['admin', accountId, 'copilot-availability'], enabled: Boolean(accountId),
+    retry: false, queryFn: ({ signal }) => getCopilotBootstrap(signal) });
   const showConsultations = !canManageUsers || search.get('view') === 'consultations';
   const [navigation, setNavigation] = useState({ showConsultations, visited: showConsultations, revision: 0 });
   if (navigation.showConsultations !== showConsultations) {
@@ -218,6 +222,7 @@ export default function AdminPage() {
           </AnimatedContent>
         </Suspense>
       </Activity>}
+      {copilot.data?.chatEnabled && <CopilotReview userId={accountId} />}
     </div>
   </div>;
 }

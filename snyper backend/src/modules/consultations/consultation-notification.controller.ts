@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Database } from '../../db/client.ts';
-import { consultationNotificationEvents } from '../../db/schemas/consultation-notification-reads.schema.ts';
+import { consultationNotificationEvents } from './consultation.constants.ts';
 import { readPage } from '../admin/admin.validator.ts';
 import { AuthError } from '../auth/auth.errors.ts';
 import type { AuthenticatedHandler } from '../auth/auth.middleware.ts';

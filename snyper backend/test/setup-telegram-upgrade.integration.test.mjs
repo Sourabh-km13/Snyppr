@@ -32,10 +32,11 @@ test('a populated legacy database upgrades with quarantine, history and no verif
   }
   try {
     const migrations = readMigrationFiles({ migrationsFolder: fileURLToPath(new URL('../drizzle', import.meta.url)) });
-    const journal = JSON.parse(await readFile(new URL('../drizzle/meta/_journal.json', import.meta.url), 'utf8'));
-    const upgradeIndex = journal.entries.findIndex(({ tag }) => tag.endsWith('_setup_telegram_verification'));
-    assert.ok(upgradeIndex > 0, 'Telegram verification migration is in the journal');
-    for (const migration of migrations.slice(0, upgradeIndex)) await apply(migration);
+    const { entries } = JSON.parse(await readFile(new URL('../drizzle/meta/_journal.json', import.meta.url), 'utf8'));
+    const legacy = entries.findIndex(entry => entry.tag === '0016_market_news');
+    const verification = entries.findIndex(entry => entry.tag.endsWith('_setup_telegram_verification'));
+    assert.ok(legacy >= 0 && verification > legacy);
+    for (const migration of migrations.slice(0, legacy + 1)) await apply(migration);
     await seedCatalogs(db);
     const actors = await db.insert(users).values(Array.from({ length: 3 }, (_, index) => ({
       email: 'upgrade-' + index + '@example.test', fullName: 'Upgrade fixture', roleCode: 'USER',
@@ -54,7 +55,7 @@ test('a populated legacy database upgrades with quarantine, history and no verif
       await pool.query('insert into setup_telegram_alerts(setup_id,user_id,recipient_chat_id,state) values($1,$2,$3,$4)',
         [setupId, actors[index].id, index + 987000, state]);
     }
-    await apply(migrations[upgradeIndex]);
+    for (const migration of migrations.slice(legacy + 1, verification + 1)) await apply(migration);
     const { rows: alerts } = await pool.query('select state, recipient_chat_id from setup_telegram_alerts order by state');
     assert.deepEqual(alerts, ['SENT', 'SUPPRESSED', 'UNCERTAIN'].map(state => ({ state, recipient_chat_id: null })));
     const { rows: links } = await pool.query('select generation, link_hash, reachable, enabled from setup_telegram_links');

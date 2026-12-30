@@ -21,16 +21,27 @@ Before running `npm run dev`, set these values in the local `.env` file.
 - `APP_ORIGIN` is the exact browser origin, without a trailing slash. In HTTP development on `127.0.0.1` or `localhost`, both hosts are accepted on the configured port. Vite forwards `/api/v1` to Express on port `4000`. Production requires HTTPS.
 - `OTP_HMAC_SECRET` is a dedicated 32-byte secret in hexadecimal. Generate it locally with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
 - `ACCESS_TOKEN_SECRET` is a separate 32-byte secret in hexadecimal for signing access JWTs. Run the same generation command again for this value.
-- `AUTH_EMAIL_PROVIDER` defaults to `resend`. Set `AUTH_EMAIL_FROM` to your verified sender and set `RESEND_API_KEY`. [Resend setup](https://resend.com/docs/send-with-nodejs)
-- Set `AUTH_EMAIL_PROVIDER=gmail` to send through Gmail SMTP. Set `AUTH_EMAIL_FROM` to the Gmail address that owns `GOOGLE_APP_PASSWORD`. [Google App Password setup](https://support.google.com/accounts/answer/185833)
+- Set `AUTH_EMAIL_FROM` to an address on your verified Resend domain and set `RESEND_API_KEY` to a key with sending access for that domain. These settings cover signup, password reset, and consultation emails. [Resend setup](https://resend.com/docs/send-with-nodejs)
 
 The default health endpoint is `http://127.0.0.1:4000/health`. It returns `200` when PostgreSQL responds and `503` when the database is unavailable. The Compose credentials and loopback ports in `.env.example` are for local development and testing.
+
+## Render web service
+
+Set the root directory to `snyper backend`, build with `npm ci --include=dev && npm run build`, and start with `npm start`. Use Node.js 24 and set the health check path to `/health`. The API recognizes Render web services from `RENDER` and `RENDER_SERVICE_TYPE`, binds to `0.0.0.0`, and uses Render's `PORT`. On older builds, set `HOST=0.0.0.0` explicitly. [Render port binding](https://render.com/docs/web-services#port-binding)
+
+Before deploying the Resend-only backend, set `AUTH_EMAIL_FROM=no-reply@snyprr.in` and add the production `RESEND_API_KEY` in the web service's Environment settings. Remove the obsolete `AUTH_EMAIL_PROVIDER` and `GOOGLE_APP_PASSWORD` variables for that deployment. After deployment, request a signup code for a fresh test address and a password reset code for an existing test account. Confirm receipt in the inbox and check sending status in Resend. [Render environment variables](https://render.com/docs/configure-environment-variables)
+
+For Co-pilot structured replies, apply the reply-presentation migration to the database used by Render and confirm the live service includes the updated Co-pilot code. The migration adds storage for `presentation`, and the running API populates it on new replies that carry structured blocks. Existing replies without `presentation` remain text-only.
+
+Before deploying the Co-pilot continuity update, run `npm run db:migrate` against Render's PostgreSQL database. Migration `0028_copilot_care_continuity` adds the nullable `copilot_chats.care_pending_until` column. Existing chats require no backfill, and the previous backend can run with the new column while the deploy rolls out. The build and start commands do not apply migrations.
 
 ## Migrations and seeds
 
 For a schema change, update the corresponding table file under `src/db/schemas/` and run `npm run db:generate -- --name=describe_change`. Review the generated SQL and include it with the Drizzle metadata when committing the change. Apply committed migrations with `npm run db:migrate`. The custom overlap migration uses PostgreSQL's `btree_gist` extension. The database migration account needs permission to install it. [Drizzle migrations](https://orm.drizzle.team/docs/migrations)
 
 `npm run db:seed` inserts missing roles, plans and reference features. The `economic_calendar` and `market_news` features are enabled for FREE, STANDARD and PREMIUM. `ONE_ON_ONE_CONSULTATION` is enabled for PREMIUM. The seed preserves existing catalog values and can be rerun. See [Consultation API and operations](docs/CONSULTATIONS.md).
+
+Use `npm run admin:provision -- --create` from a local operator shell to create the first hosted administrator directly in PostgreSQL. It prints the account ID for backend configuration. The hosted demo administrator signs in with email and password at `/login`. [Administrator setup](docs/AUTH.md#production-charts-administrator)
 
 Calendar reads and polling default to disabled. After migration and seed, configure the publisher list and a public organisation contact URL. Add `fred` and set `FRED_API_KEY` to enable U.S. CPI and Employment Situation schedules. Their figures come from BLS API v1. Use `npm run calendar:sync` for a bounded initial import. See [Calendar configuration, coverage and API](docs/CALENDAR.md) before enabling reads.
 
@@ -47,6 +58,36 @@ The same command adds six fictional accounts for testing. The addresses are `dem
 ## Backend structure
 
 Business domains live under `src/modules/`. Routes compose HTTP middleware, controllers handle requests and responses, services coordinate business rules and transactions, and repositories contain database queries. Database definitions live under `src/db/schemas/`, with reference and development seeds under `src/db/seeds/`. The email module contains provider adapters, and auth formats its signup and recovery messages. [Engineering conventions](AGENTS.md)
+
+## Co-pilot foundation
+
+Co-pilot is disabled by default. To run it locally, use a dedicated development database and Node 24. Apply `npm run db:migrate`, run `npm run db:seed` for the plan catalog, and run `npm run db:setup:copilot-checkpoints` before starting the API. The checkpoint command is rerunnable and uses the separate `copilot_checkpoints` schema.
+
+In the local backend `.env`, set `COPILOT_ENABLED=true`, `COPILOT_CHAT_ENABLED=true`, a dedicated non-production `GROQ_COPILOT_API_KEY`, and the staged `GROQ_MODEL_MAIN=openai/gpt-oss-120b` and `GROQ_MODEL_FAST=openai/gpt-oss-20b` values. Restart the backend and sign in to `/ai-copilot`. Use synthetic inputs with the staging project. Set `COPILOT_CHAT_ENABLED=false` to suspend conversation generation while keeping profile, export and wallet access available.
+
+Paid plans receive 1,000 included credits each UTC month by default. Configure `COPILOT_MONTHLY_PAID_CREDITS` and `COPILOT_PAID_PLAN_CODES` (defaults to `STANDARD,PREMIUM`). Included credits expire at month-end and are spent before staff grants. The server holds one credit during a turn, settles it only for a completed teaching reply, and releases holds on failed, refused or stopped turns. Authorized administrators can grant credits by exact account email in the Co-pilot review panel. Online recharge requires the client's checkout provider and commercial terms.
+
+The worker keeps one in-flight reply per account and enforces a six-per-minute limit and a rolling `COPILOT_MAX_DAILY_TURNS` limit (default 60). Chats cap at 30 messages from the user or 150,000 measured generation tokens by default. `COPILOT_MAX_TURNS`, `COPILOT_MAX_CHAT_TOKENS` and `COPILOT_COMPACTION_TOKENS` govern these limits and when older history is summarized. Status events are streamed immediately. Generated text is buffered and published only after moderation.
+
+Integration tests use the disposable `db-test` service and a synthetic Graph and provider fixture. The GitHub backend workflow requires no Groq secrets. [Co-pilot authentication contract](docs/AUTH.md#co-pilot-foundation) · [Phase plan](../docs/06-plan.md)
+
+Signup offers optional setup, and active accounts can resume in Co-pilot. Saving a step updates its revision and expiry. Completion unlocks chat when chat is enabled. Profile deletion clears drafts, chat content, journal records and saved coaching preferences. The financial ledger retains credit events without chat content.
+
+`COPILOT_PROFILE_NOTES_ENABLED` defaults to `false`. Enable it only for a deployment with approved AI data-processing controls. When both the flag and a user's separate consent are present, the onboarding maintenance loop generates a note from a small set of structured answers. The worker checks the current revision and lease before publishing its result. Expired drafts are removed by the maintenance loop while the feature is enabled.
+
+Set `COPILOT_LEARNING_ENABLED=true` to offer an optional user-confirmed coaching focus across chats. Co-pilot uses the current saved focus only after explicit consent. Withdrawing consent removes it immediately from the stored profile preferences.
+
+The conversation graph routes contextual intent to teaching notes, deterministic calculators and public research tools. It does not read the trading journal or Watchlist for answers. The legacy journal API remains available for existing integrations during retirement. Trade comparisons use only explicit user-supplied details and compatible public data. Co-pilot cannot read an exchange account or report actual holdings, orders or P&L.
+
+Supported assets default to a 4-hour Binance Spot snapshot when the user omits a timeframe. A current-price request prefers a recent validated public trade from the existing setup tracker's WebSocket and uses Binance REST when that feed is disabled, disconnected or too old. Candle context comes separately from completed Binance candles. Two seven-candle windows define the observed structure, and the mean of 14 true ranges uses the preceding close of each candle. Both require sufficient contiguous candles. The graph publishes timestamps and available evidence without substituting a candle close for a live quote.
+
+Technical requests can show simple 14-period RSI and a 20-candle moving average when enough contiguous candles are present. A comparison request can read up to three explicit timeframes. The worker reuses a validated public candle snapshot for at most eight seconds and expires it at the next candle boundary. Model-stage counts, public tool reads, invalid optional presentations, generation tokens, and first-token time are logged without conversation content.
+
+`NEWS_ENABLED` and `CALENDAR_ENABLED` enable Co-pilot reads from configured and entitled official feeds. Requests can narrow the news lookback or calendar window. Calendar results can show scheduled times in IST, while an event with only a publisher date keeps that date and indicates that the time is unavailable. Headlines and event schedules provide context without establishing that an event caused a price move. The graph streams progress and publishes only approved or deterministic text and validated reply components.
+
+Use `COPILOT_LIVE_STAGING=true` with `node scripts/check-copilot-live.ts <case> <shared-run-log.jsonl>` for synthetic non-production checks. Run cases sequentially with the same log. Failed runs and reruns count toward the ten-answer cap. Run `position`, `position_futures`, then `position_followup` to use the preceding replies from that log. The log records provider statuses, per-call tokens when available, answer and observed latency. Generation fallbacks are disabled in this verification script to avoid uncounted provider retries.
+
+Original principle notes work with local keyword retrieval out of the box. For semantic retrieval, provision pgvector and an approved local embedding runtime first, set `COPILOT_EMBEDDING_MODEL` and optionally `COPILOT_EMBEDDING_ORIGIN`, then run `npm run db:setup:copilot-knowledge` using the migration role. The endpoint must be loopback and the model must return 768-dimensional vectors. Only original teaching notes go into the vector index. Query vectors are computed locally and discarded. The worker uses the keyword path when the optional index is unavailable. [Ollama embedding API](https://docs.ollama.com/api/embed) · [pgvector](https://github.com/pgvector/pgvector)
 
 ## Verification
 

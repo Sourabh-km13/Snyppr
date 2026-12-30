@@ -3,7 +3,7 @@ import { authenticatedRequest, useAuthStore } from '@/state/useAuthStore';
 
 export type ConsultationNotification = {
   consultationId: string;
-  event: 'SCHEDULED' | 'REJECTED' | 'CANCELLED';
+  event: 'SCHEDULED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED' | 'COMPLETED' | 'DID_NOT_TAKE_PLACE' | 'UNVERIFIED';
   createdAt: string;
   startAt: string | null;
   reason: string | null;

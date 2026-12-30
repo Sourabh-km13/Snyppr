@@ -1,14 +1,16 @@
-import { and, eq, lt, lte } from 'drizzle-orm';
+import { and, eq, gt, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Database } from '../../db/client.ts';
 import { consultationEmails } from '../../db/schemas/consultation-emails.schema.ts';
 import { consultations } from '../../db/schemas/consultations.schema.ts';
 import { AuthError } from '../auth/auth.errors.ts';
+import { consultationNotificationEvents } from './consultation.constants.ts';
 import type { createConsultationEmail } from './consultation.email.ts';
-import { consultationNow, hasMeetingConflict, readAdminConsultation, readOwnedConsultation } from './consultation.repository.ts';
+import { consultationNow, hasMeetingConflict, outcomeDeadline, readAdminConsultation, readOwnedConsultation, requestDeadline } from './consultation.repository.ts';
+import { reconcileConsultationDeadlines } from './consultation-lifecycle.ts';
 import type { ScheduleInput } from './consultation.validator.ts';
 
-type Operation = { kind: 'schedule'; input: ScheduleInput } | { kind: 'reject' | 'cancel'; reason: string } | { kind: 'complete' };
+type Operation = { kind: 'schedule'; input: ScheduleInput } | { kind: 'reject' | 'cancel' | 'did-not-take-place'; reason: string } | { kind: 'complete' };
 type ConsultationUpdate = PgUpdateSetSource<typeof consultations>;
 const notFound = () => new AuthError(404, 'CONSULTATION_NOT_FOUND', 'Consultation not found.');
 const conflict = () => new AuthError(409, 'MEETING_CONFLICT', 'This time overlaps another meeting. Choose a different time.');
@@ -24,7 +26,8 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
   async function create(userId: string, userNote?: string) {
     try {
       return await db.transaction(async tx => {
-        const [created] = await tx.insert(consultations).values({ userId, userNote: userNote || null }).returning({ id: consultations.id });
+        await reconcileConsultationDeadlines(tx, userId);
+        const [created] = await tx.insert(consultations).values({ userId, userNote: userNote || null, createdAt: consultationNow, updatedAt: consultationNow }).returning({ id: consultations.id });
         return (await readOwnedConsultation(tx, userId, created!.id))!;
       });
     } catch (error) {
@@ -37,45 +40,57 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
 
   async function process(id: string, adminId: string, operation: Operation) {
     const record = await db.transaction(async tx => {
-      const before = operation.kind === 'schedule' || operation.kind === 'reject' ? 'REQUESTED' : 'SCHEDULED';
+      if (operation.kind === 'schedule') {
+        // Serialize checks against the shared calendar so concurrent inserts cannot wait on each other.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('consultation-calendar'), 0)`);
+      }
       const target = eq(consultations.id, id);
       const [current] = await tx.select({ status: consultations.status }).from(consultations).where(target).for('update');
       if (!current) throw notFound();
-      if (current.status !== before) throw invalidTransition();
       const changes: ConsultationUpdate = { adminId, updatedAt: consultationNow };
-      let timeGuard;
+      const requestOpen = and(eq(consultations.status, 'REQUESTED'), gt(requestDeadline, consultationNow));
+      const meetingOpen = and(eq(consultations.status, 'SCHEDULED'), gt(consultations.endAt, consultationNow));
+      const meetingReviewable = and(inArray(consultations.status, ['SCHEDULED', 'AWAITING_OUTCOME']),
+        lte(consultations.endAt, consultationNow), gt(outcomeDeadline, consultationNow));
+      let guard;
       if (operation.kind === 'schedule') {
         const { startAt, durationMinutes, meetingUrl } = operation.input;
-        if (+startAt <= Date.now()) throw startInPast();
+        const [clock] = await tx.select({
+          requestOpen: sql<boolean>`${requestOpen}`, future: sql<boolean>`${consultationNow} < ${startAt.toISOString()}::timestamptz`,
+        }).from(consultations).where(target);
+        if (!clock?.requestOpen) throw invalidTransition();
+        if (!clock.future) throw startInPast();
         const endAt = new Date(+startAt + durationMinutes * 60_000);
         if (await hasMeetingConflict(tx, startAt, endAt)) throw conflict();
         Object.assign(changes, { status: 'SCHEDULED', startAt, durationMinutes, meetingUrl, endAt, scheduledAt: consultationNow });
-        timeGuard = lt(consultationNow, startAt.toISOString());
+        guard = and(requestOpen, lt(consultationNow, startAt.toISOString()));
       } else if (operation.kind === 'reject') {
+        guard = requestOpen;
         Object.assign(changes, { status: 'REJECTED', rejectedAt: consultationNow, rejectionReason: operation.reason });
       } else if (operation.kind === 'cancel') {
+        guard = meetingOpen;
         Object.assign(changes, { status: 'CANCELLED', cancelledAt: consultationNow, cancellationReason: operation.reason });
       } else {
-        Object.assign(changes, { status: 'COMPLETED', completedAt: consultationNow });
-        timeGuard = lte(consultations.endAt, consultationNow);
+        guard = meetingReviewable;
+        if (operation.kind === 'complete') Object.assign(changes, { status: 'COMPLETED', completedAt: consultationNow });
+        else Object.assign(changes, { status: 'DID_NOT_TAKE_PLACE', didNotTakePlaceAt: consultationNow, didNotTakePlaceReason: operation.reason });
       }
 
-      const [updated] = await tx.update(consultations).set(changes).where(and(target, eq(consultations.status, before), timeGuard))
-        .returning({ status: consultations.status });
+      const [updated] = await tx.update(consultations).set(changes).where(and(target, guard)).returning({ status: consultations.status });
       if (!updated) {
-        if (operation.kind === 'complete') throw new AuthError(409, 'MEETING_NOT_ENDED', 'Confirm completion after the meeting ends.');
-        if (operation.kind === 'schedule') throw startInPast();
+        if (current.status === 'SCHEDULED' && (operation.kind === 'complete' || operation.kind === 'did-not-take-place')) {
+          const [stillOpen] = await tx.select({ id: consultations.id }).from(consultations).where(and(target, meetingOpen));
+          if (stillOpen) throw new AuthError(409, 'MEETING_NOT_ENDED', 'Record the outcome after the meeting ends.');
+        }
         throw invalidTransition();
       }
-      if (updated.status === 'SCHEDULED' || updated.status === 'REJECTED' || updated.status === 'CANCELLED') {
-        await tx.insert(consultationEmails).values({ consultationId: id, event: updated.status });
-      }
+      const event = consultationNotificationEvents.find(candidate => candidate === updated.status);
+      if (event) await tx.insert(consultationEmails).values({ consultationId: id, event });
       return (await readAdminConsultation(tx, id))!;
     }).catch(error => {
       if (violates(error, 'consultations_no_overlap')) throw conflict();
       throw error;
     });
-    if (operation.kind === 'complete') return record;
     try {
       await deliver(record);
       return (await readAdminConsultation(db, id)) ?? record;

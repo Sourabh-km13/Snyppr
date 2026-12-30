@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Settings, LogOut, Menu, UserCircle,
-  CreditCard, Newspaper, Sparkles
+  Newspaper, Sparkles
 } from 'lucide-react';
 import { useAuthStore } from '../state/useAuthStore';
 import { useUIStore } from '../state/useUIStore';
@@ -19,7 +19,6 @@ const navItems: NavItem[] = [
   { label: 'Dashboard', path: '/dashboard', icon: <LayoutDashboard className="w-5 h-5" /> },
   { label: 'AI Copilot', path: '/ai-copilot', icon: <Sparkles className="w-5 h-5" /> },
   { label: 'News', path: '/news', icon: <Newspaper className="w-5 h-5" /> },
-  { label: 'Subscriptions', path: '/subscriptions', icon: <CreditCard className="w-5 h-5" /> },
 ];
 
 export const Sidebar: React.FC = () => {

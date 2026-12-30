@@ -44,7 +44,7 @@ export function createConsultationController(db: Database, service: ReturnType<t
       { kind: 'schedule', input: parse(scheduleBody, req.body) });
     res.json({ consultation });
   };
-  const decide = (kind: 'reject' | 'cancel'): AuthenticatedHandler => async (req, res) => {
+  const decide = (kind: 'reject' | 'cancel' | 'did-not-take-place'): AuthenticatedHandler => async (req, res) => {
     const { reason } = parse(reasonBody, req.body);
     const consultation = await service.process(readConsultationId(req.params.id), res.locals.auth.userId, { kind, reason });
     res.json({ consultation });

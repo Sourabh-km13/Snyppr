@@ -23,6 +23,10 @@ Use motion to connect an action with its result, show where a panel came from, o
 
 ## Shared APIs
 
+`FlowingCarousel` provides a continuously looping collection with pointer and touch dragging, velocity-based deceleration, keyboard arrows, optional Previous/Next controls and a pause button. Pass `label` and card children; `speed` (pixels per second), `direction`, `gap` (pixels), `dragSensitivity`, `inertia` (seconds), `pauseOnHover`, `hoverEffect`, and `showControls` configure its behavior. Only the first set of cards is exposed to assistive technology; repeated sets are inert. Reduced motion disables the loop and provides native horizontal scrolling. Keep card content usable without relying on drag, and avoid duplicate interactive IDs in repeated content.
+
+`EditorialHeading` uses the homepage's `mission-mask` line treatment. Provide an `as` heading level, `lines`, and an optional `className`; include the homepage reveal styles when using it. The component reveals once on entry and respects reduced motion.
+
 | API | Use |
 | --- | --- |
 | `AnimatedTabs` | Pass `label`, `value`, `items`, and `onValueChange` for local tabs. Each item takes `value`, `label`, optional `icon`, `count`, and `disabled`. Use `variant="pill"`, `"underline"`, or `"segmented"`. For routes, pass `kind="navigation"` and `to` on each item. For a setting such as duration or calendar view, use `kind="choice"`. |
@@ -86,3 +90,9 @@ Avoid page-scale movement, confetti, shaking errors, `transition: all`, row stag
 `useReducedMotion()` subscribes to `prefers-reduced-motion`, including in-session changes. CSS uses the same preference. Shared components skip content reveals and decorative position or scale changes. Counts snap to their confirmed values, charts render immediately, and loading, error and success remain available as text. Test the path with keyboard navigation, both themes, narrow and wide viewports, and both motion preferences.
 
 Before adding a pattern, check the workspace primitives and presets. If several features need the same behavior, extend the nearest existing shared component or preset, use a named duration and easing, and document its API and a concrete example here. Add a focused regression check for functional behavior, and verify the actual interaction in a browser. Run `npm run test:motion`, `npm run typecheck`, and `npm run build` from `snyperfrontend`.
+
+## Public page interactions
+
+- `RisingArc` displays equal-height siblings along a diagonal curve. Pass one card per child and an integer `position`. Increment or decrement the position across wraparound so an interrupted transition can continue from its displayed position. The caller owns navigation, accessible names, announcements, and the active card's `aria-hidden` state. The component uses the shared 400ms timing and settles immediately under reduced motion.
+- `SettleArticle` accepts normal article props and a zero-based `order`. On first entry each article settles by 10px and one degree over the shared slow duration. The optional order offsets each entrance by 40ms. Content remains readable throughout and reduced motion uses the final position.
+- For a pointer-responsive icon, attach `magneticPointer` to the link's `onPointerMove`, and `resetMagnet` to `onPointerLeave` and `onPointerCancel`. Place `magnetic-icon` on its decorative child. The link stays stationary and the child travels up to 3px per axis with a fine pointer. Keep the normal focus indicator on the link.

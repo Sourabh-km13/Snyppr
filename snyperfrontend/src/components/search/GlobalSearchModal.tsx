@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowUpRight, Bell, Bookmark, CalendarDays, CandlestickChart, ChartNoAxesCombined, CreditCard, FileText, House, LifeBuoy, MessagesSquare, Newspaper, Search, Settings2, UserRound, UsersRound, X } from 'lucide-react';
+import { ArrowUpRight, Bell, CalendarDays, CandlestickChart, ChartNoAxesCombined, FileText, House, LifeBuoy, MessagesSquare, Newspaper, Search, Settings2, UserRound, X } from 'lucide-react';
 import { useUIStore } from '../../state/useUIStore';
 import { Button } from '@/components/workspace-ui/button';
 import { quickSearchPages, searchPages } from './searchPages';
 
 const icons = {
   '/': House, '/dashboard': CandlestickChart, '/performance': ChartNoAxesCombined,
-  '/ai-copilot': MessagesSquare, '/watchlist': Bookmark, '/calendar': CalendarDays,
-  '/news': Newspaper, '/traders': UsersRound, '/subscriptions': CreditCard,
+  '/ai-copilot': MessagesSquare, '/calendar': CalendarDays,
+  '/news': Newspaper,
   '/profile': UserRound, '/settings': Settings2, '/notifications': Bell, '/contact': LifeBuoy,
 };
 

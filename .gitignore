@@ -7,6 +7,10 @@
 /scratchpad/
 /.agents/
 
+# Local frontend agent tooling
+/snyperfrontend/.agents/skills/
+/snyperfrontend/.codex/
+
 # Legacy source retained locally
 /tradebeast (4)/
 

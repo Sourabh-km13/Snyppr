@@ -1,0 +1,21 @@
+# India virtual digital assets · draft knowledge note
+
+Last source verification · 19 December 2026<br>
+Jurisdiction · India<br>
+Tax years · Tax Year 2026–27 onward for the 2025 Act discussion, subject to re-verification<br>
+Publication status · Pending tax counsel review and approval
+
+## Concept and scope
+
+India has specific income tax and withholding rules for covered transfers of virtual digital assets (VDAs). A separate transaction reporting framework applies to prescribed reporting entities. Product labels such as perpetuals, staking, yield or DeFi do not settle how a transaction should be classified. The Co-pilot should direct questions about a user's case to an Indian chartered accountant or other qualified tax professional.
+
+- **Income.** Under the Income-tax Act, 2025, §194(1) table item 4 specifies a 30% base income-tax rate for income from the transfer of a covered VDA. The table allows acquisition cost where applicable, excludes other expenditure/allowances and rules out loss set-off and carryforward under that item. Applicable surcharge and cess are separate from the base rate and must be confirmed for the relevant year and facts. [Section 194](https://wm.incometaxindia.gov.in/w/section-194-78) · [2025 Act as amended by Finance Act 2026](https://www.incometaxindia.gov.in/documents/d/guest/income_tax_act_2025_as_amended_by_fa_act_2026-pdf)
+- **Withholding (TDS).** For covered consideration paid to a resident, §393(1) table item 8(vi) provides 1% TDS on consideration, subject to its exceptions. The aggregate tax-year exception in §393(4), table item 12, is ₹50,000 for qualifying individual/HUF payers and ₹10,000 for other payers. Tax is generally withheld at the earlier of credit or payment. Applicability can depend on residency, payer category and consideration form. TDS and income tax are different calculations. [Income Tax Department TDS table](https://www.incometaxindia.gov.in/hi/w/tds-rates) · [Notified Act](https://egazette.gov.in/WriteReadData/2025/261003.pdf#page=409)
+- **Reporting.** Taxpayer reporting is period-specific. The Income Tax Department's earlier ITR-2/3 instructions describe transaction-wise Schedule VDA reporting. For the 2026–27 tax year the Department’s Form 141 guide confirms Schedule D for specified individual/HUF VDA withholding, and Form 142 addresses qualifying exchanges under the current rules. Confirm the precise return form and schedule for 2026–27 once available before any product copy references it. Separately, §509 and Rule 243 address reporting by prescribed crypto-asset service providers. [ITR-2 FAQ](https://www.incometax.gov.in/iec/foportal/help/FileITR-2Online-FAQ) · [Form 141](https://www.incometax.gov.in/iec/foportal/help/all-topics/e-filing-services/form-141-challan-cum-statement-deduction-tax-us-3931-UM) · [Form 142](https://www.incometax.gov.in/iec/foportal/newformpage/forms/form142-um) · [Section 509](https://www.incometaxindia.gov.in/documents/d/guest/income_tax_act_2025_as_amended_by_fa_act_2026-pdf#page=568) · [Rule 243](https://www.incometaxindia.gov.in/documents/d/guest/en-notified-it-rules-2026-20-03-2026-pdf#page=220)
+- **Tax-year boundary.** The Income-tax Act, 2025 applies from 1 April 2026. Earlier periods may refer to sections 115BBH and 194S of the Income-tax Act, 1961. Check the tax year before choosing a source. [Income Tax Department transition guidance](https://www.incometax.gov.in/iec/foportal/help/all-topics/e-filing-services/tds-compliance) · [Earlier ITR guidance](https://www.incometax.gov.in/iec/foportal/help/FileITR-2Online-FAQ)
+
+**Illustrative distinction:** A hypothetical covered transfer can involve withholding on its consideration even when the realized gain is small. Do not infer the user’s gain, final liability or filing method from the amount withheld.
+
+**Suggested reader-facing wording:** “These are general India VDA rules. What applies to you depends on the tax year and the transaction. Ask an Indian tax professional how to classify and report your situation.”
+
+Review quarterly, before publication, and when an Act, rule, form, filing year or regulator update changes scope. Keep effective dates and source revisions in the knowledge index. When a source is missing, outdated or outside the approved year, show the general referral text and withhold transaction-specific interpretation.

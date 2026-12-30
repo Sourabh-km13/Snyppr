@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../state/useAuthStore';
 
 const plans = {
-  FREE: { name: 'Free', note: 'Starter access with 20 setup credits.', action: 'Compare plans' },
-  STANDARD: { name: 'Standard', note: 'Full details for published setups, with no credits spent on checks.', action: 'View plan details' },
-  PREMIUM: { name: 'Premium', note: 'Everything in Standard, plus private consultations.', action: 'View plan details' },
+  FREE: { name: 'Free', note: 'Starter access with 20 setup credits.' },
+  STANDARD: { name: 'Standard', note: 'Full details for published setups, with no credits spent on checks.' },
+  PREMIUM: { name: 'Premium', note: 'Everything in Standard, plus private consultations.' },
 } as const;
 
 // Signup only accepts 10-digit Indian mobile numbers; anything else is shown as stored.
@@ -40,7 +40,9 @@ export default function ProfilePage() {
         <h2 id="profile-plan">{admin ? 'Access' : 'Current plan'}</h2>
         <p className="profile-plan-name">{admin ? 'Admin' : plan.name}</p>
         <p>{admin ? 'Your admin account has full platform access.' : plan.note}</p>
-        {!admin && <Link to="/subscriptions" className="profile-link">{plan.action}<ArrowUpRight size={16} aria-hidden="true" /></Link>}
+        {!admin && user.subscriptionTier !== 'PREMIUM' && (
+          <Link to="/#pricing" className="profile-link">View pricing<ArrowUpRight size={16} aria-hidden="true" /></Link>
+        )}
       </aside>
     </div>
 

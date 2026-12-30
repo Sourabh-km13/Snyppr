@@ -9,8 +9,12 @@ import { meetingDate, meetingTime } from '../consultations/consultation-time';
 const timeZone = 'Asia/Kolkata';
 const titles: Record<ConsultationNotification['event'], string> = {
   SCHEDULED: 'Your consultation was scheduled',
-  REJECTED: 'Your consultation request was rejected',
+  REJECTED: 'Your consultation request was declined',
   CANCELLED: 'Your consultation was cancelled',
+  EXPIRED: 'Your consultation request expired',
+  COMPLETED: 'Your consultation was completed',
+  DID_NOT_TAKE_PLACE: 'Your consultation did not take place',
+  UNVERIFIED: 'Your consultation was closed as unverified',
 };
 const formatEventDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -18,6 +22,8 @@ function messageFor(item: ConsultationNotification) {
   if (item.event === 'SCHEDULED' && item.startAt) {
     return `${meetingDate(item.startAt, timeZone)} at ${meetingTime(item.startAt, timeZone)} IST`;
   }
+  if (item.event === 'EXPIRED') return 'Your request expired after 48 hours. You can request another consultation if your plan includes it.';
+  if (item.event === 'UNVERIFIED') return 'The review window closed before the team could verify the outcome.';
   return item.reason;
 }
 
@@ -58,7 +64,7 @@ export default function NotificationsPage() {
     {feed.isError && <ConsultationError error={feed.error} retry={() => { void feed.refetch(); }} retrying={feed.isFetching} />}
     {feed.isSuccess && (feed.data.items.length > 0 ? <ul className="overflow-hidden rounded-2xl border border-border bg-popover">
       {feed.data.items.map(item => {
-        const Icon = item.event === 'SCHEDULED' ? CalendarCheck : CalendarX;
+        const Icon = item.event === 'SCHEDULED' || item.event === 'COMPLETED' ? CalendarCheck : CalendarX;
         const message = messageFor(item);
         return <li key={`${item.consultationId}:${item.event}`} className="grid grid-cols-[36px_minmax(0,1fr)] gap-3 border-b border-border px-4 py-3 last:border-b-0 sm:gap-4 sm:px-5">
           <span aria-hidden="true" className="grid size-9 place-items-center rounded-[10px] bg-[var(--desk-purple-bg)] text-[var(--desk-purple)]"><Icon size={17} /></span>

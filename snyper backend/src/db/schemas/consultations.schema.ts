@@ -23,15 +23,20 @@ export const consultations = pgTable('consultations', {
   completedAt: instant('completed_at'),
   rejectedAt: instant('rejected_at'),
   cancelledAt: instant('cancelled_at'),
+  reviewDeadlineOverrideAt: instant('review_deadline_override_at'),
+  expiredAt: instant('expired_at'),
+  didNotTakePlaceAt: instant('did_not_take_place_at'),
+  didNotTakePlaceReason: text('did_not_take_place_reason'),
+  unverifiedAt: instant('unverified_at'),
 }, table => [
   uniqueIndex('consultations_one_unresolved_user').on(table.userId).where(sql`${table.status} IN ('REQUESTED', 'SCHEDULED')`),
   index('consultations_user_created_idx').on(table.userId, table.createdAt.desc(), table.id.desc()),
   index('consultations_status_created_idx').on(table.status, table.createdAt.desc(), table.id.desc()),
   index('consultations_start_idx').on(table.startAt).where(sql`${table.startAt} IS NOT NULL`),
-  check('consultations_status_valid', sql`${table.status} IN ('REQUESTED', 'SCHEDULED', 'REJECTED', 'COMPLETED', 'CANCELLED')`),
-  check('consultations_operator_valid', sql`(${table.adminId} IS NULL) = (${table.status} = 'REQUESTED')`),
+  check('consultations_status_valid', sql`${table.status} IN ('REQUESTED', 'SCHEDULED', 'REJECTED', 'COMPLETED', 'CANCELLED', 'AWAITING_OUTCOME', 'EXPIRED', 'DID_NOT_TAKE_PLACE', 'UNVERIFIED')`),
+  check('consultations_operator_valid', sql`(${table.adminId} IS NULL) = (${table.status} IN ('REQUESTED', 'EXPIRED'))`),
   check('consultations_meeting_valid', sql`
-    CASE WHEN ${table.status} IN ('SCHEDULED', 'COMPLETED', 'CANCELLED') THEN
+    CASE WHEN ${table.status} IN ('SCHEDULED', 'COMPLETED', 'CANCELLED', 'AWAITING_OUTCOME', 'DID_NOT_TAKE_PLACE', 'UNVERIFIED') THEN
       ${table.startAt} IS NOT NULL AND ${table.endAt} IS NOT NULL AND ${table.durationMinutes} IS NOT NULL
       AND ${table.meetingUrl} IS NOT NULL AND ${table.scheduledAt} IS NOT NULL
       AND ${table.durationMinutes} IN (${sql.raw(consultationDurations.join(', '))})
@@ -41,7 +46,16 @@ export const consultations = pgTable('consultations', {
     ELSE ${table.startAt} IS NULL AND ${table.endAt} IS NULL AND ${table.durationMinutes} IS NULL
       AND ${table.meetingUrl} IS NULL AND ${table.scheduledAt} IS NULL END`),
   check('consultations_lifecycle_valid', sql`
-    (${table.completedAt} IS NOT NULL) = (${table.status} = 'COMPLETED')
+    (${table.expiredAt} IS NOT NULL) = (${table.status} = 'EXPIRED')
+    AND (${table.didNotTakePlaceAt} IS NOT NULL) = (${table.status} = 'DID_NOT_TAKE_PLACE')
+    AND (${table.didNotTakePlaceReason} IS NOT NULL) = (${table.status} = 'DID_NOT_TAKE_PLACE')
+    AND (${table.unverifiedAt} IS NOT NULL) = (${table.status} = 'UNVERIFIED')
+    AND (${table.didNotTakePlaceReason} IS NULL OR length(btrim(${table.didNotTakePlaceReason})) BETWEEN 1 AND 500)
+    AND (${table.expiredAt} IS NULL OR ${table.expiredAt} BETWEEN ${table.createdAt} + interval '48 hours' AND ${table.updatedAt})
+    AND (${table.didNotTakePlaceAt} IS NULL OR ${table.didNotTakePlaceAt} BETWEEN ${table.endAt} AND ${table.updatedAt})
+    AND (${table.unverifiedAt} IS NULL OR ${table.unverifiedAt} BETWEEN
+      coalesce(${table.reviewDeadlineOverrideAt}, ${table.endAt} + interval '72 hours') AND ${table.updatedAt})
+    AND (${table.completedAt} IS NOT NULL) = (${table.status} = 'COMPLETED')
     AND (${table.rejectedAt} IS NOT NULL) = (${table.status} = 'REJECTED')
     AND (${table.cancelledAt} IS NOT NULL) = (${table.status} = 'CANCELLED')
     AND (${table.rejectionReason} IS NOT NULL) = (${table.status} = 'REJECTED')

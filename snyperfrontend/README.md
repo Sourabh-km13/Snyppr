@@ -12,17 +12,54 @@ Follow the [repository setup guide](../README.md) for a fresh checkout with Post
 
 Signup and password recovery send codes through the configured Resend or Gmail sender. Run `npm run typecheck`, `npm run test:charts`, `npm run test:workspace`, `npm run test:calendar`, `npm run test:chatbot`, and `npm run build` to check the frontend locally.
 
+On the landing page, signed-in visitors use the account icon to open Charts. Profile and sign-out are in the dashboard’s top-right account menu. Admins and customers sign in with email and password at `/login`. A signed-in visit to `/login` opens the appropriate workspace or requested calendar event.
+
+The current subscription is shown in **Profile**. Search for **Subscriptions** in the workspace to find Profile. Free and Standard customers can use **View pricing** to open the homepage pricing section. Bookmarked `/subscriptions` URLs redirect signed-in users to `/profile`.
+
+Authentication routes share a split-screen layout with typing-responsive terrain. Narrow screens, reduced motion, and unavailable WebGL use the still image. Run `playwright-cli run-code --filename test/auth-layout.browser.js` in a signed-out local browser session to check form navigation and the artwork.
+
 The app starts in dark mode and restores the user's saved theme on subsequent visits.
+
+## Deploy to Vercel
+
+Use `snyperfrontend` as the Vercel project root when deploying from the repository. The Vite configuration in `vercel.json` serves client-side routes on direct visits and forwards `/api/v1` to the Render backend. For sign-in, set Render's `APP_ORIGIN` to the exact public HTTPS frontend origin. [Backend auth setup](../snyper%20backend/docs/AUTH.md#production-charts-administrator)
+
+To verify a Co-pilot release, confirm that Vercel's Production deployment and the live Render service both include the Co-pilot changes. Start a new turn with `mera rr calculate kr`. It should show an inline reward-to-risk calculator. If the reply is text-only, check the turn response for a `calculator` block in `presentation.blocks`. If the block is present, check the frontend deployment. If it is absent, check the backend deployment and its Co-pilot logs.
 
 Use the [motion design system](docs/motion-design-system.md) for shared interactions in the user and admin workspaces. Run `npm run test:motion` to check the motion tokens and notification lifecycle.
 
+With `COPILOT_ENABLED=true` in the backend, signup offers Co-pilot setup or **Skip for now**. **Save and exit** stores partial answers after consent. The trading profile offers edit, download and deletion. Once setup is complete and `COPILOT_CHAT_ENABLED=true`, **AI Copilot** opens the Anchor workspace beneath the shared website navigation, with owned chat history, moderated replies, credits and calculators. Historical journal replies remain readable in the transcript. The chat uses the DESIGN.md palette in both themes and self-hosted Newsreader for mentor prose. The empty composer is centered, and a new chat is created when the user sends. Anchor's single avatar appears alongside the latest reply, uses idle/blink when ready or waiting, and crossfades between processing phases. Users can pause the avatar, and reduced motion automatically pauses the orb and shows complete replies immediately. Run `npm run test:copilot` for onboarding, playback and reply-contract checks. [Co-pilot API](../snyper%20backend/docs/AUTH.md#co-pilot-foundation)
+
+For a supported Binance Spot pair, an **Open Chart** reply action selects that pair in Charts. Customers can then choose **Find Setup** to check for published analysis. Verified admins land in Admin Charts. Following the link itself makes no setup-check request and spends no credits.
+
+The admin navigation opens the shared Anchor workspace at `/ai-copilot`. Co-pilot review and credit grants are available from `/admin` when chat is enabled. Admin Charts opens at `/admin/charts`, and the dashboard's **Consultations** tab opens at `/admin?view=consultations`.
+
+### Co-Pilot browser regression
+
+With the local Vite server running, use `playwright-cli run-code --filename test/copilot-scroll.browser.js` to verify that the transcript and history scroll within the workspace when starting or reopening a chat. The check uses browser-local API fixtures.
+
+On the local Vite server with a disposable API database, sign in as a paid demo user and finish the profile. Send “How much gain is needed to recover from a hypothetical 25% drawdown?” and wait for the **Explore drawdown recovery** form. With that chat open in a Playwright CLI session, run `playwright-cli run-code --filename test/copilot-upgrade.browser.js`. It exercises both themes at desktop, tablet, mobile, and wide sizes, checks reduced-motion media, validates focus on incomplete submission, and runs the calculator by keyboard.
+
+The Phase 2 Playwright flows in `test/copilot-phase2.browser.js`, `test/copilot-phase2-ui.browser.js`, and `test/copilot-phase2-recovery.browser.js` accept a Playwright `page` and an options object. Run the local Vite server on `127.0.0.1:5173` with a configured demo API and a disposable database. Place the synthetic account details in `scratchpad/copilot-phase2/fixture-auth.json` at the repository root. Use one completed paid profile per scenario key (`A`–`H`, `beginner`, `intermediate`, `advanced`, and `market`), with the appropriate experience answers for the profile comparison. Pass the case key as `caseId` to the conversation flow. Run the visual flow after cases B–E so saved figure replies are available. The recovery flow interrupts one event stream, uses the visible reconnect action, and then stops and retries a separate turn. Keep fixture credentials, traces and conversation artifacts in the ignored scratchpad.
+
 In local development, **Administration → Users** shows each account's name, email, phone number, role, status, current plan, and join date. The Subscriptions and Activity tabs use the same contact details to identify the account. The revocation confirmation shows whose subscription is being ended.
 
-## GoCharting local prototype
+New reviewed replies appear in short phrases with a brief fade on the newest text and a small pause at sentence and paragraph breaks. Only the active reply updates during the reveal. The transcript follows new lines while the reader is at the end. Comparison rows appear whole and keep numerical columns aligned. **Show full reply** reveals the answer at the reader's current scroll position. Reduced motion and background tabs display the complete answer immediately. Saved replies open in full.
 
-In the normal Vite development server on `localhost` or `127.0.0.1`, the Charts workspace attempts to initialise the public GoCharting SDK demo documented in its Quick Start. No private npm token, payment, or additional configuration is needed to start that evaluation. Use seeded local development accounts. An early SDK readiness callback or transient store error is retried on the same widget first; up to three initialization attempts are made before the existing chart is shown with the final error and an explicit retry. The chart toolbar's eraser clears personal drawings for the current chart and persists the removal on this device; published setup levels are retained. The expand action enters an in-page chart focus mode on `/dashboard`, leaving pair selection and analytical tools visible. The website theme controls the chart background and the SDK's separate theme and Compare controls are removed. Setting `VITE_GOCHARTING_DEMO=false` in a local frontend environment file uses the incumbent renderer instead.
+Reviewed replies can also show verified market and journal figures, sources, educational steps, practice choices, and user-confirmed journal or memory actions. Figures and sources are included when copying a reply. Choosing a follow-up submits a normal conversation turn. Saving or removing personal data requires a separate action inside the reply.
 
-The demo SDK is not loaded from a production build or a public host, and its credential must not be used for a wider deployment. See [Charts integration and verification](docs/CHARTS.md) for the data contracts, capability gates and acceptance checks.
+## GoCharting setup
+
+The Charts workspace uses GoCharting. Local Vite development uses GoCharting's public evaluation bundle on loopback hosts such as `localhost` or `127.0.0.1`. A hosted build also uses that public demo bundle by default, including on Vercel. Use seeded local accounts. Set `VITE_GOCHARTING_DEMO=false` to require the configured SDK instead of the public demo.
+
+For Vercel, the public demo works without build variables. To use a licensed SDK instead, set these frontend build variables in **Production** and in any authorized **Preview** environment, then redeploy.
+
+| Variable | Value |
+| --- | --- |
+| `VITE_GOCHARTING_SDK_URL` | HTTPS URL or same-origin path of the approved browser script that exposes `window.GoChartingSDK.createChart`. |
+| `VITE_GOCHARTING_LICENSE_KEY` | GoCharting's browser license key for the deployed hostname. |
+
+Vite includes both values in the browser build. Use the browser credential supplied by GoCharting. Keep private package registry tokens and other secrets out of `VITE_` variables. If the demo is disabled, or only one licensed value is configured, Charts shows its unavailable state. Transient SDK failures are retried automatically, followed by a **Retry chart** button. [Charts integration and verification](docs/CHARTS.md)
 
 ## Consultations
 
@@ -56,6 +93,22 @@ The signed-in Market news page uses the [market news API](../snyper%20backend/do
 
 Run `npm run test:news` with Node 24 for the response contract, local-day grouping and headline updates.
 
+## Public homepage
+
+The `/about` page uses the homepage's masked heading treatment and a flowing values carousel. Hover or focus the cards to pause automatic movement; drag horizontally or use the arrow keys to navigate. Reduced motion presents a static, horizontally scrollable list. Run `node --experimental-strip-types --test test/flow-physics.test.ts` to check wrapping and inertia. With the frontend on port 5173, run `playwright-cli run-code --filename test/about-carousel.browser.js` in a signed-out Playwright CLI session to check the carousel.
+
+The five-chapter feature showcase follows Signal Loom. Native scrolling pins the stage through AI analysis, Copilot preview, FX sessions, news and calendar, and Premium consultation. On desktop, the chapter narrative sits beside the animated product captures; on phones, it sits above them. The session clock appears in two time zones, and the news feed and calendar are paired as dated application snapshots. On phones, the chart and setup ticket appear as stacked crops from the same capture. **Inspect capture** opens the published BTC demo setup and its expanded analysis. The showcase uses local captures and works while signed out.
+
+As the consultation screen unpins, its lower edge meets the mission section. Scroll back to reverse the transition. Below About, FAQ rows open independently and the question form stays below them. The mission headline reveals line by line. Testimonials follow a rising arc with Previous and Next controls. The active quote stays in place until a reader advances it. With focus on the cards, use the left and right arrow keys to change quotes. The pricing comparison switches between exact monthly and annual prices. Reduced motion displays each selected state immediately.
+
+Plans and prices appear in the homepage's pricing section at `/#pricing`. The footer contains the social links. The Terms page directs refund questions to public support at `/contact-us`.
+
+The Signal Loom hero at `/` presents AI setups, Copilot chat, crypto charts, news and calendar, and educational consultations. Dragging horizontally across the artwork changes the highlighted thread. The primary action links guests to signup and signed-in users to the dashboard.
+
+The ticker uses the same public Binance Spot ticker subscriptions and eight USDT pairs as Charts. It displays the last trade price and rolling 24-hour percentage change. Connecting or interrupted feeds show a status in place of a price. Hover over or focus the ticker to pause its scrolling. Reduced-motion mode shows a static, horizontally scrollable ticker and uses the still artwork. The same artwork remains visible if WebGL is unavailable or the context is lost.
+
+Run `node --experimental-strip-types --test test/loom-features.test.ts` with Node 24 for the drag selection checks. Run `node --experimental-strip-types --test test/showcase-timeline.test.ts` for chapter and handoff timing. With the local frontend on port 5173, open a signed-out Playwright CLI session and run `playwright-cli run-code --filename test/lower-home.browser.js` in that session to check the lower homepage.
+
 ## Landing chat
 
 Snyperr chat offers product previews, plan comparisons, and general account guidance on the public landing page. It explains setup credits on Free, shared setup access on active Standard and Premium plans, and where signed-in users can check their current plan. It processes questions locally and can respond to a supported question alongside a brief decline on a separate request.
@@ -68,7 +121,7 @@ The widget sends no chat data over the network and writes none to URLs or logs. 
 
 The [knowledge inventory](src/components/chatbot/landingChatbot.knowledge.ts) is the source for answer text, approved route actions, preview qualifications, sources and exact aliases. A small classifier recognizes requests: hashed character and word n-gram features with a softmax layer, trained offline and shipped as static weights in [landingChatbot.model.ts](src/components/chatbot/landingChatbot.model.ts). It runs locally in the browser with no runtime dependency. The [matcher](src/components/chatbot/landingChatbot.matcher.ts) applies the deterministic rules around it: privacy redaction, splitting a message into requests, negation, conversational context, the financial-advice policy, clarification and the two-answer limit. The widget loads as its own chunk alongside the landing page.
 
-To teach the chat a new phrasing or feature, add reviewed visitor wordings under the right label in [landingChatbot.examples.json](src/components/chatbot/landingChatbot.examples.json). Add new answers and routes to the knowledge inventory with their sources. Then run `npm run train:chatbot` with Node 24 and commit the regenerated model. Keep the examples distinct from every scored fixture; a test checks this, and another fails if the model is stale. Verify each action in the router. About and Subscriptions remain approved navigation. The About page’s trial copy and Subscriptions’ preview pricing and benefit copy need a separate product review. The chatbot omits those commercial claims.
+To teach the chat a new phrasing or feature, add reviewed visitor wordings under the right label in [landingChatbot.examples.json](src/components/chatbot/landingChatbot.examples.json). Add new answers and routes to the knowledge inventory with their sources. Then run `npm run train:chatbot` with Node 24 and commit the regenerated model. Keep the examples distinct from every scored fixture; a test checks this, and another fails if the model is stale. Verify each action in the router. The chatbot directs account plan questions to Profile and visitors looking for the retired Watchlist preview to Performance for closed setup history.
 
 Run `npm run test:chatbot` with Node 24 for focused checks and the original [development regressions](test/landingChatbot.corpus.json). After freezing the matcher and copy, have the independent reviewer approve a fresh holdout. Score the approved fixture with `npm run test:chatbot:holdout -- <reviewed-json-path>`. The report includes category accuracy and case IDs for detected error types. Verify factual claims, links, browser behavior, and privacy separately.
 Calendar offers Agenda, Week, Month and Forecasts views. Forecasts needs the backend flag `CALENDAR_FOREXFACTORY_ENABLED`. Activate a date to open all listed releases for that day. News shows high-impact economic releases by default with a date selector and an All events option. Expand Central bank headlines for publisher filters and archived headlines. Unavailable figures are displayed as a dash.

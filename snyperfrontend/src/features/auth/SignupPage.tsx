@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Eye, EyeOff, AlertCircle, CheckCircle2, Lock, User, Phone } from 'lucide-react';
-import { GlassCard } from '../../components/ui/GlassCard';
+import { Eye, EyeOff, AlertCircle, CheckCircle2, Lock, User, Phone } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { ApiError } from '../../api/http';
+import { getCopilotBootstrap } from '../../api/copilot';
 import { completeSignup } from '../../state/useAuthStore';
 import SEO from '../../components/seo/SEO';
 
@@ -74,7 +74,8 @@ export default function SignupPage() {
     setSubmitting(true);
     try {
       await completeSignup({ fullName: name.trim(), phone, password });
-      navigate('/dashboard', { replace: true });
+      const copilot = await getCopilotBootstrap(AbortSignal.timeout(2_000)).catch(() => null);
+      navigate(copilot?.onboardingStatus === 'required' ? '/ai-copilot?welcome=1' : '/dashboard', { replace: true });
     } catch (error) {
       setAuthError((error as Error).message);
       if (error instanceof ApiError && error.status === 401) setErrors({ grant: 'Verify your email again' });
@@ -88,16 +89,9 @@ export default function SignupPage() {
   return (
     <div className="w-full flex flex-col items-stretch">
       <SEO title="Create Account" description="Finish creating your Snyper account." noindex />
-      <button type="button" onClick={() => navigate('/')}
-        className="flex items-center gap-1.5 mb-4 text-sm text-white/70 hover:text-white transition-colors cursor-pointer group w-full text-left">
-        <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform flex-shrink-0" />
-        Back
-      </button>
-
-      {/* Heading — no logo */}
-      <div className="flex flex-col items-center mb-4 text-center">
-        <h1 className="text-2xl font-extrabold text-white drop-shadow">Create your account</h1>
-        <p className="text-sm text-white/70 mt-1">Your email is verified. Enter your account details.</p>
+      <div className="mb-6 space-y-2">
+        <h1>Create your account</h1>
+        <p className="text-sm text-[var(--text-muted)]">Your email is verified. Enter your account details.</p>
       </div>
 
       {displayError && (
@@ -107,110 +101,108 @@ export default function SignupPage() {
         </div>
       )}
 
-      <GlassCard className="w-full p-6" hoverEffect={false}>
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
 
-          {/* Full Name */}
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
-              Full Name <span className="text-[var(--color-danger)]">*</span>
-            </label>
-            <div className="relative">
-              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
-              <input type="text" value={name} onChange={e => { setName(e.target.value); setErrors(p => ({ ...p, name: '' })); }}
-                aria-label="Full name" maxLength={120} placeholder="Your full name" autoComplete="name"
-                className={`w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-secondary)] border text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)] transition-all ${errors.name ? 'border-[var(--color-danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'}`} />
-            </div>
-            {errors.name && <p className="text-xs text-[var(--color-danger)] flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.name}</p>}
+        {/* Full Name */}
+        <div className="space-y-1">
+          <label htmlFor="signup-name" className="text-xs font-medium text-[var(--text-secondary)] tracking-wide">
+            Full Name <span className="text-[var(--color-danger)]">*</span>
+          </label>
+          <div className="relative">
+            <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
+            <input id="signup-name" type="text" value={name} onChange={e => { setName(e.target.value); setErrors(p => ({ ...p, name: '' })); }}
+              aria-label="Full name" maxLength={120} placeholder="Your full name" autoComplete="name"
+              className={`w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-secondary)] border text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)] transition-all ${errors.name ? 'border-[var(--color-danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'}`} />
           </div>
+          {errors.name && <p className="text-xs text-[var(--color-danger)] flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.name}</p>}
+        </div>
 
-          {/* Phone Number */}
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
-              Contact Number <span className="text-[var(--color-danger)]">*</span>
-            </label>
-            <div className="relative">
-              <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
-              <input type="tel" value={phone} onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); setErrors(p => ({ ...p, phone: '' })); }}
-                aria-label="Indian mobile number" placeholder="10-digit mobile number" autoComplete="tel" maxLength={10}
-                className={`w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-secondary)] border text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)] transition-all ${errors.phone ? 'border-[var(--color-danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'}`} />
-            </div>
-            {errors.phone && <p className="text-xs text-[var(--color-danger)] flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.phone}</p>}
+        {/* Phone Number */}
+        <div className="space-y-1">
+          <label htmlFor="signup-phone" className="text-xs font-medium text-[var(--text-secondary)] tracking-wide">
+            Contact Number <span className="text-[var(--color-danger)]">*</span>
+          </label>
+          <div className="relative">
+            <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
+            <input id="signup-phone" type="tel" value={phone} onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); setErrors(p => ({ ...p, phone: '' })); }}
+              aria-label="Indian mobile number" placeholder="10-digit mobile number" autoComplete="tel" maxLength={10}
+              className={`w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-secondary)] border text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)] transition-all ${errors.phone ? 'border-[var(--color-danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'}`} />
           </div>
+          {errors.phone && <p className="text-xs text-[var(--color-danger)] flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.phone}</p>}
+        </div>
 
-          {/* Password */}
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
-              Password <span className="text-[var(--color-danger)]">*</span>
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
-              <input type={showPw ? 'text' : 'password'} value={password} onChange={e => { setPassword(e.target.value); setErrors(p => ({ ...p, password: '' })); }}
-                aria-label="Password" maxLength={256} placeholder="Min. 8 characters" autoComplete="new-password"
-                className={`w-full pl-10 pr-11 py-2.5 rounded-xl bg-[var(--bg-secondary)] border text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)] transition-all ${errors.password ? 'border-[var(--color-danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'}`} />
-              <button type="button" onClick={() => setShowPw(!showPw)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
-                {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+        {/* Password */}
+        <div className="space-y-1">
+          <label htmlFor="signup-password" className="text-xs font-medium text-[var(--text-secondary)] tracking-wide">
+            Password <span className="text-[var(--color-danger)]">*</span>
+          </label>
+          <div className="relative">
+            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
+            <input id="signup-password" type={showPw ? 'text' : 'password'} value={password} onChange={e => { setPassword(e.target.value); setErrors(p => ({ ...p, password: '' })); }}
+              aria-label="Password" maxLength={256} placeholder="Min. 8 characters" autoComplete="new-password"
+              className={`w-full pl-10 pr-11 py-2.5 rounded-xl bg-[var(--bg-secondary)] border text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)] transition-all ${errors.password ? 'border-[var(--color-danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'}`} />
+            <button type="button" aria-label={showPw ? 'Hide password' : 'Show password'} onClick={() => setShowPw(!showPw)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
+              {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+          {password && str && (
+            <div className="space-y-1 mt-1">
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map(i => (
+                  <div key={i} className={`flex-1 h-1 rounded-full transition-all ${i <= str.score ? STR_COLOR[str.level] : 'bg-[var(--bg-secondary)]'}`} />
+                ))}
+              </div>
+              <div className="flex justify-between text-[10px]">
+                <span className={str.level === 'strong' ? 'text-[var(--color-success)] font-semibold' : str.level === 'weak' ? 'text-[var(--color-danger)] font-semibold' : 'text-amber-400 font-semibold'}>
+                  {STR_LABEL[str.level]}
+                </span>
+                {str.tip && <span className="text-[var(--text-muted)]">{str.tip}</span>}
+              </div>
+            </div>
+          )}
+          {errors.password && <p className="text-xs text-[var(--color-danger)] flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.password}</p>}
+        </div>
+
+        {/* Confirm Password */}
+        <div className="space-y-1">
+          <label htmlFor="signup-confirm-password" className="text-xs font-medium text-[var(--text-secondary)] tracking-wide">
+            Confirm Password <span className="text-[var(--color-danger)]">*</span>
+          </label>
+          <div className="relative">
+            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
+            <input id="signup-confirm-password" type={showCpw ? 'text' : 'password'} value={confirmPw} onChange={e => { setConfirmPw(e.target.value); setErrors(p => ({ ...p, confirmPw: '' })); }}
+              aria-label="Confirm password" maxLength={256} placeholder="Re-enter password" autoComplete="new-password"
+              className={`w-full pl-10 pr-11 py-2.5 rounded-xl bg-[var(--bg-secondary)] border text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)] transition-all ${errors.confirmPw ? 'border-[var(--color-danger)]' : confirmPw && confirmPw === password ? 'border-[var(--color-success)]' : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'}`} />
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
+              {confirmPw && confirmPw === password && <CheckCircle2 className="w-4 h-4 text-[var(--color-success)]" />}
+              <button type="button" aria-label={showCpw ? 'Hide password confirmation' : 'Show password confirmation'} onClick={() => setShowCpw(!showCpw)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
+                {showCpw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
-            {password && str && (
-              <div className="space-y-1 mt-1">
-                <div className="flex gap-1">
-                  {[1, 2, 3, 4, 5].map(i => (
-                    <div key={i} className={`flex-1 h-1 rounded-full transition-all ${i <= str.score ? STR_COLOR[str.level] : 'bg-[var(--bg-secondary)]'}`} />
-                  ))}
-                </div>
-                <div className="flex justify-between text-[10px]">
-                  <span className={str.level === 'strong' ? 'text-[var(--color-success)] font-semibold' : str.level === 'weak' ? 'text-[var(--color-danger)] font-semibold' : 'text-amber-400 font-semibold'}>
-                    {STR_LABEL[str.level]}
-                  </span>
-                  {str.tip && <span className="text-[var(--text-muted)]">{str.tip}</span>}
-                </div>
-              </div>
-            )}
-            {errors.password && <p className="text-xs text-[var(--color-danger)] flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.password}</p>}
           </div>
+          {errors.confirmPw && <p className="text-xs text-[var(--color-danger)] flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.confirmPw}</p>}
+        </div>
 
-          {/* Confirm Password */}
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
-              Confirm Password <span className="text-[var(--color-danger)]">*</span>
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
-              <input type={showCpw ? 'text' : 'password'} value={confirmPw} onChange={e => { setConfirmPw(e.target.value); setErrors(p => ({ ...p, confirmPw: '' })); }}
-                aria-label="Confirm password" maxLength={256} placeholder="Re-enter password" autoComplete="new-password"
-                className={`w-full pl-10 pr-11 py-2.5 rounded-xl bg-[var(--bg-secondary)] border text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)] transition-all ${errors.confirmPw ? 'border-[var(--color-danger)]' : confirmPw && confirmPw === password ? 'border-[var(--color-success)]' : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'}`} />
-              <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                {confirmPw && confirmPw === password && <CheckCircle2 className="w-4 h-4 text-[var(--color-success)]" />}
-                <button type="button" onClick={() => setShowCpw(!showCpw)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
-                  {showCpw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-            {errors.confirmPw && <p className="text-xs text-[var(--color-danger)] flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.confirmPw}</p>}
-          </div>
+        {/* Terms */}
+        <label className="flex items-start gap-2.5 cursor-pointer group">
+          <input type="checkbox" checked={terms} onChange={e => setTerms(e.target.checked)} className="mt-0.5" />
+          <span className="text-xs text-[var(--text-muted)] leading-relaxed">
+            I agree to{' '}
+            <Link to="/terms" className="text-[var(--brand-primary)] hover:underline">Terms & Conditions</Link>
+            {' '}and{' '}
+            <Link to="/privacy" className="text-[var(--brand-primary)] hover:underline">Privacy Policy</Link>.
+            Nothing on this platform constitutes financial advice.
+          </span>
+        </label>
+        {errors.terms && <p className="text-xs text-[var(--color-danger)] flex items-center gap-1 -mt-2"><AlertCircle className="w-3 h-3" />{errors.terms}</p>}
 
-          {/* Terms */}
-          <label className="flex items-start gap-2.5 cursor-pointer group">
-            <input type="checkbox" checked={terms} onChange={e => setTerms(e.target.checked)} className="mt-0.5" />
-            <span className="text-xs text-[var(--text-muted)] leading-relaxed">
-              I agree to{' '}
-              <Link to="/terms" className="text-[var(--brand-primary)] hover:underline">Terms & Conditions</Link>
-              {' '}and{' '}
-              <Link to="/privacy" className="text-[var(--brand-primary)] hover:underline">Privacy Policy</Link>.
-              Nothing on this platform constitutes financial advice.
-            </span>
-          </label>
-          {errors.terms && <p className="text-xs text-[var(--color-danger)] flex items-center gap-1 -mt-2"><AlertCircle className="w-3 h-3" />{errors.terms}</p>}
+        <Button type="submit" variant="primary" size="lg" className="w-full mt-1" isLoading={isLoading}>
+          Create Account →
+        </Button>
+      </form>
 
-          <Button type="submit" variant="primary" size="lg" className="w-full mt-1" isLoading={isLoading}>
-            Create Account →
-          </Button>
-        </form>
-      </GlassCard>
-
-      <p className="text-center text-sm text-white/60 mt-5">
+      <p className="text-center text-sm text-[var(--text-muted)] mt-5">
         Already have an account?{' '}
         <Link to="/login" className="text-[var(--brand-primary)] font-medium hover:underline">Sign in</Link>
       </p>

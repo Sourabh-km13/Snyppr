@@ -130,7 +130,7 @@ test('consultation constraints and post-commit delivery hold on PostgreSQL', asy
   await assert.rejects(service.process(second.id, operator.id, { kind: 'schedule', input }), { code: 'MEETING_CONFLICT' });
   const starting = (startAt: Date) => ({ status: 'SCHEDULED' as const, adminId: operator.id, startAt,
     endAt: new Date(+startAt + 30 * 60_000), durationMinutes: 30, meetingUrl: input.meetingUrl,
-    scheduledAt: new Date(), updatedAt: new Date() });
+    scheduledAt: sql`statement_timestamp()`, updatedAt: sql`statement_timestamp()` });
   await assert.rejects(db.update(consultations).set(starting(input.startAt)).where(eq(consultations.id, second.id)), violates('consultations_no_overlap'));
   await db.update(consultations).set(starting(new Date(+input.startAt + 30 * 60_000))).where(eq(consultations.id, second.id));
 });
@@ -162,7 +162,16 @@ test('consultation permissions use the effective plan and overlapping writes can
   ]);
   assert.equal(competing.filter(result => result.status === 'fulfilled').length, 1);
   const losing = competing.find(result => result.status === 'rejected');
-  assert.ok(violates('consultations_no_overlap')(losing?.reason));
+  const cause = (losing?.reason as Error | undefined)?.cause as { code?: string } | undefined;
+  if (cause?.code === '40P01') {
+    // GiST exclusion checks can deadlock when both inserts reach the index together.
+    // The rejected insert must still collide after the winning transaction has committed.
+    const rejectedUser = competing[0]?.status === 'rejected' ? premium : standard;
+    await assert.rejects(db.insert(consultations).values({ ...meeting, userId: rejectedUser.id }).execute(),
+      violates('consultations_no_overlap'));
+  } else {
+    assert.ok(violates('consultations_no_overlap')(losing?.reason), `Unexpected overlap rejection SQLSTATE: ${cause?.code ?? 'unknown'}`);
+  }
 });
 
 test('local consultation examples are idempotent and never enqueue mail', async () => {

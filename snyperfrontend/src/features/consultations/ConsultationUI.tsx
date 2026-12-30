@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Button } from '@/components/workspace-ui/button';
 import { AnimatedContent } from '@/components/motion/AnimatedContent';
-import type { Consultation, ConsultationStatus } from './consultation-api';
+import type { AdminConsultation, ConsultationStatus } from './consultation-api';
 import './consultations.css';
 
 const labels: Record<ConsultationStatus, string> = {
-  REQUESTED: 'Requested', SCHEDULED: 'Scheduled', COMPLETED: 'Completed', CANCELLED: 'Cancelled', REJECTED: 'Rejected',
+  REQUESTED: 'Requested', SCHEDULED: 'Scheduled', COMPLETED: 'Completed', CANCELLED: 'Cancelled', REJECTED: 'Declined',
+  AWAITING_OUTCOME: 'Awaiting team review', EXPIRED: 'Expired', DID_NOT_TAKE_PLACE: 'Did not take place', UNVERIFIED: 'Unverified',
 };
 
 export function ConsultationStatusBadge({ status, label }: { status: ConsultationStatus; label?: string }) {
@@ -14,11 +15,10 @@ export function ConsultationStatusBadge({ status, label }: { status: Consultatio
     transitionKey={text} mode="fade">{text}</AnimatedContent>;
 }
 
-export function AdminConsultationStatus({ record }: { record: Consultation }) {
-  const now = Date.now();
-  const started = record.startAt && Date.parse(record.startAt) <= now;
-  const ended = record.endAt && Date.parse(record.endAt) <= now;
-  const label = record.status === 'SCHEDULED' ? ended ? 'Awaiting completion' : started ? 'In progress' : undefined : undefined;
+export function AdminConsultationStatus({ record }: { record: AdminConsultation }) {
+  const started = record.startAt && Date.parse(record.startAt) <= Date.parse(record.serverTime);
+  const label = record.status === 'AWAITING_OUTCOME' ? 'Awaiting outcome'
+    : record.status === 'SCHEDULED' && started ? 'In progress' : undefined;
   return <ConsultationStatusBadge status={record.status} label={label} />;
 }
 

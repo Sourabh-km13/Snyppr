@@ -26,18 +26,7 @@ export function telegramCode(input: string) {
   return input.replace(/\D/g, '').slice(0, 8);
 }
 
-// Used only to scope browser requests and local state. The API validates the actual token.
-export function telegramSession(token: string | null, userId: string | undefined) {
-  if (!token || !userId) return;
-  try {
-    const [, payload] = token.split('.');
-    if (!payload) return;
-    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown; sid?: unknown };
-    if (claims.sub === userId && typeof claims.sid === 'string') return claims.sid;
-  } catch {
-    return;
-  }
-}
+export { browserSessionId as telegramSession } from '../../api/session-identity.ts';
 
 export function isTelegramChartLink(params: URLSearchParams) {
   return params.get('source') === 'telegram' && /^[A-Z0-9]{2,15}USDT$/.test(params.get('pair') ?? '');

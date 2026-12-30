@@ -7,7 +7,7 @@ import { pino } from 'pino';
 import { sessions } from '../src/db/schemas/sessions.schema.ts';
 import { setupTelegramAlerts, setupTelegramLinks } from '../src/db/schemas/setup-telegram.schema.ts';
 import { telegramLinkChallenges } from '../src/db/schemas/telegram-link-challenges.schema.ts';
-import { telegramBotState, telegramUpdates } from '../src/db/schemas/telegram-worker.schema.ts';
+import { telegramBotState, telegramChatPacing, telegramUpdates } from '../src/db/schemas/telegram-worker.schema.ts';
 import { tradeSetups } from '../src/db/schemas/trade-setups.schema.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
 import { readSetupTelegram } from '../src/modules/trade-setups/setup-telegram.config.ts';
@@ -249,13 +249,15 @@ test('a release sends to two opted-in accounts once, including after a failed or
   await links.preferences(suppressed, oldOptIn, false);
   await links.preferences(suppressed, oldOptIn, true);
   const firstWave = await Promise.all([sender.claim(), sender.claim()]);
-  const first = firstWave.find(result => !('wait' in result));
-  assert.equal(firstWave.filter(result => !('wait' in result)).length, 1);
-  assert.ok(first && !('wait' in first));
+  const claims = firstWave.flatMap(result => 'wait' in result ? [] : [result]);
+  assert.ok(claims.length >= 1);
+  assert.equal(new Set(claims.map(claim => claim.userId)).size, claims.length);
+  const [first, alreadyClaimed] = claims;
   const signal = new AbortController().signal;
-  assert.equal((await sender.send(first, signal)).kind, 'uncertain');
+  assert.equal((await sender.send(first!, signal)).kind, 'uncertain');
   const restarted = createTelegramSender(db, config, api);
-  const second = await nextAttempt(restarted);
+  // A slow first claim can consume the bot interval. The other worker may then claim a different recipient.
+  const second = alreadyClaimed ?? await nextAttempt(restarted);
   assert.equal((await restarted.send(second!, signal)).kind, 'failed');
   const jobs = await db.select().from(setupTelegramAlerts).where(eq(setupTelegramAlerts.setupId, id));
   assert.deepEqual(jobs.map(job => job.state).sort(), ['FAILED', 'SUPPRESSED', 'UNCERTAIN']);
@@ -276,11 +278,12 @@ test('sender defers stale tracking, records 429 without retrying and fences a lo
   const { api, messages } = transport([{ kind: 'throttled', retryMs: 60_000 }]);
   const sender = createTelegramSender(db, config, api);
   await db.update(tradeSetups).set({ trackedThroughAt: new Date(0) }).where(eq(tradeSetups.id, old));
-  await delay(60);
+  await db.update(telegramBotState).set({ nextSendAt: new Date(0) }).where(eq(telegramBotState.botId, config.botId));
+  const { rows: [beforeClaim] } = await db.execute<{ at: Date | string }>(sql`select statement_timestamp() as at`);
   assert.deepEqual(await sender.claim(), { wait: 0 });
   let [job] = await db.select().from(setupTelegramAlerts).where(eq(setupTelegramAlerts.setupId, old));
   assert.equal(job?.attemptCount, 0);
-  assert.ok(job!.dueAt! > new Date());
+  assert.ok(job!.dueAt!.getTime() > new Date(beforeClaim!.at).getTime());
   await db.update(tradeSetups).set({ trackedThroughAt: sql`statement_timestamp()` }).where(eq(tradeSetups.id, old));
   await db.update(setupTelegramAlerts).set({ dueAt: sql`statement_timestamp()` }).where(eq(setupTelegramAlerts.setupId, old));
   const attempt = (await nextAttempt(sender))!;
@@ -292,7 +295,12 @@ test('sender defers stale tracking, records 429 without retrying and fences a lo
   const newSender = createTelegramSender(db, config, api);
   const cooldown = await newSender.claim();
   assert.ok('wait' in cooldown && cooldown.wait > 0);
-  await db.update(telegramBotState).set({ cooldownUntil: sql`statement_timestamp()` }).where(eq(telegramBotState.botId, config.botId));
+  const [pacing] = await db.select({ cooldownActive: sql<boolean>`${telegramBotState.cooldownUntil} > statement_timestamp()` })
+    .from(telegramBotState).where(eq(telegramBotState.botId, config.botId));
+  assert.equal(pacing?.cooldownActive, true);
+  await db.update(telegramBotState).set({ cooldownUntil: new Date(0), nextSendAt: new Date(0) })
+    .where(eq(telegramBotState.botId, config.botId));
+  await db.update(telegramChatPacing).set({ nextSendAt: new Date(0) }).where(eq(telegramChatPacing.botId, config.botId));
   const lost = (await nextAttempt(newSender))!;
   assert.equal(lost.setupId, pending);
   await db.update(setupTelegramAlerts).set({ leaseUntil: new Date(0) }).where(eq(setupTelegramAlerts.setupId, pending));

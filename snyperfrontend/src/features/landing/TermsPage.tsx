@@ -112,7 +112,8 @@ export default function TermsPage() {
                     </p>
                     <p>
                         All paid plans include a 30-day free trial. You may cancel at any time before the trial ends without being charged.
-                        Refunds after the trial period are at Snyprr.ai's discretion.
+                        Refunds after the trial period are at Snyprr.ai's discretion. For refund questions,{' '}
+                        <Link to="/contact-us" className="text-[var(--brand-primary)] underline">contact support</Link>.
                     </p>
                 </Section>
 
@@ -174,8 +175,6 @@ export default function TermsPage() {
                         <Link to="/contact-us" className="text-[var(--brand-primary)] hover:underline">Contact us</Link>
                         {' · '}
                         <Link to="/privacy" className="text-[var(--brand-primary)] hover:underline">Privacy Policy</Link>
-                        {' · '}
-                        <Link to="/refund" className="text-[var(--brand-primary)] hover:underline">Refund Policy</Link>
                     </p>
                     <Link to="/signup">
                         <Button variant="primary" size="md">Get Started — Free Trial</Button>
