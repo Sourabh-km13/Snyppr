@@ -84,7 +84,6 @@ export function Topbar() {
             <DropdownMenuContent align="end" sideOffset={9} collisionPadding={12} className="workspace-menu workspace-account-menu">
               <DropdownMenuItem asChild className="workspace-account-heading"><NavLink to="/profile" end aria-label={`Your account, ${name}`}><span className="workspace-account-avatar" aria-hidden="true">{initial}</span><span><strong>{name}</strong><small>{user?.email ?? tier}</small></span></NavLink></DropdownMenuItem>
               <DropdownMenuSeparator />
-              {copilot && <DropdownMenuItem asChild><NavLink to="/ai-copilot?view=profile"><MessagesSquare size={17} aria-hidden="true" />Trading profile</NavLink></DropdownMenuItem>}
               {copilot && <DropdownMenuItem onSelect={toggleTheme}>
                 {theme === 'neo-dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
                 {theme === 'neo-dark' ? 'Light theme' : 'Dark theme'}
