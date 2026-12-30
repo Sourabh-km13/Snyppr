@@ -12,7 +12,7 @@ Follow the [repository setup guide](../README.md) for a fresh checkout with Post
 2. In `snyperfrontend`, run `npm ci` and `npm run dev`. Open `http://127.0.0.1:5173`. The landing page is public and `/dashboard` requires sign-in.
 3. To use the local admin screens, run `npm run db:seed:dev` in the backend folder and use the [development admin account](../snyper%20backend/README.md#local-admin-account) on the normal sign-in form.
 
-Signup and password recovery send codes through the configured Resend sender. With the loopback backend and local Docker database, the forms show account errors, code expiry, and confirmation when Resend accepts a code email. Public deployments acknowledge receipt of the request. The Forgot Password page opens the new-password form after the user verifies the email code. Run `npm run typecheck`, `npm run test:charts`, `npm run test:workspace`, `npm run test:calendar`, `npm run test:chatbot`, and `npm run build` to check the frontend locally.
+Signup and password recovery send codes through the configured Resend sender. In development and production, signup shows an explicit error for registered addresses and Forgot Password shows an explicit error for unregistered addresses. With the loopback backend and local Docker database, the forms also show recovery restrictions for ineligible accounts, code expiry, and confirmation when Resend accepts a code email. The Forgot Password page opens the new-password form after the user verifies the email code. Run `npm run typecheck`, `npm run test:charts`, `npm run test:workspace`, `npm run test:calendar`, `npm run test:chatbot`, and `npm run build` to check the frontend locally.
 
 On the landing page, signed-in visitors use the account icon to open Charts. Profile and sign-out are in the dashboard’s top-right account menu. Admins and customers sign in with email and password at `/login`. A signed-in visit to `/login` opens the appropriate workspace or requested calendar event.
 
@@ -20,7 +20,7 @@ The current subscription is shown in **Profile**. Search for **Subscriptions** i
 
 Authentication routes share a split-screen layout with typing-responsive terrain. Narrow screens, reduced motion, and unavailable WebGL use the still image. Run `playwright-cli run-code --filename test/auth-layout.browser.js` in a signed-out local browser session to check form navigation and the artwork.
 
-Run `playwright-cli run-code --filename test/auth-recovery.browser.js` to check the account menu and recovery from Security settings with browser-local API fixtures.
+Run `playwright-cli run-code --filename test/auth-recovery.browser.js` to check the public signup acknowledgement, the unregistered recovery error, the account menu, and recovery from Security settings with browser-local API fixtures.
 
 The app starts in dark mode and restores the user's saved theme on subsequent visits.
 

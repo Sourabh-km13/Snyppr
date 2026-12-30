@@ -4,13 +4,13 @@ import { readOtp, readRecoveryPassword } from '../auth.validator.ts';
 import type { AuthService } from '../services/auth.service.ts';
 import { recoveryGrantLifetimeMs } from '../services/recovery.service.ts';
 import { authCookie, clientIp, requestCode } from '../utils/auth-http.util.ts';
-import type { ShowOtpDetails } from '../utils/auth-http.util.ts';
+import type { GetOtpFeedback } from '../utils/auth-http.util.ts';
 
-export function createRecoveryController(auth: AuthService, secureCookies: boolean, showOtpDetails: ShowOtpDetails) {
+export function createRecoveryController(auth: AuthService, secureCookies: boolean, getOtpFeedback: GetOtpFeedback) {
   const { name, options } = authCookie('recovery', secureCookies);
   const verifyRecovery: RequestHandler = async (req, res) => {
     const { email, code } = readOtp(req.body);
-    const token = await auth.verifyRecoveryCode(email, code, clientIp(req), showOtpDetails(req));
+    const token = await auth.verifyRecoveryCode(email, code, clientIp(req), getOtpFeedback(req) === 'detailed');
     res.cookie(name, token, { ...options, maxAge: recoveryGrantLifetimeMs });
     res.status(204).end();
   };
@@ -21,5 +21,5 @@ export function createRecoveryController(auth: AuthService, secureCookies: boole
     res.clearCookie(name, options);
     res.status(204).end();
   };
-  return { requestRecovery: requestCode(auth, 'PASSWORD_RESET', showOtpDetails), verifyRecovery, completeRecovery };
+  return { requestRecovery: requestCode(auth, 'PASSWORD_RESET', getOtpFeedback), verifyRecovery, completeRecovery };
 }
