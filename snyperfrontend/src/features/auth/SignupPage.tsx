@@ -93,7 +93,7 @@ function SignupDetailsForm() {
 
   return (
     <div className="w-full flex flex-col items-stretch">
-      <SEO title="Create Account" description="Finish creating your Snyper account." noindex />
+      <SEO title="Create Account" description="Finish creating your Snyprr account." noindex />
       <div className="mb-6 space-y-2">
         <h1>Create your account</h1>
         <p className="text-sm text-[var(--text-muted)]">Your email is verified. Enter your account details.</p>

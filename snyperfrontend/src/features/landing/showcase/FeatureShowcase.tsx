@@ -38,9 +38,9 @@ function Consultation() {
         <span>Discussing the entry zone</span>
       </div>
       <div className="meeting-record">
-        <small>Inside Snyppr</small>
+        <small>Inside Snyprr</small>
         <img loading="lazy" src={consultationCapture} alt="" />
-        <p>Request a consultation in Snyppr. Join the confirmed meeting via its Google Meet link.</p>
+        <p>Request a consultation in Snyprr. Join the confirmed meeting via its Google Meet link.</p>
       </div>
     </>
   );
@@ -148,7 +148,7 @@ export function FeatureShowcase({ missionRef }: { missionRef: RefObject<HTMLElem
 
   const current = chapters[chapter];
   return (
-    <section className="landing-showcase" id="features" aria-label="Explore Snyppr features" ref={track}>
+    <section className="landing-showcase" id="features" aria-label="Explore Snyprr features" ref={track}>
       <div className="stage workspace" ref={stage} data-chapter={current.name}>
         <div className="copy">
           <div className="eyeline">

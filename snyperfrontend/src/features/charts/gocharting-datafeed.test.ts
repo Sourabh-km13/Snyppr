@@ -16,7 +16,7 @@ test('symbol lookup and comparison search expose only supported spot markets', a
     assert.equal((result as { ticker: string }).ticker, 'BTCUSDT');
     assert.equal((result as { supports: { footprint: boolean } }).supports.footprint, false);
     const error = await new Promise(resolve => datafeed.feed.resolveSymbol('PAXGUSDT', () => assert.fail('Unexpected resolved symbol'), resolve));
-    assert.equal(error, 'This market is not supported by Snyppr.');
+    assert.equal(error, 'This market is not supported by Snyprr.');
     datafeed.feed.searchSymbols('ethereum', 'BINANCE', 'crypto', results => {
       assert.equal(results.items.length, 1);
       assert.equal(results.items[0].key, 'BINANCE:SPOT:ETHUSDT');

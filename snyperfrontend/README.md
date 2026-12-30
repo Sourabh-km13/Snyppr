@@ -1,4 +1,6 @@
-# Snyper frontend
+# Snyprr frontend
+
+The product name is **snyprr** (shown as **Snyprr** in title case). Legacy storage keys, request headers, and repository paths retain their existing names for compatibility.
 
 The React and Tailwind app uses the Express API for accounts, sessions, subscriptions, local administration, the official-source market calendar, and central bank headlines. The Charts workspace uses public Binance Spot candle history and live market streams. Parts of the trading workspace still use preview data.
 
@@ -81,7 +83,7 @@ Use the arrow keys to move through dates and Enter to open the day dialog. The S
 
 The next-seven-days overview shows the highest-priority release with a confirmed time, its previous figure when available, and markets to watch. It stays independent of schedule filters. Agenda is the default view for new preferences and lists the selected week in chronological order. Week and Month show a grid and the selected day's releases. The time zone appears under the range title and can be changed in Filters. On wide screens the detail and session clock stay in a sticky side panel. Phones open release details in a dialog.
 
-The session clock uses conventional local FX hours for Sydney, Tokyo, London and New York, clipped to the New York FX week. It accounts for daylight-saving changes. Source notes describe publisher coverage, and release details show published figures and neutral changes from previous values when available. The frontend refreshes visible ranges from Snyper every five minutes and on stale focus. Publisher fetching follows the independent backend schedule.
+The session clock uses conventional local FX hours for Sydney, Tokyo, London and New York, clipped to the New York FX week. It accounts for daylight-saving changes. Source notes describe publisher coverage, and release details show published figures and neutral changes from previous values when available. The frontend refreshes visible ranges from Snyprr every five minutes and on stale focus. Publisher fetching follows the independent backend schedule.
 
 In Forecasts, a compact next-seven-days outlook appears above the session clock, with the highest-priority confirmed official release, countdown and market context.
 
@@ -113,9 +115,9 @@ Run `node --experimental-strip-types --test test/loom-features.test.ts` with Nod
 
 ## Landing chat
 
-Snyperr chat offers product previews, plan comparisons, and general account guidance on the public landing page. It explains setup credits on Free, shared setup access on active Standard and Premium plans, and where signed-in users can check their current plan. It processes questions locally and can respond to a supported question alongside a brief decline on a separate request.
+Snyprr chat offers product previews, plan comparisons, and general account guidance on the public landing page. It explains setup credits on Free, shared setup access on active Standard and Premium plans, and where signed-in users can check their current plan. It processes questions locally and can respond to a supported question alongside a brief decline on a separate request.
 
-Open **Ask Snyperr** to type a question or choose a starter about the product, its features, or plans. Pointer activation opens the panel with a short fade and rise. Every answer completes 1.5 s after you send: a 400 ms typing indicator, then an even 1.1 s character stream. Reduced-motion mode shows the panel and answer immediately. Use the copy button below a finished reply to copy its text. Replies can include links. A row of follow-up suggestions stays above the composer after every reply, and it shows the clarification choices when the chat needs to clarify your request. The composer stays visible while the conversation scrolls, and the panel adjusts when the on-screen keyboard opens. Use the header controls to reset or minimize the chat. Escape also minimizes it and returns focus to the launcher.
+Open **Ask Snyprr** to type a question or choose a starter about the product, its features, or plans. Pointer activation opens the panel with a short fade and rise. Every answer completes 1.5 s after you send: a 400 ms typing indicator, then an even 1.1 s character stream. Reduced-motion mode shows the panel and answer immediately. Use the copy button below a finished reply to copy its text. Replies can include links. A row of follow-up suggestions stays above the composer after every reply, and it shows the clarification choices when the chat needs to clarify your request. The composer stays visible while the conversation scrolls, and the panel adjusts when the on-screen keyboard opens. Use the header controls to reset or minimize the chat. Escape also minimizes it and returns focus to the launcher.
 
 The last 20 submitted turns and the panel’s open state stay in browser session storage for the current tab. They survive switching away and back, refreshing, and navigating back to the landing page. A browser that restores a closed tab can also restore its session data. Resetting or changing authentication identity clears the prior transcript. Unsubmitted drafts stay in component memory, including while minimized. If the browser blocks storage, the conversation can still survive in-site navigation in the current page context.
 
