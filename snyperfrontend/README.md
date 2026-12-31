@@ -73,7 +73,9 @@ Enable calendar reads and import data using the [backend calendar guide](../snyp
 
 ### Telegram setup alerts
 
-Open **Telegram alerts** from the account menu. Verify a private chat with a code from the bot, then turn on **Setup alerts**. The message opens Charts on the published pair. Use the ordinary setup check and its credit or subscription rules. See the [backend Telegram guide](../snyper%20backend/docs/TRADE_SETUPS.md#telegram-setup-alerts) for configuration.
+Open **Telegram alerts** from the account menu. Free and Standard accounts see a Premium upgrade message. With Premium, verify a private chat with a code from the bot, then turn on **Setup alerts**. The message opens Charts on the published pair. Use the ordinary setup check and its credit or subscription rules. See the [backend Telegram guide](../snyper%20backend/docs/TRADE_SETUPS.md#telegram-setup-alerts) for configuration.
+
+With the local frontend running, use `playwright-cli run-code --filename test/telegram-settings.browser.js` to check the plan gate and verification entry point with browser-local fixtures.
 
 When FRED is enabled on the backend, U.S. CPI and Employment Situation releases appear at 8:30 a.m. Eastern with FRED attribution. Published figures come from the BLS API.
 

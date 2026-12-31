@@ -1,12 +1,12 @@
 import { and, eq, or } from 'drizzle-orm';
-import type { Database } from '../../db/client.ts';
+import type { Database, Transaction } from '../../db/client.ts';
 import { subscriptions } from '../../db/schemas/subscriptions.schema.ts';
 import { users } from '../../db/schemas/users.schema.ts';
 import { effectivePlanCode, effectiveSubscriptionJoin } from '../subscriptions/subscription.repository.ts';
 import { features } from '../../db/schemas/features.schema.ts';
 import { planFeatures } from '../../db/schemas/plan-features.schema.ts';
 
-export async function findFeatureAccess(db: Database, userId: string, featureKey: string, allowAdminOverride = true) {
+export async function findFeatureAccess(db: Database | Transaction, userId: string, featureKey: string, allowAdminOverride = true) {
   const enabled = eq(planFeatures.enabled, true);
   const [access] = await db.select({ key: features.key }).from(users)
     .innerJoin(features, eq(features.key, featureKey))

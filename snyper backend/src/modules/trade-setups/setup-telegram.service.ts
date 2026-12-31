@@ -9,6 +9,7 @@ import { AuthError, invalidSession } from '../auth/auth.errors.ts';
 import { lockAccount } from '../auth/repositories/credential.repository.ts';
 import { findLiveSession } from '../auth/repositories/session.repository.ts';
 import type { SessionIdentity } from '../auth/utils/access-token.util.ts';
+import { canUseTelegram } from './setup-telegram-access.ts';
 import type { TelegramConfig } from './setup-telegram.config.ts';
 import { readTelegramCommand, type TelegramCommand, type TelegramUpdate } from './setup-telegram.transport.ts';
 import { fail } from './setup-terms.ts';
@@ -19,6 +20,7 @@ const proofLifetime = 10 * 60_000;
 const hour = 60 * 60_000;
 const invalidProof = () => fail(400, 'INVALID_INPUT', 'The verification code is invalid or expired.');
 const unavailable = () => fail(503, 'TELEGRAM_UNAVAILABLE', 'Telegram linking is currently unavailable.');
+const premiumRequired = () => fail(403, 'TELEGRAM_PREMIUM_REQUIRED', 'Telegram alerts are a Premium feature. Upgrade to use them.');
 const conflict = () => fail(409, 'TELEGRAM_LINK_UNAVAILABLE', 'This Telegram chat cannot be connected. Try another chat or disconnect the existing link.');
 
 export const telegramNow = sql<Date>`statement_timestamp()`;
@@ -105,6 +107,10 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
   }
 
   async function status(identity: SessionIdentity) {
+    if (!await canUseTelegram(db, identity.userId)) {
+      return { available: false, eligible: false, linked: false, state: 'disconnected',
+        enabled: false, effective: false, reason: 'unavailable', context: context(identity) };
+    }
     const [[link], [bot], [challenge]] = await Promise.all([
       db.select().from(links).where(eq(links.userId, identity.userId)),
       config ? db.select().from(telegramBotState).where(eq(telegramBotState.botId, config.botId)) : [],
@@ -131,15 +137,16 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
   }
 
   async function issue(identity: SessionIdentity, ip: string, presentedContext: string | undefined) {
-    if (!config) throw unavailable();
     requireContext(identity, presentedContext);
     const token = 'v1_' + randomBytes(32).toString('base64url');
-    const rules = [
-      { subject: telegramSubject(config, 'issue-account', identity.userId), maximum: 5, cooldown: 60_000 },
-      { subject: telegramSubject(config, 'issue-ip', ip), maximum: 30 },
-    ];
-    const challenge = await db.transaction(async tx => {
+    return db.transaction(async tx => {
       await lockAccount(tx, identity.userId, 'update');
+      if (!await canUseTelegram(tx, identity.userId)) throw premiumRequired();
+      if (!config) throw unavailable();
+      const rules = [
+        { subject: telegramSubject(config, 'issue-account', identity.userId), maximum: 5, cooldown: 60_000 },
+        { subject: telegramSubject(config, 'issue-ip', ip), maximum: 30 },
+      ];
       await requireAvailable(tx, config);
       const [link] = await tx.select({ chatId: links.chatId }).from(links).where(eq(links.userId, identity.userId));
       if (link?.chatId != null) throw conflict();
@@ -151,9 +158,9 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
         createdAt: now, expiresAt: new Date(+now + proofLifetime),
       }).returning({ challengeId: challenges.id, expiresAt: challenges.expiresAt });
       await recordRate(tx, rules);
-      return created!;
+      const challenge = created!;
+      return { ...challenge, expiresAt: challenge.expiresAt.toISOString(), startUrl: 'https://t.me/' + config.name + '?start=' + token };
     });
-    return { ...challenge, expiresAt: challenge.expiresAt.toISOString(), startUrl: 'https://t.me/' + config.name + '?start=' + token };
   }
 
   function proofMac(bot: TelegramConfig, challenge: typeof challenges.$inferSelect, code: string) {
@@ -174,6 +181,7 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
       const [candidate] = await tx.select({ chatId: challenges.candidateChatId }).from(challenges).where(owned);
       if (candidate?.chatId) await lockChat(tx, config.botId, candidate.chatId);
       await lockAccount(tx, identity.userId, 'update');
+      if (!await canUseTelegram(tx, identity.userId)) throw premiumRequired();
       const now = await rateBudget(tx, rules);
       if (!await liveIdentity(tx, identity)) throw invalidSession();
       const [challenge] = await tx.select().from(challenges).where(and(owned, gt(challenges.expiresAt, telegramNow)));
@@ -210,6 +218,7 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
       if (!await liveIdentity(tx, identity)) throw invalidSession();
       const [link] = await tx.select().from(links).where(eq(links.userId, identity.userId));
       if (enabled) {
+        if (!await canUseTelegram(tx, identity.userId)) throw premiumRequired();
         if (!contextKey) throw unavailable();
         if (!link?.generation || !link.reachable || (config && link.botId !== config.botId)) throw conflict();
       }
@@ -241,6 +250,7 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
     if (!owner) return;
     await lockChat(tx, bot.botId, event.chatId);
     await lockAccount(tx, owner.userId, 'update');
+    if (!await canUseTelegram(tx, owner.userId)) return;
     const [challenge] = await tx.select().from(challenges).where(and(match, gt(challenges.expiresAt, telegramNow)));
     if (!challenge || event.date < Math.floor(+challenge.createdAt / 1000) || !await liveIdentity(tx, challenge)) return;
     const [destination] = await tx.select({ userId: links.userId }).from(links).where(eq(links.chatId, event.chatId));

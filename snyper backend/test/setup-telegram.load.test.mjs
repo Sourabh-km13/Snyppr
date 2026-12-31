@@ -33,6 +33,9 @@ test('one release attempts 1,000 distinct recipients within 120 seconds', { time
       from generate_series(1, 1004) as i returning id, email
     ), recipients as (
       select id, split_part(split_part(email, '@', 1), '-', 2)::bigint as chat from accounts
+    ), grants as (
+      insert into subscriptions (user_id, plan_code, starts_at, ends_at, scheduled_ends_at)
+      select id, 'PREMIUM', now(), now() + interval '1 hour', now() + interval '1 hour' from recipients
     )
     insert into setup_telegram_links (user_id, chat_id, telegram_user_id, bot_id, generation, verified_at, reachable, enabled)
     select id, chat, chat, case when chat = 1003 then 98765 else 12345 end, gen_random_uuid(), now(), true, chat <> 1002

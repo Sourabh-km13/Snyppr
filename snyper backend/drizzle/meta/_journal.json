@@ -218,6 +218,13 @@
       "when": 1798618995695,
       "tag": "0030_password_recovery_grant",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798711957896,
+      "tag": "0031_telegram_premium_entitlement",
+      "breakpoints": true
     }
   ]
 }

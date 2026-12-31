@@ -86,7 +86,7 @@ test('a free account pays once per actual unlock, paid checks are included and a
   ]);
   assert.ok(released.releasedAt);
   assert.deepEqual(JSON.parse(JSON.stringify(released)), JSON.parse(JSON.stringify(replayed)));
-  assert.deepEqual((await alerts()).map(row => row.userId).sort(), [free, paid].sort());
+  assert.deepEqual((await alerts()).map(row => row.userId), [paid]);
   await assert.rejects(service.manage(admin, a.id, 'release', undefined, randomUUID(), released.version), { code: 'SETUP_CHANGED' });
   const lastConfirmed = new Date(Date.now() - 60_000);
   await db.update(tradeSetups).set({ trackedThroughAt: lastConfirmed }).where(eq(tradeSetups.id, a.id));
