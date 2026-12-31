@@ -225,6 +225,13 @@
       "when": 1798652475572,
       "tag": "0031_global_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798713323682,
+      "tag": "0032_telegram_premium_entitlement",
+      "breakpoints": true
     }
   ]
 }

@@ -61,14 +61,14 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
 
   async function checkCalendarFilters() {
     const trigger = page.getByRole('button', { name: 'Filter', exact: true });
-    const panel = page.getByRole('group', { name: 'Minimum impact' });
+    const panel = page.getByRole('group', { name: 'Impact', exact: true });
     const apply = page.getByRole('button', { name: 'Apply filters' });
     const lowEvent = page.getByRole('row', { name: /Unmapped market release/ });
-    const high = panel.getByRole('radio', { name: 'High only' });
-    const low = panel.getByRole('radio', { name: 'Low (all impacts)' });
+    const high = panel.getByRole('radio', { name: 'High', exact: true });
+    const low = panel.getByRole('radio', { name: 'Low', exact: true });
 
     await trigger.click();
-    await panel.getByText('High only', { exact: true }).click();
+    await panel.getByText('High', { exact: true }).click();
     check(await high.isChecked(), 'Clicking the impact label selects its radio');
     check(await lowEvent.isVisible(), 'Selecting an impact leaves results unchanged');
     await apply.click();
@@ -76,19 +76,20 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
     check(await trigger.evaluate(button => button === document.activeElement), 'Applying restores focus');
 
     await trigger.click();
-    await panel.getByText('Low (all impacts)', { exact: true }).click();
+    await panel.getByText('Low', { exact: true }).click();
     check(await low.isChecked(), 'Clicking Low selects it and keeps the panel open');
     check(await lowEvent.count() === 0, 'Low remains unapplied while editing');
     await low.press('Escape');
     await trigger.click();
     check(await high.isChecked(), 'Escape discards the pending change');
-    await low.click();
+    await panel.getByRole('radio', { name: 'All impacts' }).click();
     const usd = page.getByRole('checkbox', { name: 'USD' });
     await usd.press('Space');
     check(await usd.isChecked(), 'Keyboard selection stages a currency');
     check(await lowEvent.count() === 0, 'Selecting a currency leaves results unchanged');
     await apply.click();
     await lowEvent.waitFor();
+    await page.getByRole('row', { name: /US inflation release/ }).waitFor();
     await page.getByRole('row', { name: /UK inflation release/ }).waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'Reset filters' }).click();
   }

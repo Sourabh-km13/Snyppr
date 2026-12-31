@@ -5,7 +5,7 @@ export const telegramStatus = z.object({
   state: z.enum(['disconnected', 'pending', 'linked', 'blocked', 'reverify']),
   enabled: z.boolean(), effective: z.boolean(),
   reason: z.enum(['disabled', 'paused', 'unavailable', 'blocked', 'reverify']).nullable(),
-  context: z.string().length(64).regex(/^[a-f0-9]+$/),
+  context: z.string().length(64).regex(/^[a-f0-9]+$/).optional(),
 });
 
 export const telegramChallenge = z.object({

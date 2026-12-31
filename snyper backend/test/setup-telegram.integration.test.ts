@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { eq, sql } from 'drizzle-orm';
 import { pino } from 'pino';
+import { createApp } from '../src/app.ts';
 import { sessions } from '../src/db/schemas/sessions.schema.ts';
+import { subscriptions } from '../src/db/schemas/subscriptions.schema.ts';
 import { setupTelegramAlerts, setupTelegramLinks } from '../src/db/schemas/setup-telegram.schema.ts';
 import { telegramLinkChallenges } from '../src/db/schemas/telegram-link-challenges.schema.ts';
 import { telegramBotState, telegramChatPacing, telegramUpdates } from '../src/db/schemas/telegram-worker.schema.ts';
 import { tradeSetups } from '../src/db/schemas/trade-setups.schema.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
+import { createSessionService } from '../src/modules/auth/services/session.service.ts';
+import { createAccessTokens } from '../src/modules/auth/utils/access-token.util.ts';
+import { createSetupRouter } from '../src/modules/trade-setups/setup.routes.ts';
 import { readSetupTelegram } from '../src/modules/trade-setups/setup-telegram.config.ts';
 import { createTelegramSender } from '../src/modules/trade-setups/setup-telegram-delivery.ts';
 import { createTelegramLinkService } from '../src/modules/trade-setups/setup-telegram.service.ts';
@@ -36,11 +42,15 @@ async function addSession(userId: string) {
   return { userId, sessionId };
 }
 
-async function account(roleCode = 'USER') {
+async function account(roleCode = 'USER', planCode = 'PREMIUM') {
   const [user] = await db.insert(users).values({
     email: randomUUID() + '@example.test', fullName: 'Telegram fixture', roleCode,
     phone: '+919876543210', passwordHash: '-', emailVerifiedAt: new Date(),
   }).returning({ id: users.id });
+  const endsAt = new Date(Date.now() + 60 * 60_000);
+  if (planCode !== 'FREE') await db.insert(subscriptions).values({
+    userId: user!.id, planCode, startsAt: new Date(Date.now() - 60_000), endsAt, scheduledEndsAt: endsAt,
+  });
   return addSession(user!.id);
 }
 
@@ -90,7 +100,7 @@ function start(update_id: number, chatId: number, startUrl: string) {
   } };
 }
 
-test('a FREE user verifies in the original session, then opts in explicitly', async () => {
+test('a PREMIUM user verifies in the original session, then opts in explicitly', async () => {
   await db.insert(telegramBotState).values({ botId: config.botId });
   const owner = await account();
   const otherSession = await addSession(owner.userId);
@@ -218,7 +228,7 @@ async function destination(chatId: number, enabled = true) {
 
 async function release(symbol: string) {
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
-  const adminId = existing?.id ?? (await account('ADMIN')).userId;
+  const adminId = existing?.id ?? (await account('ADMIN', 'FREE')).userId;
   const setup = createSetupService(db, undefined, undefined, config.botId);
   const draft = await setup.publish(adminId, {
     requestId: randomUUID(), symbol, direction: 'LONG', entryLow: '100', entryHigh: '102', targetOne: '105', targetTwo: '110', stop: '95',
@@ -325,4 +335,106 @@ test('sender defers stale tracking, records 429 without retrying and fences a lo
   assert.equal(job?.state, 'UNCERTAIN');
   assert.equal(messages.length, 1);
   await links.unlink(owner, (await links.status(owner)).context);
+});
+
+test('Telegram denies lower plans and stops a claimed delivery after Premium expires', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  const lowerPlans = [await account('USER', 'FREE'), await account('USER', 'STANDARD'),
+    admin ? await addSession(admin.id) : await account('ADMIN', 'FREE')];
+  for (const owner of lowerPlans) {
+    const status = await links.status(owner);
+    assert.equal(status.eligible, false);
+    assert.equal(status.available, false);
+    await assert.rejects(links.issue(owner, ip, status.context), { code: 'TELEGRAM_PREMIUM_REQUIRED' });
+    await assert.rejects(links.confirm(owner, ip, status.context, randomUUID(), '12345678'), { code: 'TELEGRAM_PREMIUM_REQUIRED' });
+    await assert.rejects(links.preferences(owner, status.context, true), { code: 'TELEGRAM_PREMIUM_REQUIRED' });
+  }
+  const owner = await destination(5206);
+  const id = await release('XRPUSDT');
+  const { api, messages } = transport([]);
+  const sender = createTelegramSender(db, config, api);
+  const attempt = (await nextAttempt(sender))!;
+  assert.equal(attempt.setupId, id);
+  await db.update(subscriptions).set({ endsAt: new Date(), terminationReason: 'Fixture revocation' })
+    .where(eq(subscriptions.userId, owner.userId));
+  const status = await links.status(owner);
+  assert.equal(status.eligible, false);
+  assert.equal(status.effective, false);
+  assert.equal((await sender.send(attempt, new AbortController().signal)).kind, 'suppressed');
+  assert.equal(messages.length, 0);
+  await links.unlink(owner, status.context);
+});
+
+test('the Telegram API requires a live session and rechecks Premium for each write', async t => {
+  const accessSecret = Buffer.alloc(32, 29);
+  const issuer = 'https://workspace.example.test';
+  const sessionService = createSessionService({ db, accessSecret, issuer, rateSecret: Buffer.alloc(32, 37) });
+  const tokens = createAccessTokens(accessSecret, issuer);
+  const app = createApp({ logger: pino({ level: 'silent' }), setupRouter: createSetupRouter(db, sessionService, config),
+    checkDatabase: () => pool.query('SELECT 1') });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const endpoint = `http://127.0.0.1:${address.port}/api/v1/setups/telegram`;
+
+  function request(path: string, token?: string, method = 'GET', body?: object, context?: string) {
+    const headers = new Headers();
+    if (token) headers.set('Authorization', 'Bearer ' + token);
+    if (context) headers.set('X-Telegram-Context', context);
+    if (body) headers.set('Content-Type', 'application/json');
+    return fetch(endpoint + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  }
+
+  async function expectDenied(response: Response, status: number, code: string) {
+    assert.equal(response.status, status);
+    assert.equal((await response.json()).error.code, code);
+  }
+
+  await expectDenied(await request('/status'), 401, 'INVALID_SESSION');
+  await expectDenied(await request('/link-challenges', undefined, 'POST', {}), 401, 'INVALID_SESSION');
+  for (const plan of ['FREE', 'STANDARD']) {
+    const owner = await account('USER', plan);
+    const token = await tokens.issue(owner, new Date());
+    const response = await request('/status', token);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('Cache-Control') ?? '', /no-store/);
+    const status = await response.json();
+    assert.equal(status.eligible, false);
+    assert.equal(status.linked, false);
+    assert.equal(status.effective, false);
+    await expectDenied(await request('/link-challenges', token, 'POST', {}, status.context), 403, 'TELEGRAM_PREMIUM_REQUIRED');
+    await expectDenied(await request('/preferences', token, 'PATCH', { enabled: true }, status.context), 403, 'TELEGRAM_PREMIUM_REQUIRED');
+  }
+
+  for (const downgrade of [false, true]) {
+    const owner = await account();
+    const token = await tokens.issue(owner, new Date());
+    const { context, eligible } = await (await request('/status', token)).json();
+    assert.equal(eligible, true);
+    const issued = await request('/link-challenges', token, 'POST', {}, context);
+    assert.equal(issued.status, 201);
+    const challenge = await issued.json();
+    const proof = await links.receive(start(downgrade ? 901 : 900, downgrade ? 5302 : 5301, challenge.startUrl));
+    assert.ok(proof);
+    if (downgrade) {
+      await db.update(subscriptions).set({ endsAt: new Date(), terminationReason: 'Fixture revocation' })
+        .where(eq(subscriptions.userId, owner.userId));
+    }
+    const confirmation = await request('/link-challenges/' + challenge.challengeId + '/confirm', token, 'POST', { code: proof.code }, context);
+    if (downgrade) {
+      await expectDenied(confirmation, 403, 'TELEGRAM_PREMIUM_REQUIRED');
+      assert.deepEqual(await db.select().from(setupTelegramLinks).where(eq(setupTelegramLinks.userId, owner.userId)), []);
+    } else {
+      assert.equal(confirmation.status, 200);
+      assert.equal((await confirmation.json()).enabled, false);
+      const enabled = await request('/preferences', token, 'PATCH', { enabled: true }, context);
+      assert.equal(enabled.status, 200);
+      assert.equal((await enabled.json()).effective, true);
+    }
+    const disconnected = await request('/unlink', token, 'POST', {}, context);
+    assert.equal(disconnected.status, 200);
+    assert.deepEqual(await disconnected.json(), { linked: false });
+  }
 });

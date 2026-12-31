@@ -93,7 +93,9 @@ Enable calendar reads and import data using the [backend calendar guide](../snyp
 
 ### Telegram setup alerts
 
-Open **Telegram alerts** from the account menu. Verify a private chat with a code from the bot, then turn on **Setup alerts**. The message opens Charts on the published pair. Use the ordinary setup check and its credit or subscription rules. See the [backend Telegram guide](../snyper%20backend/docs/TRADE_SETUPS.md#telegram-setup-alerts) for configuration.
+Open **Telegram alerts** from the account menu. Free and Standard accounts see a Premium upgrade message. With Premium, verify a private chat with a code from the bot, then turn on **Setup alerts**. The message opens Charts on the published pair. Use the ordinary setup check and its credit or subscription rules. See the [backend Telegram guide](../snyper%20backend/docs/TRADE_SETUPS.md#telegram-setup-alerts) for configuration.
+
+With the local frontend running, use `playwright-cli run-code --filename test/telegram-settings.browser.js` to check the plan gate and verification entry point with browser-local fixtures.
 
 When FRED is enabled on the backend, U.S. CPI and Employment Situation releases appear at 8:30 a.m. Eastern with FRED attribution. Published figures come from the BLS API.
 
@@ -109,7 +111,9 @@ The Forecasts table and Today's releases on the News page link to each market ev
 
 Run `npm run test:calendar` with Node 24 for date, filter, status and session calculations.
 
-In **Filter**, click an impact option anywhere on its row or select a currency. The schedule updates when you click **Apply filters**. Press Escape or click outside to discard pending selections.
+In **Filter**, click anywhere on an impact option to choose **All impacts**, **Low**, **Medium**, or **High**. The schedule applies your exact impact and currency selections when you click **Apply filters**. Press Escape or click outside to discard pending selections.
+
+With the local frontend running, `playwright-cli run-code --filename test/calendar-filters.browser.js` checks both schedule sources using browser-local fixtures.
 
 ## Market news
 

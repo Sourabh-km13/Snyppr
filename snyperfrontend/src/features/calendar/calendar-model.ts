@@ -129,14 +129,19 @@ export const statuses: Record<CalendarEvent['status'], string> = {
   unknown: 'Unconfirmed', postponed: 'Postponed', cancelled: 'Cancelled',
 };
 
+const impactFilterSchema = z.union([z.literal('all'), importanceSchema]);
 export const preferencesSchema = z.object({
   zone: z.string().refine(validZone).nullable(), view: z.enum(['month', 'week', 'agenda', 'forecasts']),
-  mode: z.enum(['simple', 'detailed']), minimum: importanceSchema, currencies: z.array(z.string()),
+  mode: z.enum(['simple', 'detailed']), impact: impactFilterSchema.optional(), minimum: importanceSchema.optional(),
+  currencies: z.array(z.string()),
   categories: z.array(z.string()), statuses: z.array(statusSchema),
-});
+}).transform(({ impact, minimum, ...preferences }) => ({
+  ...preferences,
+  impact: impact ?? (minimum === 'medium' || minimum === 'high' ? minimum : 'all'),
+}));
 export type CalendarPreferences = z.infer<typeof preferencesSchema>;
-export const defaultFilters = { minimum: 'low', currencies: [], categories: [], statuses: [] } satisfies
-  Pick<CalendarPreferences, 'minimum' | 'currencies' | 'categories' | 'statuses'>;
+export const defaultFilters = { impact: 'all', currencies: [], categories: [], statuses: [] } satisfies
+  Pick<CalendarPreferences, 'impact' | 'currencies' | 'categories' | 'statuses'>;
 
 export const isActive = (event: CalendarEvent) => event.status !== 'cancelled' && event.status !== 'postponed';
 export function isUpcoming(event: CalendarEvent, today: string, now: number) {
@@ -144,7 +149,6 @@ export function isUpcoming(event: CalendarEvent, today: string, now: number) {
   return event.scheduledAt ? Date.parse(event.scheduledAt) > now : event.displayDate >= today;
 }
 
-const importance = { low: 0, medium: 1, high: 2 };
 const equityMarkets = new Map([
   ['GBP', 'UK equity indices'],
   ['EUR', 'Euro area equity indices'],
@@ -161,7 +165,7 @@ export function markets(event: Pick<CalendarEvent, 'category' | 'currency'>) {
   return equityMarket ? [event.currency, equityMarket] : [event.currency];
 }
 export function matches(event: CalendarEvent, filters: CalendarPreferences, search: string) {
-  if (importance[event.importance] < importance[filters.minimum]) return false;
+  if (filters.impact !== 'all' && event.importance !== filters.impact) return false;
   if (filters.currencies.length && !filters.currencies.includes(event.currency)) return false;
   if (filters.categories.length && !filters.categories.includes(event.category)) return false;
   if (filters.statuses.length && !filters.statuses.includes(event.status)) return false;
@@ -170,9 +174,8 @@ export function matches(event: CalendarEvent, filters: CalendarPreferences, sear
   return search.trim().toLowerCase().split(/\s+/).every(word => text.includes(word));
 }
 
-// Holidays bypass the importance filter because they change liquidity for the whole currency.
 export function matchesMarket(event: MarketEvent, filters: CalendarPreferences, search: string) {
-  if (event.impact !== 'holiday' && importance[event.impact] < importance[filters.minimum]) return false;
+  if (filters.impact !== 'all' && event.impact !== filters.impact) return false;
   if (filters.currencies.length && !filters.currencies.includes(event.currency)) return false;
   const text = (event.title + ' ' + event.currency).toLowerCase();
   return search.trim().toLowerCase().split(/\s+/).every(word => text.includes(word));

@@ -220,7 +220,7 @@ The short-lived owner- and conversation-scoped safety marker stores a deadline w
 
 ## Telegram setup alerts
 
-The authenticated Telegram settings API uses the live account and session. Every active account can verify a private chat and separately opt in. The challenge is bound to the originating session, and verification ceases when that session expires or is revoked. Telegram requests export neither chat IDs nor raw session IDs. An opaque session context prevents a stale browser action from applying to another sign-in. Chart links from the bot follow the existing setup check and access policy. [Telegram contracts and operations](TRADE_SETUPS.md#telegram-setup-alerts)
+The authenticated Telegram settings API uses the live account and session. Only accounts with an effective PREMIUM subscription can verify a private chat and separately opt in, including administrators. The challenge is bound to the originating session, and verification ceases when that session expires or is revoked. Telegram requests export neither chat IDs nor raw session IDs. An opaque session context prevents a stale browser action from applying to another sign-in. Chart links from the bot follow the existing setup check and access policy. [Telegram contracts and operations](TRADE_SETUPS.md#telegram-setup-alerts)
 
 ## Implementation and verification log
 

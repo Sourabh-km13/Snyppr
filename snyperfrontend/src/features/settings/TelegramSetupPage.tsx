@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Switch } from 'radix-ui';
+import { Link } from 'react-router-dom';
 import { ApiError } from '@/api/http';
 import { Button } from '@/components/workspace-ui/button';
 import { authenticatedRequest, useAuthStore } from '@/state/useAuthStore';
@@ -59,7 +60,7 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
   }
 
   async function update(action: Action, enabled?: boolean) {
-    if (write.current || !status || (action === 'confirm' && (!challenge || code.length !== 8))) return;
+    if (write.current || !status?.eligible || !status.context || (action === 'confirm' && (!challenge || code.length !== 8))) return;
     const controller = new AbortController();
     write.current = controller;
     setPending(action);
@@ -100,6 +101,11 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
     } catch (error) {
       if (controller.signal.aborted || telegramSession(useAuthStore.getState().accessToken, userId) !== sessionId) return;
       setFeedback({ text: error instanceof ApiError ? error.message : 'Could not save your Telegram settings. Try again.', error: true });
+      if (error instanceof ApiError && error.code === 'TELEGRAM_PREMIUM_REQUIRED') {
+        clearProof();
+        await result.refetch();
+        return;
+      }
       if (action === 'reverify') await result.refetch();
       if (action === 'confirm') codeInput.current?.focus({ preventScroll: true });
       if (action === 'confirm' || (error instanceof ApiError && error.code === 'STALE_CONTEXT')) {
@@ -126,7 +132,13 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
       <h1 className="account-title">Telegram alerts</h1>
       <p className="account-lede">Get a private message when a trade setup is published.</p>
     </header>
-    <section aria-labelledby="telegram-connection" className="profile-panel">
+    {status?.eligible === false ? <section aria-labelledby="telegram-premium" className="profile-panel">
+      <h2 id="telegram-premium">Premium feature</h2>
+      <div className="profile-body">
+        <p className="profile-note">Upgrade to Premium to connect Telegram and receive trade setup alerts.</p>
+        <Link to="/#pricing" className="profile-link justify-self-start">View pricing</Link>
+      </div>
+    </section> : <section aria-labelledby="telegram-connection" className="profile-panel">
       <h2 id="telegram-connection" ref={heading} tabIndex={-1}>Telegram connection</h2>
       <div className="profile-body">
         {result.isPending && <p className="profile-note" role="status">Loading Telegram status…</p>}
@@ -184,6 +196,6 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
       {feedback && <p role={feedback.error ? 'alert' : 'status'} className={'profile-body profile-note' + (feedback.error ? ' profile-error' : '')}>
         {feedback.text}
       </p>}
-    </section>
+    </section>}
   </div>;
 }

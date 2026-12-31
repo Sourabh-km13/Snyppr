@@ -71,7 +71,10 @@ async function listen(t: TestContext, featureKeys: readonly string[]) {
 }
 
 test('migration and repeated seed register the feature catalog and guards fail closed', async (t) => {
-  assert.deepEqual((await db.select().from(features)).map(feature => feature.key).sort(), ['ONE_ON_ONE_CONSULTATION', 'ai_copilot', 'economic_calendar', 'market_news']);
+  assert.deepEqual((await db.select().from(features)).map(feature => feature.key).sort(),
+    ['ONE_ON_ONE_CONSULTATION', 'ai_copilot', 'economic_calendar', 'market_news', 'telegram_setup_alerts']);
+  assert.deepEqual(await db.select().from(planFeatures).where(eq(planFeatures.featureKey, 'telegram_setup_alerts')).orderBy(planFeatures.planCode),
+    ['FREE', 'PREMIUM', 'STANDARD'].map(planCode => ({ planCode, featureKey: 'telegram_setup_alerts', enabled: planCode === 'PREMIUM' })));
   for (const featureKey of ['ai_copilot', 'economic_calendar', 'market_news']) {
     assert.deepEqual(await db.select().from(planFeatures).where(eq(planFeatures.featureKey, featureKey)).orderBy(planFeatures.planCode),
       [...planCodes].sort().map((planCode) => ({ planCode, featureKey, enabled: true })));

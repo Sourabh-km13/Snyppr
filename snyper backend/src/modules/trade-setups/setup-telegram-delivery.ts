@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, lte, notInArray, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.ts';
+import { planFeatures } from '../../db/schemas/plan-features.schema.ts';
+import { subscriptions } from '../../db/schemas/subscriptions.schema.ts';
 import { setupTelegramAlerts as alerts, setupTelegramLinks as links } from '../../db/schemas/setup-telegram.schema.ts';
 import { telegramBotState, telegramChatPacing } from '../../db/schemas/telegram-worker.schema.ts';
 import { tradeSetups } from '../../db/schemas/trade-setups.schema.ts';
 import { users } from '../../db/schemas/users.schema.ts';
 import { lockAccount } from '../auth/repositories/credential.repository.ts';
+import { effectivePlanCode, effectiveSubscriptionJoin } from '../subscriptions/subscription.repository.ts';
+import { telegramFeature } from './setup-telegram-access.ts';
 import type { TelegramConfig } from './setup-telegram.config.ts';
 import { blockTelegramLink, telegramNow, telegramSubject, telegramTime } from './setup-telegram.service.ts';
 import { chartAlert, type SendOutcome, type TelegramTransport } from './setup-telegram.transport.ts';
@@ -14,6 +18,8 @@ import { trackingFreshnessMs } from './setup-freshness.ts';
 const leaseMs = 20_000;
 const botInterval = 50;
 const chatInterval = 1_000;
+const telegramPlanJoin = and(eq(planFeatures.planCode, effectivePlanCode),
+  eq(planFeatures.featureKey, telegramFeature), eq(planFeatures.enabled, true));
 
 export async function queueSetupAlert(tx: Transaction, setupId: string, botId: number) {
   await tx.insert(alerts).select(tx.select({
@@ -31,6 +37,8 @@ export async function queueSetupAlert(tx: Transaction, setupId: string, botId: n
     leaseId: sql<null>`null::uuid`.as('lease_id'),
     leaseUntil: sql<null>`null::timestamptz`.as('lease_until'),
   }).from(users).innerJoin(links, eq(users.id, links.userId)).innerJoin(tradeSetups, eq(tradeSetups.id, setupId))
+    .leftJoin(subscriptions, effectiveSubscriptionJoin)
+    .innerJoin(planFeatures, telegramPlanJoin)
     .where(and(eq(users.status, 'ACTIVE'), eq(links.botId, botId), eq(links.reachable, true), eq(links.enabled, true))))
     .onConflictDoNothing();
 }
@@ -103,7 +111,9 @@ export function createTelegramSender(db: Database, config: TelegramConfig, trans
       const [job] = await tx.select().from(alerts).where(and(byKey(next), eq(alerts.state, 'PENDING')))
         .for('update', { skipLocked: true });
       if (!job) return { wait: 0 };
-      const [destination] = await tx.select({ link: links, status: users.status }).from(links).innerJoin(users, eq(users.id, links.userId))
+      const [destination] = await tx.select({ link: links, status: users.status }).from(links)
+        .innerJoin(users, eq(users.id, links.userId))
+        .leftJoin(subscriptions, effectiveSubscriptionJoin).innerJoin(planFeatures, telegramPlanJoin)
         .where(eq(links.userId, job.userId));
       const now = await telegramTime(tx);
       const stop = async (state: 'SUPPRESSED' | 'EXPIRED') => {
@@ -151,8 +161,16 @@ export function createTelegramSender(db: Database, config: TelegramConfig, trans
   }
 
   async function send(job: AlertAttempt, signal: AbortSignal) {
-    const [live] = await db.select({ id: alerts.setupId }).from(alerts).where(and(byKey(job), eq(alerts.state, 'SENDING'),
-      eq(alerts.leaseId, job.leaseId), gt(alerts.leaseUntil, sql<Date>`clock_timestamp()`)));
+    const [live] = await db.select({ status: users.status, eligible: planFeatures.enabled }).from(alerts)
+      .innerJoin(users, eq(users.id, alerts.userId))
+      .leftJoin(subscriptions, effectiveSubscriptionJoin).leftJoin(planFeatures, telegramPlanJoin)
+      .where(and(byKey(job), eq(alerts.state, 'SENDING'), eq(alerts.leaseId, job.leaseId),
+        gt(alerts.leaseUntil, sql<Date>`clock_timestamp()`)));
+    if (live && (live.status !== 'ACTIVE' || !live.eligible)) {
+      await db.update(alerts).set({ state: 'SUPPRESSED', recipientChatId: null, leaseId: null, leaseUntil: null, updatedAt: telegramNow })
+        .where(and(byKey(job), eq(alerts.state, 'SENDING'), eq(alerts.leaseId, job.leaseId)));
+      return { kind: 'suppressed' as const };
+    }
     const outcome = !live || signal.aborted ? { kind: 'uncertain' as const }
       : await transport.send(chartAlert(config, job.chatId, job.symbol), signal).catch(() => ({ kind: 'uncertain' as const }));
     await complete(job, outcome);
