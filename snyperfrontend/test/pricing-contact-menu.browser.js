@@ -2,9 +2,17 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   const email = 'account@example.test';
   let signedIn = false;
+  let failContact = true;
   const apiPattern = origin + '/api/v1/**';
   await page.route(apiPattern, route => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/contact')) {
+      if (failContact) {
+        failContact = false;
+        return route.fulfill({ status: 502, json: { error: { message: 'Could not confirm that your message was sent.' } } });
+      }
+      return route.fulfill({ status: 202, json: { id: 'contact-test-id' } });
+    }
     if (path.endsWith('/auth/refresh') && signedIn) return route.fulfill({ json: { accessToken: 'browser-test-session' } });
     if (path.endsWith('/users/me') && signedIn) {
       return route.fulfill({ json: { id: 'browser-test-user', email, fullName: 'Browser Test', phone: '+919876543210', role: 'USER', plan: 'FREE' } });
@@ -60,13 +68,16 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
           check(await page.getByLabel('Subject').inputValue() === 'Question about Edge', 'Selected plan is prefilled');
           check(await page.getByText(/Email Support|VIP Priority Desk/).count() === 0, 'Duplicate contact channels are removed');
           if (width === 390 && theme === 'light' && reducedMotion === 'reduce') {
-            await page.getByRole('button', { name: 'Save message' }).press('Enter');
+            await page.getByRole('button', { name: 'Send message' }).press('Enter');
             check(await page.getByLabel('Full name').evaluate(input => input.validity.valueMissing && input === document.activeElement), 'Required fields receive focus on invalid submit');
             await page.getByLabel('Full name').fill('Preview Tester');
             await page.getByLabel('Email address').fill('preview@example.test');
             await page.getByLabel('Message', { exact: true }).fill('Where can I view the subscription details?');
-            await page.getByRole('button', { name: 'Save message' }).press('Enter');
-            await page.getByRole('status').filter({ hasText: 'Message saved in this preview.' }).waitFor();
+            await page.getByRole('button', { name: 'Send message' }).press('Enter');
+            await page.getByRole('alert').filter({ hasText: 'Could not confirm' }).waitFor();
+            check(await page.getByLabel('Message', { exact: true }).inputValue() === 'Where can I view the subscription details?', 'Failed send preserves the draft');
+            await page.getByRole('button', { name: 'Send message' }).press('Enter');
+            await page.getByRole('status').filter({ hasText: 'Message sent to support.' }).waitFor();
             await page.getByRole('link', { name: 'Browse frequently asked questions' }).click();
             await page.waitForURL(origin + '/#help');
             await page.waitForFunction(() => {
@@ -106,11 +117,6 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
           await checkWidth(page.locator('.support-hub'));
           check(await canvasColor() === expectedCanvas, 'Support matches the Settings canvas');
           check(await page.getByRole('link', { name: /Account settings/ }).getAttribute('href') === '/profile', 'Quick help has direct links');
-          const example = page.getByRole('button', { name: /Dashboard walkthrough/ });
-          await example.press('Space');
-          await page.getByText('Where can I see my saved setups?').waitFor();
-          await example.press('Enter');
-          check(await example.getAttribute('aria-expanded') === 'false', 'History can be expanded and collapsed by keyboard');
           const newRequest = page.getByRole('button', { name: 'New request', exact: true });
           await newRequest.press('Enter');
           const composer = page.getByRole('dialog', { name: 'New support request' });
@@ -124,19 +130,23 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
           if (width === 390 && theme === 'light' && reducedMotion === 'reduce') {
             await composer.getByLabel('Topic').selectOption('TECHNICAL');
             await composer.getByText('Include the page you were on, what you expected, and what happened.').waitFor();
-            await composer.getByLabel('Subject').fill('Preview history');
-            await composer.getByLabel('Message', { exact: true }).fill('Test that the preview history updates.');
+            await composer.getByLabel('Subject').fill('Contact history');
+            await composer.getByLabel('Message', { exact: true }).fill('Test that the contact history updates.');
           }
           await page.keyboard.press('Escape');
           await composer.waitFor({ state: 'hidden' });
           await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'New request');
           if (width === 390 && theme === 'light' && reducedMotion === 'reduce') {
             await newRequest.press('Enter');
-            check(await composer.getByLabel('Subject').inputValue() === 'Preview history', 'Closing preserves the draft');
+            check(await composer.getByLabel('Subject').inputValue() === 'Contact history', 'Closing preserves the draft');
             check(await composer.getByLabel('Topic').inputValue() === 'TECHNICAL', 'Closing preserves the topic');
-            await composer.getByRole('button', { name: 'Save request' }).click();
+            await composer.getByRole('button', { name: 'Send request' }).click();
             await composer.waitFor({ state: 'hidden' });
-            await page.getByRole('button', { name: /Preview history.*Saved/ }).waitFor();
+            const receipt = page.getByRole('button', { name: /Contact history.*Sent/ });
+            await receipt.press('Space');
+            await page.getByText('Test that the contact history updates.').waitFor();
+            await receipt.press('Enter');
+            check(await receipt.getAttribute('aria-expanded') === 'false', 'History can be expanded and collapsed by keyboard');
           }
           await account.click();
           await page.getByRole('menuitem', { name: 'Upgrade your plan' }).click();

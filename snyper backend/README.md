@@ -21,13 +21,15 @@ Before running `npm run dev`, set these values in the local `.env` file.
 - `APP_ORIGIN` is the exact browser origin, without a trailing slash. In HTTP development on `127.0.0.1` or `localhost`, both hosts are accepted on the configured port. Vite forwards `/api/v1` to Express on port `4000`. Production requires HTTPS.
 - `OTP_HMAC_SECRET` is a dedicated 32-byte secret in hexadecimal. Generate it locally with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
 - `ACCESS_TOKEN_SECRET` is a separate 32-byte secret in hexadecimal for signing access JWTs. Run the same generation command again for this value.
-- Set `AUTH_EMAIL_FROM` to an address on your verified Resend domain and set `RESEND_API_KEY` to a key with sending access for that domain. These settings cover signup, password reset, and consultation emails. [Resend setup](https://resend.com/docs/send-with-nodejs)
+- Set `AUTH_EMAIL_FROM` to an address on your verified Resend domain and set `RESEND_API_KEY` to a key with sending access for that domain. These settings cover signup, password reset, consultations, and contact form emails. [Resend setup](https://resend.com/docs/send-with-nodejs)
 
 The default health endpoint is `http://127.0.0.1:4000/health`. It returns `200` when PostgreSQL responds and `503` when the database is unavailable. The Compose credentials and loopback ports in `.env.example` are for local development and testing.
 
 ## Render web service
 
 Set the root directory to `snyper backend`, build with `npm ci --include=dev && npm run build`, and start with `npm start`. Use Node.js 24 and set the health check path to `/health`. The API recognizes Render web services from `RENDER` and `RENDER_SERVICE_TYPE`, binds to `0.0.0.0`, and uses Render's `PORT`. On older builds, set `HOST=0.0.0.0` explicitly. [Render port binding](https://render.com/docs/web-services#port-binding)
+
+Set `CONTACT_EMAIL_TO` to the team inbox (for example, `support@snyprr.ai`) to enable contact email. See the [contact API and setup](docs/CONTACT.md).
 
 Before deploying the Resend-only backend, set `AUTH_EMAIL_FROM=no-reply@snyprr.in` and add the production `RESEND_API_KEY` in the web service's Environment settings. Remove the obsolete `AUTH_EMAIL_PROVIDER` and `GOOGLE_APP_PASSWORD` variables for that deployment. After deployment, request a signup code for a fresh test address and a password reset code for an existing test account. Confirm receipt in the inbox and check sending status in Resend. [Render environment variables](https://render.com/docs/configure-environment-variables)
 

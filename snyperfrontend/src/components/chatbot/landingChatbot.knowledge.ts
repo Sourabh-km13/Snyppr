@@ -380,7 +380,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     question: 'How can I ask about upgrading to Edge or Elite?',
     choice: 'Ask about upgrading',
     text: 'Online checkout is currently unavailable. The landing page’s pricing section opens a plan inquiry in Contact. If you’re signed in, you can also open Support from the account menu.',
-    details: ['The current contact forms are previews. A message you enter stays in the current page session.'],
+    details: ['The contact form sends your message to the support team by email.'],
     links: ['public_contact'],
     suggestions: ['plan_details', 'view_plan'],
     topic: 'plans',

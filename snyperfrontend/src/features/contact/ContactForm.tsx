@@ -3,7 +3,7 @@ import { ArrowRight, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/workspace-ui/button';
 import { DialogHeading, WorkspaceDialog } from '@/components/workspace-ui/dialog';
 import { Input } from '../../components/ui/Input';
-import { submitContactMessage } from '../../preview/contact';
+import { submitContactMessage, type ContactReceipt } from './contact-api';
 
 export const contactTopics = {
   GENERAL: 'General inquiry',
@@ -36,10 +36,10 @@ interface ContactFormProps {
     onOpenChange: (open: boolean) => void;
     returnFocus: RefObject<HTMLButtonElement | null>;
   };
-  onSaved?: () => void;
+  onSent?: (receipt: ContactReceipt) => void;
 }
 
-export function ContactForm({ source, name = '', email = '', category = 'GENERAL', subject = '', dialog, onSaved }: ContactFormProps) {
+export function ContactForm({ source, name = '', email = '', category = 'GENERAL', subject = '', dialog, onSent }: ContactFormProps) {
   const topicId = useId();
   const messageId = useId();
   const nameId = useId();
@@ -47,7 +47,7 @@ export function ContactForm({ source, name = '', email = '', category = 'GENERAL
   const [draft, setDraft] = useState({ name, email, category, subject, message: '' });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [sent, setSent] = useState(false);
 
   function update<Key extends keyof typeof draft>(key: Key, value: typeof draft[Key]) {
     setDraft(current => ({ ...current, [key]: value }));
@@ -67,15 +67,13 @@ export function ContactForm({ source, name = '', email = '', category = 'GENERAL
 
     setSubmitting(true);
     setError('');
-    setSaved(false);
+    setSent(false);
+    let receipt: ContactReceipt;
     try {
-      const result = await submitContactMessage(payload);
-      if (!result.success) {
-        setError(result.error ?? 'Could not save your message. Please try again.');
-        return;
-      }
-    } catch {
-      setError('Could not save your message. Please try again.');
+      const { id } = await submitContactMessage(payload);
+      receipt = { id, subject: payload.subject, category: payload.category, message: payload.message, sentAt: new Date().toISOString() };
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not send your message. Please try again.');
       return;
     } finally {
       setSubmitting(false);
@@ -83,14 +81,14 @@ export function ContactForm({ source, name = '', email = '', category = 'GENERAL
 
     setDraft({ name, email, category, subject, message: '' });
     if (dialog) dialog.onOpenChange(false);
-    else setSaved(true);
-    onSaved?.();
+    else setSent(true);
+    onSent?.(receipt);
   }
 
   const identityFields = <>
-    <Input id={nameId} name="name" label="Full name" autoComplete="name" value={draft.name}
+    <Input id={nameId} name="name" label="Full name" autoComplete="name" maxLength={100} value={draft.name}
       onChange={event => update('name', event.target.value)} required className="min-h-11" />
-    <Input name="email" label="Email address" autoComplete="email" type="email" value={draft.email}
+    <Input name="email" label="Email address" autoComplete="email" type="email" maxLength={254} value={draft.email}
       onChange={event => update('email', event.target.value)} required className="min-h-11" />
   </>;
   const messageHint = dialog ? topicHints[draft.category] : undefined;
@@ -104,11 +102,11 @@ export function ContactForm({ source, name = '', email = '', category = 'GENERAL
       </select>
     </div>
     <Input name="subject" label="Subject" value={draft.subject} onChange={event => update('subject', event.target.value)}
-      placeholder={dialog ? 'Summarize your request' : undefined} required className="min-h-11" />
+      maxLength={150} placeholder={dialog ? 'Summarize your request' : undefined} required className="min-h-11" />
     <div className={dialog ? 'flex flex-col gap-1.5' : 'flex flex-col gap-1.5 sm:col-span-2'}>
       <label htmlFor={messageId} className={labelClass}>Message</label>
       {messageHint && <p id={messageId + '-topic'} className="text-xs text-muted-foreground">{messageHint}</p>}
-      <textarea id={messageId} name="message" rows={dialog ? 4 : 5} required minLength={10}
+      <textarea id={messageId} name="message" rows={dialog ? 4 : 5} required minLength={10} maxLength={4000}
         value={draft.message} onChange={event => update('message', event.target.value)}
         aria-describedby={[messageHint && messageId + '-topic', messageId + '-hint'].filter(Boolean).join(' ')}
         className={fieldClass + ' min-h-32 resize-y'} />
@@ -121,7 +119,7 @@ export function ContactForm({ source, name = '', email = '', category = 'GENERAL
     return (
       <WorkspaceDialog open={dialog.open} onOpenChange={dialog.onOpenChange} returnFocus={dialog.returnFocus}
         busy={submitting} className="support-dialog">
-        <DialogHeading title="New support request" description="Preview requests are kept for this session and cleared on reload." busy={submitting} />
+        <DialogHeading title="New support request" description="Support can reply to the email address you provide." busy={submitting} />
         <form onSubmit={handleSubmit} className="support-dialog-form">
           <fieldset disabled={submitting} className="support-dialog-fields">
             <legend className="sr-only">Your request</legend>
@@ -135,7 +133,7 @@ export function ContactForm({ source, name = '', email = '', category = 'GENERAL
           {submitError}
           <div className="support-dialog-actions">
             <Button type="button" variant="ghost" disabled={submitting} onClick={() => dialog.onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" loading={submitting} loadingText="Saving request…">Save request <ArrowRight aria-hidden="true" /></Button>
+            <Button type="submit" loading={submitting} loadingText="Sending request…">Send request <ArrowRight aria-hidden="true" /></Button>
           </div>
         </form>
       </WorkspaceDialog>
@@ -150,13 +148,13 @@ export function ContactForm({ source, name = '', email = '', category = 'GENERAL
         {requestFields}
       </fieldset>
       <div className="mt-6 flex flex-col gap-4 border-t border-[var(--border-subtle)] pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-[var(--text-secondary)]">Preview only. Reloading clears saved messages.</p>
-        <Button type="submit" loading={submitting} loadingText="Saving…" className="min-h-11 gap-3 rounded-[.625rem] px-4">
-          Save message <ArrowRight aria-hidden="true" />
+        <p className="text-sm text-[var(--text-secondary)]">Support can reply to the email address you provide.</p>
+        <Button type="submit" loading={submitting} loadingText="Sending…" className="min-h-11 gap-3 rounded-[.625rem] px-4">
+          Send message <ArrowRight aria-hidden="true" />
         </Button>
       </div>
-      <p role="status" className={saved ? 'mt-4 text-sm font-medium text-[var(--color-success)]' : 'sr-only'}>
-        {saved ? 'Message saved in this preview.' : ''}
+      <p role="status" className={sent ? 'mt-4 text-sm font-medium text-[var(--color-success)]' : 'sr-only'}>
+        {sent ? 'Message sent to support.' : ''}
       </p>
       {submitError}
     </form>

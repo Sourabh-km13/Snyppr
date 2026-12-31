@@ -8,7 +8,7 @@ import {
   MessageSquare, LineChart, Wrench, Mail, Loader2, CheckCircle2,
 } from 'lucide-react';
 import { useUIStore } from '../../state/useUIStore';
-import { submitContactMessage } from '../../preview/contact';
+import { submitContactMessage } from '../../features/contact/contact-api';
 
 interface Message {
   id: string;
@@ -305,36 +305,34 @@ export const AIAssistantDrawer: React.FC = () => {
 
   /**
    * Escalate an unanswered query to the support team.
-   * Submits to POST /api/contact so it's stored in the DB and
-   * the support team receives an email notification.
    */
   const handleEscalateSubmit = async () => {
     const email = escalateEmail.trim();
     const message = escalateMessage.trim();
-    if (!email || !message) return;
+    if (!email || message.length < 10 || escalateSubmitting) return;
 
     const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
     if (!emailValid) return;
 
     setEscalateSubmitting(true);
 
-    const result = await submitContactMessage({
+    const sent = await submitContactMessage({
       name: email.split('@')[0],
       email,
       category: 'GENERAL',
       subject: `AI Assistant Query: ${message.slice(0, 80)}${message.length > 80 ? '...' : ''}`,
       message,
       source: 'ai-assistant',
-    });
+    }).then(() => true, () => false);
 
     setEscalateSubmitting(false);
 
-    if (result.success) {
+    if (sent) {
       setEscalateDone(true);
       const confirmMsg: Message = {
         id: `ai-escalate-${Date.now()}`,
         sender: 'ai',
-        text: `✅ Your query has been sent to our support team.\n\nYou'll receive a response at **${email}** within 2 hours. Our team will review and get back to you directly.`,
+        text: `✅ Your query has been sent to our support team.\n\nOur team can reply to **${email}** directly.`,
         timestamp: 'Just now',
         chips: ['Analyze BTC setup', 'Explain SMC strategy', 'View active signals'],
       };
@@ -530,6 +528,7 @@ export const AIAssistantDrawer: React.FC = () => {
                             <label className="text-[9px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">Your Question</label>
                             <textarea
                               value={escalateMessage}
+                              maxLength={4000}
                               onChange={(e) => setEscalateMessage(e.target.value)}
                               placeholder="Describe your question..."
                               rows={3}
@@ -538,7 +537,7 @@ export const AIAssistantDrawer: React.FC = () => {
                           </div>
                           <button
                             onClick={handleEscalateSubmit}
-                            disabled={!escalateEmail.trim() || !escalateMessage.trim() || escalateSubmitting}
+                            disabled={!escalateEmail.trim() || escalateMessage.trim().length < 10 || escalateSubmitting}
                             className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-vivid)] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-90 active:scale-95 transition-all cursor-pointer shadow-sm"
                           >
                             {escalateSubmitting ? (

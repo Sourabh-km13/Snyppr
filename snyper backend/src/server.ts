@@ -2,6 +2,8 @@ import { config as loadEnvironment } from 'dotenv';
 import { pino } from 'pino';
 import { allowsDevelopmentAdmin } from './modules/admin/admin-development.config.ts';
 import { createAdminRouter } from './modules/admin/admin.routes.ts';
+import { createContactRouter } from './modules/contact/contact.routes.ts';
+import { isEmail } from './modules/email/email.validator.ts';
 import { createApp } from './app.ts';
 import { readAuthConfig } from './modules/auth/auth.config.ts';
 import { createResendTransport } from './modules/email/email.transport.ts';
@@ -52,6 +54,16 @@ async function start() {
   pool.on('error', () => logger.error('An idle PostgreSQL connection failed'));
 
   const transport = createResendTransport(authConfig.resendApiKey);
+  const contactEmailTo = process.env.CONTACT_EMAIL_TO?.trim() || undefined;
+  if (contactEmailTo && !isEmail(contactEmailTo)) throw new Error('CONTACT_EMAIL_TO must be a valid email address');
+  const contactTransport = authConfig.resendApiKey === 'local-test-unconfigured' ? undefined : transport;
+  if (contactEmailTo && !contactTransport) {
+    logger.warn('Contact email is disabled because RESEND_API_KEY is the local setup placeholder');
+  }
+  const contactRouter = createContactRouter({
+    allowedOrigins: authConfig.allowedOrigins, from: authConfig.emailFrom, to: contactEmailTo, transport: contactTransport,
+    onDeliveryFailure: providerStatus => logger.warn({ providerStatus }, 'Contact email delivery could not be confirmed'),
+  });
   const mailer = createOtpMailer(transport, authConfig.emailFrom);
   const developmentAdmin = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl);
   const adminPolicy = readAdminPolicy(process.env, authConfig.origin, developmentAdmin);
@@ -69,7 +81,7 @@ async function start() {
   const consultationRouters = createConsultationRouters(db, sessions, transport, authConfig.emailFrom,
     () => logger.warn('Consultation email delivery could not be confirmed'));
   const statusFeed = createSetupStatusFeed(db, () => logger.warn('Setup status listener disconnected. Reconnecting.'));
-  const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter, consultationRouters, newsRouter, copilotRouter,
+  const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter, consultationRouters, newsRouter, copilotRouter, contactRouter,
     setupRouter: createSetupRouter(db, sessions, telegram, authConfig.accessSecret, statusFeed), checkDatabase: () => pool.query('SELECT 1') });
   let stopCalendar: (() => Promise<void>) | undefined;
   let stopNews: (() => Promise<void>) | undefined;
