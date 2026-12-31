@@ -1,10 +1,9 @@
 .consult-page { display: grid; gap: 24px; margin: 0 auto; padding: clamp(12px, 3vw, 36px) 0 40px; }
 .consultation-shell { background: #000; }
-.consult-customer { position: relative; isolation: isolate; max-width: 1180px; }
+.consult-customer { max-width: 776px; }
 .consult-customer :is(.consult-page-heading h1, .consult-history h2) { color: #f5f5f5; }
 .consult-customer :is(.consult-page-heading p, .consult-pagination) { color: #b8b8b8; }
 .consult-customer > .consult-error, .consult-customer .consult-history > .consult-error { color: #e38d7e; }
-.consult-customer > :is(.consult-panel, .consult-history) { width: min(100%, 680px); }
 .consult-admin { max-width: 1240px; }
 .consult-page-heading { display: grid; gap: 7px; }
 .consult-page-heading h1 { font-size: clamp(1.75rem, 3vw, 2.5rem); font-weight: 650; line-height: 1.12; letter-spacing: -.035em; }
@@ -12,43 +11,9 @@
 .consult-header-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }
 .consult-header-row h1 { margin-bottom: 7px; }
 .consult-panel { background: var(--desk-panel); border: 1px solid var(--desk-border); border-radius: 20px; min-width: 0; }
-.consult-invitation, .consult-active { padding: clamp(18px, 4vw, 32px); }
-.consult-invitation-content, .consult-active { display: grid; gap: 14px; justify-items: start; }
-.consult-invitation-content { min-width: 0; }
+.consult-invitation, .consult-active { display: grid; gap: 14px; justify-items: start; padding: clamp(18px, 4vw, 32px); }
 .consult-invitation h2, .consult-active h2 { font-size: clamp(1.25rem, 3vw, 1.7rem); letter-spacing: -.025em; font-weight: 650; }
-.consult-invitation-content > p { max-width: 57ch; }
-.consult-artwork {
-  position: absolute;
-  inset: 0 0 auto auto;
-  z-index: -1;
-  display: block;
-  width: clamp(240px, 78%, 540px);
-  max-width: 100%;
-  height: auto;
-  object-fit: contain;
-  object-position: right top;
-  pointer-events: none;
-  opacity: .55;
-  mask-image: radial-gradient(ellipse 66% 72% at 55% 46%, #000 42%, transparent 81%);
-}
-@media (min-width: 1024px) {
-  .consult-customer { gap: 18px; padding-block: 16px 24px; }
-  .consult-invitation { padding-block: 20px; }
-  .consult-invitation :is(.consult-invitation-content, .consult-form) { gap: 10px; }
-  .consult-invitation textarea { height: 72px; }
-  .consult-artwork {
-    width: min(56%, 690px);
-    max-height: max(480px, calc(100svh - 96px));
-    opacity: .85;
-  }
-}
-@media (max-width: 639px) {
-  .consult-customer { gap: 14px; }
-  .consult-customer :is(.consult-invitation, .consult-active) { padding: 14px; }
-  .consult-customer :is(.consult-invitation-content, .consult-active, .consult-form) { gap: 8px; }
-  .consult-customer .consult-feature-icon { width: 36px; height: 36px; }
-  .consult-customer textarea { height: 64px; }
-}
+.consult-invitation > p { max-width: 57ch; }
 .consult-masthead { display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 12px; }
 .consult-feature-icon, .consult-avatar { display: grid; place-items: center; color: var(--desk-purple); background: var(--desk-purple-bg); }
 .consult-feature-icon { width: 44px; height: 44px; border-radius: 12px; }

@@ -4,7 +4,7 @@ Explorer, Edge, and Elite subscribers can open **Consultation** directly from wo
 
 Open **Notifications** from the account menu for scheduling, rejection, and cancellation updates. The page refreshes while open. Opening an update marks it as read, and you can also mark individual updates or the entire feed as read from the list. Read status follows your account across sessions.
 
-The customer booking page reuses the landing page’s expert illustration on the right side of its black page background, behind the booking and history sections.
+The customer booking page centers the booking and history sections in a column up to 776 pixels wide. The page background is black, and the cards use the workspace palette for the selected theme.
 
 In the admin **Dashboard**, select **Consultations** to process the Requested, Upcoming, Awaiting completion, and History queues. Use the date pickers and Sort menu, then select **Apply filters**. The meeting calendar sits beside the queue on wide screens and below it on smaller screens. It supports month, week, and day views. Dates with scheduled meetings are purple, and today is blue. If today has a scheduled meeting, its meeting card keeps the purple accent. Select a meeting or a name in the queue to view its consultation and account details. Opening the customer booking page at `/consultations` as an admin returns you to `/admin`.
 
