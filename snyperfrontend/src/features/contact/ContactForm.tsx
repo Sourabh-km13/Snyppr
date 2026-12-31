@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/workspace-ui/button';
 import { DialogHeading, WorkspaceDialog } from '@/components/workspace-ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/workspace-ui/dropdown-menu';
 import { Input } from '../../components/ui/Input';
 import { submitContactMessage } from './contact-api';
 
@@ -94,11 +95,24 @@ export function ContactForm({ source, name = '', email = '', category = 'GENERAL
   const requestFields = <>
     <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={topicId} className={labelClass}>Topic</label>
-      <select id={topicId} name="category" value={draft.category} onChange={event => update('category', event.target.value as Topic)} className={fieldClass}>
-        {Object.entries(contactTopics).map(([value, label]) =>
-          (value !== 'DEV_TEAM' || source === 'developer') && <option key={value} value={value}>{label}</option>
-        )}
-      </select>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button id={topicId} type="button" variant="outline" disabled={submitting}
+            aria-label={`Topic, ${contactTopics[draft.category]}`}
+            className={fieldClass + ' h-auto justify-between whitespace-normal text-left font-normal'}>
+            <span>{contactTopics[draft.category]}</span>
+            <ChevronDown aria-hidden="true" className="text-muted-foreground" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent aria-label="Topic options" className={dialog ? 'z-[130]' : undefined} collisionPadding={12}>
+          <DropdownMenuRadioGroup value={draft.category} onValueChange={value => update('category', value as Topic)}>
+            {Object.entries(contactTopics).map(([value, label]) =>
+              (value !== 'DEV_TEAM' || source === 'developer') &&
+              <DropdownMenuRadioItem key={value} value={value} className="min-h-9 pointer-coarse:min-h-11">{label}</DropdownMenuRadioItem>
+            )}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
     <Input name="subject" label="Subject" value={draft.subject} onChange={event => update('subject', event.target.value)}
       maxLength={150} placeholder={dialog ? 'Summarize your request' : undefined} required className="min-h-11" />

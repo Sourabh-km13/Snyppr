@@ -74,7 +74,7 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
           await page.getByRole('link', { name: 'Ask about Edge' }).press('Enter');
           await page.waitForURL(origin + '/contact-us?plan=edge');
           await checkWidth(page.locator('main form'));
-          check(await page.getByLabel('Topic').inputValue() === 'SUBSCRIPTION', 'Subscription topic is prefilled');
+          await page.getByRole('button', { name: 'Topic, Plans and subscriptions', exact: true }).waitFor();
           check(await page.getByLabel('Subject').inputValue() === 'Question about Edge', 'Selected plan is prefilled');
           check(await page.getByText(/Email Support|VIP Priority Desk/).count() === 0, 'Duplicate contact channels are removed');
           if (width === 390 && theme === 'light' && reducedMotion === 'reduce') {
@@ -137,8 +137,17 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
           await composer.getByText('Contact details', { exact: false }).click();
           check(await composer.getByLabel('Email address').inputValue() === email, 'Signed-in composer prefills the account email');
           check(await page.getByText(/@tradebeast\.io/).count() === 0, 'Legacy emails are absent');
+          const topic = composer.getByRole('button', { name: 'Topic, General inquiry', exact: true });
+          const topicMenu = page.getByRole('menu', { name: 'Topic options' });
+          await topic.press('ArrowDown');
+          await checkWidth(topicMenu);
+          await topicMenu.getByRole('menuitemradio', { name: 'General inquiry', checked: true }).waitFor();
+          await page.keyboard.press('Escape');
+          await topicMenu.waitFor({ state: 'hidden' });
+          await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Topic, General inquiry');
           if (width === 390 && theme === 'light' && reducedMotion === 'reduce') {
-            await composer.getByLabel('Topic').selectOption('TECHNICAL');
+            await topic.click();
+            await topicMenu.getByRole('menuitemradio', { name: 'Technical issue', exact: true }).click();
             await composer.getByText('Include the page you were on, what you expected, and what happened.').waitFor();
             await composer.getByLabel('Subject').fill('Contact history');
             await composer.getByLabel('Message', { exact: true }).fill('Test that the contact history updates.');
@@ -149,8 +158,12 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
           if (width === 390 && theme === 'light' && reducedMotion === 'reduce') {
             await newRequest.press('Enter');
             check(await composer.getByLabel('Subject').inputValue() === 'Contact history', 'Closing preserves the draft');
-            check(await composer.getByLabel('Topic').inputValue() === 'TECHNICAL', 'Closing preserves the topic');
-            await composer.getByRole('button', { name: 'Send request' }).click();
+            await composer.getByRole('button', { name: 'Topic, Technical issue', exact: true }).waitFor();
+            const [request] = await Promise.all([
+              page.waitForRequest(req => req.url() === origin + '/api/v1/contact/requests' && req.method() === 'POST'),
+              composer.getByRole('button', { name: 'Send request' }).click(),
+            ]);
+            check(request.postDataJSON().category === 'TECHNICAL', 'The selected topic is sent in the request');
             await composer.waitFor({ state: 'hidden' });
             const receipt = page.getByRole('button', { name: /Contact history.*Sent/ });
             await receipt.press('Space');
@@ -169,11 +182,11 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
     }
     await page.goto(origin + '/contact?plan=elite', { waitUntil: 'domcontentloaded' });
     const composer = page.getByRole('dialog', { name: 'New support request' });
-    check(await composer.getByLabel('Topic').inputValue() === 'SUBSCRIPTION', 'Paid plan inquiry opens the subscription composer');
+    await composer.getByRole('button', { name: 'Topic, Plans and subscriptions', exact: true }).waitFor();
     check(await composer.getByLabel('Subject').inputValue() === 'Question about Elite', 'Paid plan is prefilled');
     await page.goto(origin + '/contact?dept=dev', { waitUntil: 'domcontentloaded' });
-    check(await composer.getByLabel('Topic').inputValue() === 'TECHNICAL', 'Developer inquiry opens the technical composer');
-    check(await composer.getByLabel('Topic').locator('option[value="DEV_TEAM"]').count() === 1, 'Developer topic remains available');
+    await composer.getByRole('button', { name: 'Topic, Technical issue', exact: true }).press('Enter');
+    await page.getByRole('menuitemradio', { name: 'Developer team and API feeds', exact: true }).waitFor();
     await page.goto(origin + '/profile', { waitUntil: 'domcontentloaded' });
     const account = page.getByRole('button', { name: 'Account menu' });
     await account.click();

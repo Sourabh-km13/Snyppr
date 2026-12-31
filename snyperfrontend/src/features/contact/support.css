@@ -146,7 +146,7 @@
 .support-dialog .motion-dialog-heading h2:focus-visible { outline: none; }
 .support-dialog .motion-dialog-heading > div { min-width: 0; }
 .support-dialog-fields { display: grid; gap: .95rem; min-width: 0; }
-.support-dialog-fields :is(input, select, textarea) {
+.support-dialog-fields :is(input, textarea, [data-slot='dropdown-menu-trigger']) {
   width: 100%;
   min-height: 44px;
   padding: .65rem .75rem;
