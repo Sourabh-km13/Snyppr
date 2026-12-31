@@ -27,7 +27,7 @@ npm run db:seed:dev
 npm run dev
 ```
 
-Docker starts PostgreSQL 17 on `127.0.0.1:55432` and stores its data in a named volume. The example `DATABASE_URL` uses database `snyper`, user `snyper`, and password `snyper-local`. The seed inserts the reference roles and plans, the demo accounts, and subscription history. Rerunning it preserves existing accounts and grants. Keep `.env` local to each developer.
+Docker starts PostgreSQL 17 on `127.0.0.1:55432` and stores its data in a named volume. The backend environment example contains the local database connection settings. The seed inserts the reference roles and plans, the demo accounts, and subscription history. Rerunning it preserves existing accounts and grants. Keep `.env` local to each developer.
 
 The setup block configures email placeholders so developers can sign in with the seeded accounts immediately. To receive signup and password-reset codes, configure a verified Resend sender in your local `.env` before starting the API. [Backend configuration](snyper%20backend/README.md#local-setup)
 
@@ -44,16 +44,6 @@ npm run dev
 Open [Snyper](http://127.0.0.1:5173) or [localhost](http://localhost:5173). Vite forwards API requests to port `4000`. Keep one backend process on that port. If you see `EADDRINUSE`, check the existing process before starting another. Check [API and database health](http://127.0.0.1:4000/health) if sign-in fails.
 
 ## 3. Sign in with shared development data
-
-| Email | Scenario | Password |
-| --- | --- | --- |
-| `admin@snyper.test` | Local administrator | `SnyperDev-Admin-2026!` |
-| `demo.free@snyper.test` | Active FREE | `SnyperDev-User-2026!` |
-| `demo.standard@snyper.test` | Active STANDARD | `SnyperDev-User-2026!` |
-| `demo.premium@snyper.test` | Active PREMIUM | `SnyperDev-User-2026!` |
-| `demo.expired@snyper.test` | Expired STANDARD, now FREE | `SnyperDev-User-2026!` |
-| `demo.suspended@snyper.test` | Suspended account | `SnyperDev-User-2026!` |
-| `demo.new@snyper.test` | New FREE account | `SnyperDev-User-2026!` |
 
 The development administrator lands on **Dashboard** at `/admin` after sign-in. Use **Users** for fixture users, subscriptions, and audit activity. Use **Consultations** to manage bookings and **Admin Charts** to publish and manage setups. From `snyper backend`, run `npm run db:seed:consultations` after the development seed to add sample consultations. The suspended account is useful for checking the sign-in error. Paid demo terms are dated relative to the day each fixture is first inserted. To give existing local developer accounts temporary paid access, set `DEVELOPMENT_PAID_EMAILS` in the backend's local environment and rerun the development seed. [Trade Setup configuration](snyper%20backend/docs/TRADE_SETUPS.md)
 
