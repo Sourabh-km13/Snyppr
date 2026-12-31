@@ -1,6 +1,6 @@
 # Charts and AI Trade Setup
 
-The signed-in workspace reads Binance Spot candles and live quotes. The shared chart uses GoCharting, with the public demo for local development and a licensed SDK for hosted builds. The API observes Binance aggregate trades, reconciles brief gaps using REST from the last committed trade ID, and checks the latest Binance price directly when recovering from downtime or larger gaps. Published terms use the venue's exact tick size. Lifecycle changes and evidence are committed together. [Frontend chart configuration](../../snyperfrontend/docs/CHARTS.md#sdk-access)
+The signed-in workspace reads Binance Spot candles and live quotes for crypto pairs and Binance USDⓈ-M perpetual candles and quotes for Gold (`XAUUSDT`) and Silver (`XAGUSDT`). Setup routes accept both symbols. Setup details use `marketType: "FUTURES"` for the metals and `"SPOT"` for the crypto pairs. The shared chart uses GoCharting, with the public demo for local development and a licensed SDK for hosted builds. The API observes Binance aggregate trades, reconciles brief gaps using REST from the last committed trade ID, and checks the latest Binance price directly when recovering from downtime or larger gaps. Published terms use the instrument's exact tick size. Lifecycle changes and evidence are committed together. Deploy the backend before or with the frontend so the new symbols can use setup status and checks. [Frontend chart configuration](../../snyperfrontend/docs/CHARTS.md#sdk-access)
 
 ## Access and operations
 

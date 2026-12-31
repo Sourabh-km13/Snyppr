@@ -2,7 +2,7 @@
 
 The product name is **snyprr** (shown as **Snyprr** in title case). Legacy storage keys, request headers, and repository paths retain their existing names for compatibility.
 
-The React and Tailwind app uses the Express API for accounts, sessions, subscriptions, local administration, the official-source market calendar, and central bank headlines. The Charts workspace uses public Binance Spot candle history and live market streams. Parts of the trading workspace still use preview data.
+The React and Tailwind app uses the Express API for accounts, sessions, subscriptions, local administration, the official-source market calendar, and central bank headlines. The Charts workspace uses public Binance candles and live streams for Spot crypto pairs and the USDⓈ-M Gold and Silver perpetuals. Parts of the trading workspace still use preview data.
 
 ## Run locally
 
@@ -135,7 +135,7 @@ Plans and prices appear in the homepage's pricing section at `/#pricing`. The fo
 
 The Signal Loom hero at `/` presents AI setups, Copilot chat, crypto charts, news and calendar, and educational consultations. Dragging horizontally across the artwork changes the highlighted thread. The primary action links guests to signup and signed-in users to the dashboard.
 
-The ticker uses the same public Binance Spot ticker subscriptions and eight USDT pairs as Charts. It displays the last trade price and rolling 24-hour percentage change. Connecting or interrupted feeds show a status in place of a price. Hover over or focus the ticker to pause its scrolling. Reduced-motion mode shows a static, horizontally scrollable ticker and uses the still artwork. The same artwork remains visible if WebGL is unavailable or the context is lost.
+The ticker uses public Binance Spot ticker subscriptions for the eight Spot USDT pairs available in Charts. It displays the last trade price and rolling 24-hour percentage change. Connecting or interrupted feeds show a status in place of a price. Hover over or focus the ticker to pause its scrolling. Reduced-motion mode shows a static, horizontally scrollable ticker and uses the still artwork. The same artwork remains visible if WebGL is unavailable or the context is lost.
 
 Run `node --experimental-strip-types --test test/loom-features.test.ts` with Node 24 for the drag selection checks. Run `node --experimental-strip-types --test test/showcase-timeline.test.ts` for chapter and handoff timing. With the local frontend on port 5173, open a signed-out Playwright CLI session and run `playwright-cli run-code --filename test/lower-home.browser.js` in that session to check the lower homepage.
 

@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react
 import { Check, Search, Star, X } from 'lucide-react';
 import { Button } from '@/components/workspace-ui/button';
 import { useAuthStore } from '@/state/useAuthStore';
-import { formatPrice, markets, type Market } from './market-domain';
+import { formatPrice, markets, marketVenue, type Market } from './market-domain';
 
 type Symbol = Market['symbol'];
 type Preferences = { favorites: Symbol[]; recent: Symbol[] };
@@ -95,12 +95,12 @@ export const InstrumentSelector = memo(function InstrumentSelector({ market, onS
       </Button>
     </nav>
     <dialog ref={dialog} aria-labelledby={titleId} className="instrument-dialog" onClose={() => trigger.current?.focus({ preventScroll: true })}>
-      <header><div><h2 id={titleId}>Choose a market</h2><p>Binance Spot · USDT pairs</p></div><Button type="button" size="icon" variant="ghost" aria-label="Close market search" onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></Button></header>
+      <header><div><h2 id={titleId}>Choose a market</h2><p>Binance · USDT markets</p></div><Button type="button" size="icon" variant="ghost" aria-label="Close market search" onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></Button></header>
       <label className="instrument-search-field"><Search size={18} aria-hidden="true" /><span className="sr-only">Search coin name or symbol</span><input ref={input} type="search" name="market-search" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search by name or ticker" onKeyDown={event => { if (event.key === 'Enter' && ordered[0]) { event.preventDefault(); choose(ordered[0].symbol); } }} /></label>
       <div className="instrument-results">
         {ordered.map(item => <div key={item.symbol} className="instrument-result">
           <button type="button" className="instrument-result-pick" onClick={() => choose(item.symbol)} aria-label={`Select ${item.name} / USDT`}>
-            <CoinMark market={item} /><span><strong>{item.coin}/USDT</strong><small>{item.name}</small></span>{item.symbol === market.symbol && <Check size={17} aria-hidden="true" />}
+            <CoinMark market={item} /><span><strong>{item.coin}/USDT</strong><small>{item.name} · {marketVenue(item)}</small></span>{item.symbol === market.symbol && <Check size={17} aria-hidden="true" />}
           </button>
           <Button type="button" size="icon" variant="ghost" aria-label={(prefs.favorites.includes(item.symbol) ? 'Remove ' : 'Add ') + item.coin + ' favorite'} aria-pressed={prefs.favorites.includes(item.symbol)} className="instrument-favorite" onClick={() => toggleFavorite(item.symbol)}><Star size={17} fill={prefs.favorites.includes(item.symbol) ? 'currentColor' : 'none'} aria-hidden="true" /></Button>
         </div>)}
@@ -113,6 +113,7 @@ export const InstrumentSelector = memo(function InstrumentSelector({ market, onS
 });
 
 export function CoinMark({ market }: { market: Market }) {
+  if ('mark' in market) return <span className="instrument-coin-mark instrument-metal-mark" data-metal={market.coin} aria-hidden="true">{market.mark}</span>;
   // Vendored CC0 market icons; see public/coins/README.md for their source and licence.
   return <img className="instrument-coin-mark" alt="" aria-hidden="true" width={40} height={40} src={`${import.meta.env.BASE_URL}coins/${market.coin.toLowerCase()}.svg`} />;
 }
@@ -149,7 +150,7 @@ export function InstrumentQuote({ market, current, change, freshness, at, archiv
   const isLive = freshness === 'Live';
   const formattedPrice = current === undefined ? undefined : formatPrice(current, market);
   return <div className="chart-instrument" aria-label={`${market.name} market quote`}>
-    <div className="chart-instrument-identity"><CoinMark market={market} /><div><h2>{market.coin}<span>/USDT</span></h2><p>{market.name} <span aria-hidden="true">·</span> Binance Spot</p></div></div>
+    <div className="chart-instrument-identity"><CoinMark market={market} /><div><h2>{market.coin}<span>/USDT</span></h2><p>{market.name} <span aria-hidden="true">·</span> {marketVenue(market)}</p></div></div>
     <div className="chart-instrument-price"><p aria-label="Market price">{formattedPrice === undefined && freshness === 'Connecting' ? <i className="quote-skeleton" aria-hidden="true" /> : formattedPrice === undefined ? '—' : <RollingPrice key={market.symbol} value={formattedPrice} />}</p><span data-rise={change === undefined ? undefined : change >= 0}>{change !== undefined ? new Intl.NumberFormat(undefined, { style: 'percent', signDisplay: 'exceptZero', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(change / 100) + ' · 24h' : archiveEnd !== undefined ? 'Historical candle close' : isLive ? 'Last price' : 'Last available price'}</span></div>
     <div className="chart-instrument-status"><span className="feed-state" data-live={isLive} role="status">{freshness}</span>{at !== undefined && archiveEnd === undefined && <small><time dateTime={new Date(at).toISOString()} title="Last market update (local time)">{new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(at)}</time></small>}</div>
   </div>;

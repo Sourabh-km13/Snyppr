@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
 import { subscribeTicker } from '../../charts/binance-market-data';
-import { markets, formatPrice, type Market } from '../../charts/market-domain';
+import { spotMarkets, formatPrice, type Market } from '../../charts/market-domain';
 
 type Quote = { price: number; change: number } | 'connecting' | 'stale';
 const percent = new Intl.NumberFormat(undefined, {
@@ -14,7 +14,7 @@ export function LoomTicker() {
 
   const [quotes, setQuotes] = useState<Partial<Record<Market['symbol'], Quote>>>({});
   useEffect(() => {
-    const stops = markets.map(market => subscribeTicker(market, {
+    const stops = spotMarkets.map(market => subscribeTicker(market, {
       state(status) {
         if (status !== 'live') setQuotes(current => ({ ...current, [market.symbol]: status }));
       },
@@ -25,7 +25,7 @@ export function LoomTicker() {
     return () => stops.forEach(stop => stop());
   }, []);
 
-  const renderQuotes = () => markets.map(market => {
+  const renderQuotes = () => spotMarkets.map(market => {
     const quote = quotes[market.symbol];
     return <li key={market.symbol}>
       <strong>{market.coin}/USDT</strong>

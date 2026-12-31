@@ -8,13 +8,21 @@ const second = 1_700_000_000;
 const candle = (time: number, close = 100): Candle => ({ time, open: 100, high: 120, low: 90, close, volume: 10 });
 const row = (time: number, close = 100) => [time * 1000, '100', '120', '90', String(close), '10', (time + 60) * 1000 - 1];
 
-test('market keys are limited to the supported Binance spot pairs', () => {
+test('market keys are limited to the supported Binance markets and their venue', () => {
   assert.equal(findMarket('BTC/USDT'), markets[0]);
   assert.equal(findMarket('BINANCE:SPOT:BTCUSDT'), markets[0]);
   assert.equal(sdkSymbol(markets[0]), 'BINANCE:SPOT:BTCUSDT');
   assert.equal(findMarket('BINANCE:FUTURE:BTCUSDT'), undefined);
   assert.equal(findMarket('BYBIT:SPOT:BTCUSDT'), undefined);
   assert.equal(findMarket('PAXGUSDT'), undefined);
+  for (const coin of ['XAU', 'XAG']) {
+    const metal = findMarket(`${coin}/USDT`)!;
+    const futuresKey = `BINANCE:FUTURES:${coin}USDT`;
+    assert.equal(findMarket(futuresKey), metal);
+    assert.equal(sdkSymbol(metal), futuresKey);
+    assert.equal(findMarket(`BINANCE:SPOT:${coin}USDT`), undefined);
+  }
+  assert.equal(findMarket('BINANCE:FUTURES:BTCUSDT'), undefined);
 });
 
 test('interval conversion preserves monthly and minute semantics', () => {

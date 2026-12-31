@@ -1,6 +1,7 @@
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { formatPrice, type Market } from './market';
+import { marketVenue } from './market-domain';
 import { readableDate, setupLabels, setupPricePrecision, type Setup } from './setup-api';
 
 export function SetupDetails({ setup, market, performancePath = '/performance', showDetails = false }: {
@@ -58,7 +59,7 @@ export function SetupDetails({ setup, market, performancePath = '/performance', 
         <section className="setup-reader-section">
           <h3>Trade context</h3>
           <dl className="setup-reader-facts">
-            <div><dt>Market</dt><dd>{market.coin}/USDT · Binance Spot</dd></div>
+            <div><dt>Market</dt><dd>{market.coin}/USDT · {marketVenue(market)}</dd></div>
             {setup.analysisInterval && <div><dt>Analysis timeframe</dt><dd>{setup.analysisInterval}</dd></div>}
             <div><dt>{setup.releasedAt === null ? 'Prepared' : 'Published'}</dt><dd>{readableDate(setup.publishedAt)}</dd></div>
             {setup.trackedThroughAt && <div><dt>Tracked through</dt><dd>{readableDate(setup.trackedThroughAt)}</dd></div>}

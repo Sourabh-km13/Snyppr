@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { tradeSetups } from '../src/db/schemas/trade-setups.schema.ts';
 import { createExplanationGraph, groqExplanationModel, prepareSetupContext, validateSetupExplanation } from '../src/modules/trade-setups/setup-analysis.graph.ts';
+import { readLatestMarketTrade, readMarketTick } from '../src/modules/trade-setups/setup-market.service.ts';
 
 const hour = 3_600_000;
 const time = Date.UTC(2026, 11, 1, 11, 10);
@@ -21,6 +22,26 @@ const valid = {
   analysis: 'The hourly trend measures are close, which gives limited support for a directional move.',
   evidenceIds: ['trend'],
 };
+
+test('metal setup prices use Futures metadata and aggregate trades', async t => {
+  const trade = { a: 50, p: '41.9700', T: Date.now() };
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: URL) => {
+    calls.push(input.href);
+    if (input.pathname.endsWith('/exchangeInfo')) return Response.json({ symbols: [
+      { symbol: 'BTCUSDT', status: 'TRADING' },
+      { symbol: 'XAGUSDT', status: 'TRADING', contractType: 'TRADIFI_PERPETUAL', marginAsset: 'USDT', quoteAsset: 'USDT',
+        filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.0100' }] },
+    ] });
+    return Response.json([trade]);
+  });
+  assert.equal(await readMarketTick('XAGUSDT'), '0.0100');
+  assert.deepEqual(await readLatestMarketTrade('XAGUSDT'), trade);
+  assert.deepEqual(calls, [
+    'https://fapi.binance.com/fapi/v1/exchangeInfo',
+    'https://fapi.binance.com/fapi/v1/aggTrades?symbol=XAGUSDT&limit=1',
+  ]);
+});
 
 test('explanations use closed contiguous evidence and reject unknown claims and invented numbers', () => {
   assert.equal(context.note, setup.adminAnalysis);

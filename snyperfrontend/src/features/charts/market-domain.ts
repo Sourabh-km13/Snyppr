@@ -1,5 +1,5 @@
 /** Chart-domain values are independent of any rendering library. Candle time is epoch seconds. */
-export const markets = [
+export const spotMarkets = [
   { symbol: 'BTCUSDT', coin: 'BTC', name: 'Bitcoin', precision: 2, color: '#d67d20' },
   { symbol: 'ETHUSDT', coin: 'ETH', name: 'Ethereum', precision: 2, color: '#6978dc' },
   { symbol: 'SOLUSDT', coin: 'SOL', name: 'Solana', precision: 2, color: '#168677' },
@@ -8,6 +8,12 @@ export const markets = [
   { symbol: 'ADAUSDT', coin: 'ADA', name: 'Cardano', precision: 4, color: '#3a78cb' },
   { symbol: 'AVAXUSDT', coin: 'AVAX', name: 'Avalanche', precision: 2, color: '#c55160' },
   { symbol: 'DOGEUSDT', coin: 'DOGE', name: 'Dogecoin', precision: 5, color: '#98844a' },
+] as const;
+
+export const markets = [
+  ...spotMarkets,
+  { symbol: 'XAUUSDT', coin: 'XAU', name: 'Gold', precision: 2, color: '#a37a25', segment: 'FUTURES', volumePrecision: 3, mark: 'Au' },
+  { symbol: 'XAGUSDT', coin: 'XAG', name: 'Silver', precision: 2, color: '#657084', segment: 'FUTURES', volumePrecision: 3, mark: 'Ag' },
 ] as const;
 
 export const intervals = ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d', '3d', '1w', '1M'] as const;
@@ -23,13 +29,14 @@ export function formatPrice(value: number | string, market: { precision: number 
 export function findMarket(value: unknown): Market | undefined {
   if (typeof value !== 'string') return undefined;
   const parts = value.toUpperCase().split(':');
-  if (parts.length > 1 && parts[0] !== 'BINANCE') return undefined;
-  if (parts.length > 2 && parts[1] !== 'SPOT') return undefined;
+  if (parts.length > 3 || (parts.length > 1 && parts[0] !== 'BINANCE')) return undefined;
   const symbol = parts.at(-1)?.replace('/', '');
-  return markets.find(market => market.symbol === symbol);
+  return markets.find(market => market.symbol === symbol && (parts.length < 3 || parts[1] === marketSegment(market)));
 }
 
-export function sdkSymbol(market: Market) { return `BINANCE:SPOT:${market.symbol}`; }
+export function marketSegment(market: Market) { return 'segment' in market ? market.segment : 'SPOT'; }
+export function marketVenue(market: Market) { return marketSegment(market) === 'FUTURES' ? 'Binance USDⓈ-M perpetual' : 'Binance Spot'; }
+export function sdkSymbol(market: Market) { return `BINANCE:${marketSegment(market)}:${market.symbol}`; }
 
 /** Preserve uppercase M for a calendar month; SDK daily/weekly aliases differ from Binance. */
 export function sdkInterval(interval: Interval) {

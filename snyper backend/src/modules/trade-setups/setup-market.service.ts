@@ -1,11 +1,17 @@
-import { fail, units } from './setup-terms.ts';
+import { fail, isFuturesSymbol, units } from './setup-terms.ts';
 import { trackingFreshnessMs } from './setup-freshness.ts';
-import { fetchBinance, type MarketFetcher } from '../market-data/binance-spot.ts';
+import { fetchBinanceFutures, fetchBinanceSpot, type MarketFetcher } from '../market-data/binance-public.ts';
 
 const tickCache = new Map<string, { tickSize: string; expiresAt: number }>();
 const tickPending = new Map<string, Promise<string>>();
 export type BinanceTrade = { a: number; p: string; T: number };
-export { fetchBinance, trackingFreshnessMs, type MarketFetcher };
+export { trackingFreshnessMs, type MarketFetcher };
+
+export const fetchSetupMarket: MarketFetcher = (path, params, signal) => {
+  if (params.symbol === undefined || !isFuturesSymbol(params.symbol)) return fetchBinanceSpot(path, params, signal);
+  // USDⓈ-M exchangeInfo returns the full catalog and does not take a symbol parameter.
+  return fetchBinanceFutures(path, path === 'exchangeInfo' ? {} : params, signal);
+};
 
 export function validTrade(value: unknown, nowMs = Date.now()): value is BinanceTrade {
   const trade = value as BinanceTrade | null;
@@ -18,8 +24,8 @@ export function freshTrade(trade: unknown, nowMs: number): trade is BinanceTrade
   return validTrade(trade, nowMs) && nowMs - trade.T <= trackingFreshnessMs;
 }
 
-export async function readLatestMarketTrade(symbol: string, market: MarketFetcher = fetchBinance, now = Date.now) {
-  const unavailable = () => fail(503, 'MARKET_UNAVAILABLE', 'Could not confirm a current Binance Spot price for this pair. Try again.');
+export async function readLatestMarketTrade(symbol: string, market: MarketFetcher = fetchSetupMarket, now = Date.now) {
+  const unavailable = () => fail(503, 'MARKET_UNAVAILABLE', 'Could not confirm a current Binance price for this market. Try again.');
   const data = await market('aggTrades', { symbol, limit: '1' }).catch((error: unknown) => {
     if (error instanceof Error && 'code' in error && error.code === 'MARKET_UNAVAILABLE') throw error;
     throw unavailable();
@@ -37,14 +43,18 @@ export async function readMarketTick(symbol: string): Promise<string> {
   if (cached && cached.expiresAt > Date.now()) return cached.tickSize;
   const pending = tickPending.get(symbol);
   if (pending) return pending;
-  const work = fetchBinance('exchangeInfo', { symbol }).then(raw => {
-    const [instrument] = (raw as { symbols?: Array<{
-      symbol: string; status: string; isSpotTradingAllowed: boolean; filters?: Array<{ filterType: string; tickSize?: string }>;
-    }> } | null)?.symbols ?? [];
+  const work = fetchSetupMarket('exchangeInfo', { symbol }).then(raw => {
+    const instrument = (raw as { symbols?: Array<{
+      symbol: string; status: string; isSpotTradingAllowed?: boolean; contractType?: string; marginAsset?: string;
+      quoteAsset?: string; filters?: Array<{ filterType: string; tickSize?: string }>;
+    }> } | null)?.symbols?.find(item => item.symbol === symbol);
     const tick = instrument?.filters?.find(filter => filter.filterType === 'PRICE_FILTER')?.tickSize;
-    if (instrument?.symbol !== symbol || instrument.status !== 'TRADING' || !instrument.isSpotTradingAllowed
-      || !tick || !/^\d+(\.\d{1,8})?$/.test(tick) || units(tick) <= 0n) {
-      throw fail(503, 'MARKET_UNAVAILABLE', 'Binance Spot did not provide valid price precision for this pair.');
+    const validVenue = isFuturesSymbol(symbol)
+      ? (instrument?.contractType === 'TRADIFI_PERPETUAL' || instrument?.contractType === 'PERPETUAL')
+        && instrument.marginAsset === 'USDT' && instrument.quoteAsset === 'USDT'
+      : instrument?.isSpotTradingAllowed === true;
+    if (instrument?.status !== 'TRADING' || !validVenue || !tick || !/^\d+(\.\d{1,8})?$/.test(tick) || units(tick) <= 0n) {
+      throw fail(503, 'MARKET_UNAVAILABLE', 'Binance did not provide valid price precision for this market.');
     }
     tickCache.set(symbol, { tickSize: tick, expiresAt: Date.now() + 15 * 60_000 });
     return tick;

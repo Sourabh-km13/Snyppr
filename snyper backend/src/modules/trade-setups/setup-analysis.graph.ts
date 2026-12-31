@@ -3,7 +3,7 @@ import { AIMessage } from '@langchain/core/messages';
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
 import { z } from 'zod';
 import type { tradeSetups } from '../../db/schemas/trade-setups.schema.ts';
-import { fetchBinance } from './setup-market.service.ts';
+import { fetchSetupMarket } from './setup-market.service.ts';
 import { setupPriceFields, units } from './setup-terms.ts';
 
 export const analysisPromptVersion = 'setup-evidence-analysis-v4';
@@ -202,7 +202,7 @@ export function createExplanationGraph(options: {
 }
 
 export async function readExplanationContext(setup: Setup) {
-  const rows = await fetchBinance('klines', { symbol: setup.symbol, interval: '1h', limit: '121', endTime: String(+setup.publishedAt) });
+  const rows = await fetchSetupMarket('klines', { symbol: setup.symbol, interval: '1h', limit: '121', endTime: String(+setup.publishedAt) });
   return prepareSetupContext(setup, rows);
 }
 

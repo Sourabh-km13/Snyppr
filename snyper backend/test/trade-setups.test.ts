@@ -718,3 +718,17 @@ test('an old restart quote cannot advance tracking or block cancellation or othe
   assert.equal(cancelled.state, 'CANCELLED');
   assert.deepEqual(cancelled.events.map(event => event.kind), ['CANCELLED']);
 });
+
+test('gold and silver setup drafts store the Futures venue and enforce the contract tick', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  for (const symbol of ['XAUUSDT', 'XAGUSDT']) {
+    await assert.rejects(service.publish(admin.id, { ...terms(symbol), targetOne: '105.001' }), { code: 'targetOne' });
+    const draft = await service.publish(admin.id, { ...terms(symbol), targetOne: '105.01' });
+    const listed = await service.adminList(symbol);
+    assert.equal(listed?.id, draft.id);
+    assert.equal(listed.venue, 'BINANCE');
+    assert.equal(listed.marketType, 'FUTURES');
+    assert.equal(listed.tickSize, '0.01000000');
+  }
+});

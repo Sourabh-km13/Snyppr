@@ -7,19 +7,29 @@ const first = 1_720_000_000;
 const info = { symbol: 'BTCUSDT', ticker: 'BTCUSDT', full_name: 'BINANCE:SPOT:BTCUSDT' };
 const row = (t: number) => [t * 1000, '100', '110', '90', '105', '10', (t + 60) * 1000 - 1];
 const originalFetch = globalThis.fetch;
+type SymbolInfo = Parameters<Parameters<ReturnType<typeof createGoChartingDatafeed>['feed']['resolveSymbol']>[1]>[0];
 afterEach(() => { globalThis.fetch = originalFetch; });
 
-test('symbol lookup and comparison search expose only supported spot markets', async () => {
+test('symbol lookup and search expose supported Spot and Futures metadata', async () => {
   const datafeed = createGoChartingDatafeed({});
   try {
-    const result = await new Promise((resolve, reject) => datafeed.feed.resolveSymbol(info.full_name, resolve, reject));
-    assert.equal((result as { ticker: string }).ticker, 'BTCUSDT');
-    assert.equal((result as { supports: { footprint: boolean } }).supports.footprint, false);
+    const result = await new Promise<SymbolInfo>((resolve, reject) => datafeed.feed.resolveSymbol(info.full_name, resolve, reject));
+    assert.equal(result.ticker, 'BTCUSDT');
+    assert.equal(result.supports.footprint, false);
+    const metal = await new Promise<SymbolInfo>(
+      (resolve, reject) => datafeed.feed.resolveSymbol('BINANCE:FUTURES:XAGUSDT', resolve, reject));
+    assert.equal(metal.segment, 'FUTURES');
+    assert.equal(metal.type, 'futures');
+    assert.equal(metal.tick_size, 0.01);
+    assert.equal(metal.volume_size_increment, 0.001);
     const error = await new Promise(resolve => datafeed.feed.resolveSymbol('PAXGUSDT', () => assert.fail('Unexpected resolved symbol'), resolve));
     assert.equal(error, 'This market is not supported by Snyprr.');
     datafeed.feed.searchSymbols('ethereum', 'BINANCE', 'crypto', results => {
       assert.equal(results.items.length, 1);
       assert.equal(results.items[0].key, 'BINANCE:SPOT:ETHUSDT');
+    });
+    datafeed.feed.searchSymbols('gold', 'BINANCE', 'futures', results => {
+      assert.equal(results.items[0]?.key, 'BINANCE:FUTURES:XAUUSDT');
     });
   } finally { datafeed.dispose(); }
 });

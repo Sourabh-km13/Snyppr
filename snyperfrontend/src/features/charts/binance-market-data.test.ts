@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { fetchCandlePage, fetchCandleRange, subscribeCandles, subscribeTicker } from './binance-market-data.ts';
-import { markets } from './market-domain.ts';
+import { findMarket, markets } from './market-domain.ts';
 
 const start = 1_710_000_000;
 const row = (time: number) => [time * 1000, '100', '110', '90', '105', '10', (time + 60) * 1000 - 1];
@@ -47,6 +47,35 @@ test('history paging reaches countBack without duplicates or inverted order', as
   assert.equal(calls, 2);
   assert.equal(new Set(bars.map(bar => bar.time)).size, 500);
   assert.ok(bars.every((bar, i) => i === 0 || bar.time > bars[i - 1].time));
+});
+
+test('metal candle history and live updates use Binance USDⓈ-M Futures', async () => {
+  globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    assert.equal(url.origin + url.pathname, 'https://fapi.binance.com/fapi/v1/klines');
+    assert.equal(url.searchParams.get('symbol'), 'XAUUSDT');
+    assert.equal(url.searchParams.get('interval'), '1h');
+    return Response.json([row(start)]);
+  };
+  const gold = findMarket('XAUUSDT')!;
+  assert.equal((await fetchCandlePage(gold, '1h'))[0]?.time, start);
+
+  const times: number[] = [], prices: number[] = [];
+  const stopCandles = subscribeCandles(gold, '1h', { bar: bar => times.push(bar.time) });
+  const stopTicker = subscribeTicker(gold, { state() {}, ticker: price => prices.push(price) });
+  try {
+    const [candles, ticker] = FakeSocket.sockets;
+    assert.equal(candles.url, 'wss://fstream.binance.com/market/ws/xauusdt@kline_1h');
+    assert.equal(ticker.url, 'wss://fstream.binance.com/market/ws/xauusdt@ticker');
+    candles.message({ e: 'kline', s: 'XAUUSDT', E: start * 1000, k: { i: '1h', t: start * 1000, o: '100', h: '110', l: '90', c: '105', v: '10' } });
+    ticker.message({ e: '24hrTicker', s: 'XAUUSDT', E: start * 1000, c: '105', P: '1.2' });
+    assert.deepEqual(times, [start]);
+    assert.deepEqual(prices, [105]);
+  } finally {
+    stopCandles();
+    stopTicker();
+  }
 });
 
 test('subscribers share one ticker subscription and release it only when the last listener leaves', () => {
