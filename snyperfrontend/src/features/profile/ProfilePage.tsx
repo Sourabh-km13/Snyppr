@@ -46,6 +46,6 @@ export default function ProfilePage() {
       </aside>
     </div>
 
-    <p className="profile-help">Need to correct a detail? <Link to="/contact">Contact support</Link>.</p>
+    {!admin && <p className="profile-help">Need to correct a detail? <Link to="/contact">Contact support</Link>.</p>}
   </section>;
 }

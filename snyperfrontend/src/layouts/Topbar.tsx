@@ -1,4 +1,4 @@
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Bell, CalendarDays, ChartNoAxesCombined, CandlestickChart, ChevronDown, LifeBuoy, LogOut, MessagesSquare, Moon, Newspaper, ShieldCheck, Sun, Video } from 'lucide-react';
 import { Logo } from '../components/ui/Logo';
 import { useAuthStore } from '../state/useAuthStore';
@@ -24,10 +24,7 @@ export function Topbar() {
   const theme = useUIStore(state => state.theme);
   const toggleTheme = useUIStore(state => state.toggleTheme);
   const navigate = useNavigate();
-  const pathname = useLocation().pathname;
-  const copilot = /^\/ai-copilot\/?$/.test(pathname);
   const admin = !!user?.adminAccess;
-  const adminWorkspace = admin && (pathname === '/admin' || pathname.startsWith('/admin/'));
   const tier = admin ? 'Admin' : (user?.subscriptionTier ?? 'FREE').toLowerCase().replace(/^./, letter => letter.toUpperCase());
   const unread = useNotifications().data?.unreadCount ?? 0;
   const name = user?.name?.trim() || 'Your account';
@@ -36,17 +33,17 @@ export function Topbar() {
   return (
     <header className="workspace-topbar">
       <div className="workspace-topbar-inner mx-auto max-w-[1920px]">
-        <Link to={adminWorkspace ? '/admin' : '/dashboard'} aria-label="Snyprr home" className="workspace-brand">
+        <Link to={admin ? '/admin' : '/dashboard'} aria-label="Snyprr home" className="workspace-brand">
           <Logo className="workspace-brand-mark" />
         </Link>
         <nav aria-label="Workspace" className="workspace-topbar-nav">
           {primaryLinks.map(({ label, compact, to, adminTo, icon: Icon }) => (
-            <NavLink key={to} to={adminTo && (adminWorkspace || (admin && to === '/dashboard')) ? adminTo : to} className={tabClass} aria-label={label}>
+            <NavLink key={to} to={admin && adminTo ? adminTo : to} className={tabClass} aria-label={label}>
               <Icon aria-hidden="true" size={18} strokeWidth={1.7} />
               <span className="workspace-nav-label">{label}</span><span className="workspace-nav-compact-label" aria-hidden="true">{compact}</span>
             </NavLink>
           ))}
-          {adminWorkspace ? <NavLink to="/admin" end className={tabClass} aria-label="Admin dashboard">
+          {admin ? <NavLink to="/admin" end className={tabClass} aria-label="Admin dashboard">
             <ShieldCheck size={18} aria-hidden="true" strokeWidth={1.7} />
             <span className="workspace-nav-label">Dashboard</span><span className="workspace-nav-compact-label" aria-hidden="true">Admin</span>
           </NavLink> : user && <NavLink to="/consultations" end
@@ -70,10 +67,11 @@ export function Topbar() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={9} collisionPadding={12} className="workspace-menu workspace-account-menu">
               <DropdownMenuItem asChild className="workspace-account-heading"><NavLink to="/profile" end aria-label={`Your account, ${name}`}><span className="workspace-account-avatar" aria-hidden="true">{initial}</span><span><strong>{name}</strong><small>{user?.email ?? tier}</small></span></NavLink></DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild><NavLink to="/notifications" end><Bell size={17} strokeWidth={1.7} aria-hidden="true" />Notifications{unread > 0 && <small className="workspace-menu-meta workspace-menu-count">{unread > 99 ? '99+' : unread}<span className="sr-only"> unread</span></small>}</NavLink></DropdownMenuItem>
-              <DropdownMenuItem asChild><NavLink to="/contact" end><LifeBuoy size={17} strokeWidth={1.7} aria-hidden="true" />Support</NavLink></DropdownMenuItem>
-              {admin && <DropdownMenuItem asChild><NavLink to="/admin" end><ShieldCheck size={17} strokeWidth={1.7} aria-hidden="true" />Administration</NavLink></DropdownMenuItem>}
+              {!admin && <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild><NavLink to="/notifications" end><Bell size={17} strokeWidth={1.7} aria-hidden="true" />Notifications{unread > 0 && <small className="workspace-menu-meta workspace-menu-count">{unread > 99 ? '99+' : unread}<span className="sr-only"> unread</span></small>}</NavLink></DropdownMenuItem>
+                <DropdownMenuItem asChild><NavLink to="/contact" end><LifeBuoy size={17} strokeWidth={1.7} aria-hidden="true" />Support</NavLink></DropdownMenuItem>
+              </>}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => { void logout().then(() => navigate('/login')); }}><LogOut size={17} strokeWidth={1.7} aria-hidden="true" />Sign out</DropdownMenuItem>
             </DropdownMenuContent>

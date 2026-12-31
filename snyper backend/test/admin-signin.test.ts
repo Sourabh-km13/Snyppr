@@ -12,6 +12,7 @@ import { activityEvents } from '../src/db/schemas/activity-events.schema.ts';
 import { sessions } from '../src/db/schemas/sessions.schema.ts';
 import { subscriptions } from '../src/db/schemas/subscriptions.schema.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
+import { createAdminRouter } from '../src/modules/admin/admin.routes.ts';
 import { createAuthRouter } from '../src/modules/auth/auth.routes.ts';
 import { createAuthService } from '../src/modules/auth/services/auth.service.ts';
 import { createSessionService } from '../src/modules/auth/services/session.service.ts';
@@ -50,15 +51,19 @@ test('the locally provisioned admin signs in with email and password and retains
   assert.deepEqual(await db.select({ plan: subscriptions.planCode }).from(subscriptions).where(eq(subscriptions.userId, admin)), [{ plan: 'FREE' }]);
   assert.deepEqual(await db.select().from(sessions).where(eq(sessions.userId, admin)), []);
 
-  await db.insert(users).values({
+  const [customerAccount] = await db.insert(users).values({
     email: userEmail, fullName: 'Fixture Customer', phone: '+919000000002', passwordHash: await hashPassword(password), emailVerifiedAt: new Date(),
-  });
+  }).returning({ id: users.id });
+  assert.ok(customerAccount);
   await assert.rejects(runCommand(process.execPath, [provisionCommand, '--create'], {
     env: { ...env, ADMIN_EMAIL: 'another-admin@example.test' }, timeout: 20_000,
   }), { code: 1 });
   assert.equal((await db.select().from(users)).length, 2);
 
   let now = Date.now();
+  const [paid] = await db.insert(subscriptions).values({ userId: customerAccount.id, planCode: 'PREMIUM', startsAt: new Date(now - 60_000),
+    endsAt: new Date(now + 600_000), scheduledEndsAt: new Date(now + 600_000) }).returning({ id: subscriptions.id });
+  assert.ok(paid);
   const dependencies = { db, accessSecret: Buffer.alloc(32, 52), rateSecret: Buffer.alloc(32, 33), issuer: origin, clock: () => new Date(now) };
   const configured = readAdminPolicy({ NODE_ENV: 'production', ADMIN_ACCOUNT_ID: admin }, origin, false);
   const service = createSessionService({ ...dependencies, adminPolicy: configured });
@@ -76,29 +81,36 @@ test('the locally provisioned admin signs in with email and password and retains
   const auth = createAuthService({ db, logger, clock: dependencies.clock, secret: dependencies.rateSecret, sessions: service,
     mailer: { async send() { throw new Error('Admin sign-in must not send email'); } } });
   const app = createApp({ logger, checkDatabase: async () => {}, setupRouter: createSetupRouter(db, service),
+    adminRouter: configured ? createAdminRouter(db, service) : undefined,
     authRouter: createAuthRouter(auth, service, { allowedOrigins: [origin], secureCookies: true }) });
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   await once(server, 'listening');
   const addr = server.address();
   assert.ok(addr && typeof addr !== 'string');
+  const baseUrl = `http://127.0.0.1:${addr.port}/api/v1`;
   function request(path: string, token?: string, body?: Record<string, string>) {
-    return fetch('http://127.0.0.1:' + (addr as { port: number }).port + '/api/v1/setups' + path, {
+    return fetch(baseUrl + path, {
       method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
       headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), 'Content-Type': 'application/json', 'X-Role': 'ADMIN' },
     });
   }
   for (const [path, body] of [
-    ['/admin/pairs/BTCUSDT', undefined],
-    ['/admin/publish', { role: 'ADMIN' }],
-    ['/admin/' + randomUUID() + '/manage', { role: 'ADMIN' }],
+    ['/setups/admin/pairs/BTCUSDT', undefined],
+    ['/setups/admin/publish', { role: 'ADMIN' }],
+    ['/setups/admin/' + randomUUID() + '/manage', { role: 'ADMIN' }],
+    ['/admin/dashboard', undefined],
+    ['/admin/users', undefined],
+    [`/admin/subscriptions?userId=${customerAccount.id}`, undefined],
+    [`/admin/activity?userId=${customerAccount.id}`, undefined],
+    [`/admin/subscriptions/${paid.id}/revoke`, { reason: 'Hosted admin test' }],
   ] as const) {
     assert.equal((await request(path, undefined, body)).status, 401);
     assert.equal((await request(path, customer.accessToken, body)).status, 403);
     assert.equal((await request(path, old.accessToken, body)).status, 401);
   }
 
-  const signin = `http://127.0.0.1:${addr.port}/api/v1/auth/signin`;
+  const signin = `${baseUrl}/auth/signin`;
   const response = await fetch(signin, { method: 'POST', body: JSON.stringify({ email: adminEmail, password }),
     headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Snyper-Request': '1' } });
   assert.equal(response.status, 200);
@@ -109,11 +121,21 @@ test('the locally provisioned admin signs in with email and password and retains
   assert.ok(cookie.includes('HttpOnly') && cookie.includes('Secure'));
   const refreshToken = cookie.match(/^__Host-snyper_refresh=([^;]+)/)?.[1];
   assert.ok(refreshToken);
-  assert.equal((await request('/admin/pairs/BTCUSDT', result.accessToken)).status, 200);
+  assert.equal((await request('/setups/admin/pairs/BTCUSDT', result.accessToken)).status, 200);
+  const accounts = await request('/admin/users?plan=PREMIUM', result.accessToken);
+  assert.equal(accounts.status, 200);
+  assert.equal(accounts.headers.get('cache-control'), 'no-store');
+  assert.deepEqual((await accounts.json()).items.map((item: { id: string }) => item.id), [customerAccount.id]);
+  const revoke = await request(`/admin/subscriptions/${paid.id}/revoke`, result.accessToken, { reason: 'Hosted admin test' });
+  assert.equal(revoke.status, 204);
+  const history = await request(`/admin/activity?userId=${customerAccount.id}`, result.accessToken);
+  assert.equal(history.status, 200);
+  assert.ok((await history.json()).items.some((item: { kind: string }) => item.kind === 'PAID_PLAN_REVOKED'));
   assert.ok((await db.select().from(activityEvents).where(eq(activityEvents.subjectUserId, admin)))
     .some(event => event.kind === 'ADMIN_SIGNED_IN'));
   assert.equal((await fetch(`${signin}/admin`, { method: 'POST' })).status, 404);
   const resumed = await service.refresh(refreshToken);
   now += 30 * 60_000;
   await assert.rejects(service.refresh(resumed.refreshToken), { code: 'INVALID_SESSION' });
+  assert.equal((await request('/admin/users', resumed.accessToken)).status, 401);
 });

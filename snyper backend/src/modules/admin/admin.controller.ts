@@ -3,7 +3,7 @@ import type { Database } from '../../db/client.ts';
 import type { AuthLocals } from '../auth/auth.middleware.ts';
 import { adminDashboard, listAdminActivity, listAdminSubscriptions, listAdminUsers } from './admin.repository.ts';
 import { revokePaidSubscription } from './admin.service.ts';
-import { readPage, readRevocation } from './admin.validator.ts';
+import { readAccountHistoryQuery, readRevocation, readUsersQuery } from './admin.validator.ts';
 import type { Page } from './admin.validator.ts';
 
 function pageResult<Item>(rows: Item[], { page, limit }: Page) {
@@ -13,15 +13,15 @@ function pageResult<Item>(rows: Item[], { page, limit }: Page) {
 export function createAdminController(db: Database) {
   const dashboard: RequestHandler = async (_req, res) => { res.json(await adminDashboard(db)); };
   const users: RequestHandler = async (req, res) => {
-    const page = readPage(req.query);
+    const page = readUsersQuery(req.query);
     res.json(pageResult(await listAdminUsers(db, page), page));
   };
   const subscriptions: RequestHandler = async (req, res) => {
-    const page = readPage(req.query);
+    const page = readAccountHistoryQuery(req.query);
     res.json(pageResult(await listAdminSubscriptions(db, page), page));
   };
   const activity: RequestHandler = async (req, res) => {
-    const page = readPage(req.query);
+    const page = readAccountHistoryQuery(req.query);
     const events = await listAdminActivity(db, page);
     res.json(pageResult(events.map((event) => ({ ...event, occurredAt: new Date(event.occurredAt).toISOString() })), page));
   };

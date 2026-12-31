@@ -15,7 +15,7 @@ const path = '/consultations/notifications';
 const notificationKey = (userId: string | undefined) => ['consultation-notifications', userId] as const;
 
 export function useNotifications(page = 1, unread = false, live = false) {
-  const userId = useAuthStore(state => state.currentUser?.id);
+  const userId = useAuthStore(state => state.currentUser?.adminAccess ? undefined : state.currentUser?.id);
   const params = new URLSearchParams({ page: String(page), ...(unread && { unread: 'true' }) });
   return useQuery({
     queryKey: [...notificationKey(userId), page, unread],

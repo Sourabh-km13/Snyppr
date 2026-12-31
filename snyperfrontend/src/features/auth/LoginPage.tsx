@@ -30,14 +30,14 @@ export default function LoginPage() {
     setLocalError('');
     try {
       const account = await login(email.trim(), password);
-      const destination = requestedPage ?? postLoginDestination(account);
+      const destination = postLoginDestination(account, requestedPage);
       navigate(destination, { replace: true });
     } catch { /* The store supplies the error message. */ }
   };
 
   if (restoring) return <p role="status">Checking your session…</p>;
   if (currentUser) {
-    return <Navigate to={requestedPage ?? postLoginDestination(currentUser)} replace />;
+    return <Navigate to={postLoginDestination(currentUser, requestedPage)} replace />;
   }
 
   const displayError = localError || authError;

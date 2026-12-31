@@ -41,7 +41,7 @@ For a schema change, update the corresponding table file under `src/db/schemas/`
 
 `npm run db:seed` inserts missing roles, plans and reference features. The `economic_calendar` and `market_news` features are enabled for FREE, STANDARD and PREMIUM. `ONE_ON_ONE_CONSULTATION` is enabled for PREMIUM. The seed preserves existing catalog values and can be rerun. See [Consultation API and operations](docs/CONSULTATIONS.md).
 
-Use `npm run admin:provision -- --create` from a local operator shell to create the first hosted administrator directly in PostgreSQL. It prints the account ID for backend configuration. The hosted demo administrator signs in with email and password at `/login`. [Administrator setup](docs/AUTH.md#production-charts-administrator)
+Use `npm run admin:provision -- --create` from a local operator shell to create the first hosted administrator directly in PostgreSQL. It prints the account ID for backend configuration. The hosted administrator signs in with email and password at `/login` and can manage users and subscriptions under **Dashboard → Users**. [Administrator setup](docs/AUTH.md#hosted-administrator)
 
 Calendar reads and polling default to disabled. After migration and seed, configure the publisher list and a public organisation contact URL. Add `fred` and set `FRED_API_KEY` to enable U.S. CPI and Employment Situation schedules. Their figures come from BLS API v1. Use `npm run calendar:sync` for a bounded initial import. See [Calendar configuration, coverage and API](docs/CALENDAR.md) before enabling reads.
 
@@ -51,7 +51,7 @@ Telegram setup alerts default to disabled. Apply the migrations and follow the [
 
 ## Local admin account
 
-After applying migrations, run `npm run db:seed:dev` with the development settings from `.env.example`. This inserts the shared `admin@snyper.test` account in the local Compose database. Use password `SnyperDev-Admin-2026!` with the normal `POST /api/v1/auth/signin` endpoint. Admin API routes are available in the loopback development environment. [Admin API contracts](docs/AUTH.md#development-admin-api)
+After applying migrations, run `npm run db:seed:dev` with the development settings from `.env.example`. This inserts the shared `admin@snyper.test` account in the local Compose database. Use password `SnyperDev-Admin-2026!` with the normal `POST /api/v1/auth/signin` endpoint. The same account tools are available to that account in the loopback development environment. [Admin API contracts](docs/AUTH.md#admin-account-api)
 
 The same command adds six fictional accounts for testing. The addresses are `demo.free@snyper.test`, `demo.standard@snyper.test`, `demo.premium@snyper.test`, `demo.expired@snyper.test`, `demo.suspended@snyper.test`, and `demo.new@snyper.test`. The shared local password is `SnyperDev-User-2026!`. The expired account falls back to FREE, and the suspended account is denied sign-in. Rerunning the seed preserves existing accounts and subscription history.
 

@@ -61,7 +61,7 @@ async function start() {
   const auth = createAuthService({ db, secret: authConfig.otpSecret, mailer, logger, sessions });
   const authRouter = createAuthRouter(auth, sessions, { ...authConfig, localOtpDetails: developmentAdmin });
   const usersRouter = createUsersRouter(db, sessions);
-  const adminRouter = developmentAdmin ? createAdminRouter(db, sessions) : undefined;
+  const adminRouter = adminPolicy ? createAdminRouter(db, sessions) : undefined;
   const telegram = readSetupTelegram(process.env);
   const calendarRouter = calendar.enabled ? createCalendarRouter(db, sessions, calendar.sources, calendar.marketEvents) : undefined;
   const newsRouter = news.enabled ? createNewsRouter(db, sessions, news.feeds) : undefined;

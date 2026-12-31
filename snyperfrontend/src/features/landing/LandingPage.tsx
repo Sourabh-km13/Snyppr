@@ -135,7 +135,7 @@ function PricingSection() {
                 className="w-full"
                 disabled={restoring}
                 rightIcon={<ArrowRight size={16} className="action-arrow" aria-hidden="true" />}
-                onClick={() => navigate(currentUser?.role === 'ADMIN' ? '/dashboard' : currentUser ? '/profile' : '/signup')}
+                onClick={() => navigate(currentUser?.adminAccess ? '/admin' : currentUser ? '/profile' : '/signup')}
               >
                 {currentUser?.role === 'ADMIN' ? 'Open Dashboard' : currentUser ? 'View Current Plan' : plan.isFree ? 'Start Free Trial' : 'Buy Now'}
               </Button>
@@ -300,6 +300,7 @@ export default function LandingPage() {
   const missionRef = useRef<HTMLElement>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const signedIn = useAuthStore(state => state.currentUser !== null);
+  const admin = useAuthStore(state => state.currentUser?.adminAccess);
   const restoring = useAuthStore(state => state.restoring);
   const showGuestActions = !restoring && !signedIn;
 
@@ -355,7 +356,7 @@ export default function LandingPage() {
             <div className="flex items-center gap-2 flex-shrink-0">
               <ThemeToggle />
               {signedIn && (
-                <Link to="/dashboard" aria-label="Open dashboard" className="motion-button inline-flex size-11 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--brand-glow)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                <Link to={admin ? '/admin' : '/dashboard'} aria-label="Open dashboard" className="motion-button inline-flex size-11 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--brand-glow)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                   <UserRound size={18} aria-hidden="true" />
                 </Link>
               )}

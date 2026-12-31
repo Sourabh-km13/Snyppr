@@ -113,6 +113,7 @@ const AppLayout = () => {
       const returnTo = sessionStorage.getItem(setupReturnKey);
       if (!returnTo) return;
       sessionStorage.removeItem(setupReturnKey);
+      if (currentUser.adminAccess) return;
       const url = new URL(returnTo, window.location.origin);
       if (url.origin === window.location.origin && url.pathname === '/dashboard'
         && (url.searchParams.has('alert') || url.searchParams.has('setup') || isTelegramChartLink(url.searchParams))) {
@@ -146,6 +147,14 @@ const AppLayout = () => {
 const TelegramSetupPage = React.lazy(() => import('../../features/settings/TelegramSetupPage'));
 const SetupAdminPage = React.lazy(() => import('../../features/admin/SetupAdminPage'));
 const AdminRoute = () => useAuthStore(state => state.currentUser?.adminAccess) ? <Outlet /> : <Navigate to="/dashboard" replace />;
+const CustomerRoute = () => useAuthStore(state => state.currentUser?.adminAccess) ? <Navigate to="/admin" replace /> : <Outlet />;
+
+function MarketRoute({ adminPath, children }: { adminPath: string; children: React.ReactNode }) {
+  const admin = useAuthStore(state => state.currentUser?.adminAccess);
+  const { search, hash } = useLocation();
+  return admin ? <Navigate to={{ pathname: adminPath, search, hash }} replace /> : children;
+}
+
 function ChartsRoute() {
   const admin = useAuthStore(state => state.currentUser?.adminAccess);
   const { search } = useLocation();
@@ -209,18 +218,20 @@ const router = createBrowserRouter([
             { path: 'calendar', element: <CalendarPage /> },
             { path: 'performance', element: <PerformancePage /> },
           ] },
-          { path: '/notifications', element: <NotificationsPage /> },
-          { path: '/performance', element: <PerformancePage /> },
-          { path: '/calendar', element: <CalendarPage /> },
-          { path: '/consultations', element: <ConsultationsPage /> },
+          { element: <CustomerRoute />, children: [
+            { path: '/consultations', element: <ConsultationsPage /> },
+            { path: '/notifications', element: <NotificationsPage /> },
+            { path: '/contact', element: <ContactPage /> },
+          ] },
+          { path: '/performance', element: <MarketRoute adminPath="/admin/performance"><PerformancePage /></MarketRoute> },
+          { path: '/calendar', element: <MarketRoute adminPath="/admin/calendar"><CalendarPage /></MarketRoute> },
           { path: '/subscriptions', element: <Navigate to="/profile" replace /> },
           { element: <AccountLayout />, children: [
             { path: '/profile', element: <ProfilePage /> },
             { path: '/settings/telegram', element: <TelegramSetupPage /> },
             { path: '/settings', element: <SettingsPage /> },
           ] },
-          { path: '/contact', element: <ContactPage /> },
-          { path: '/news', element: <NewsPage /> },
+          { path: '/news', element: <MarketRoute adminPath="/admin/news"><NewsPage /></MarketRoute> },
           { path: '/ai-copilot', element: <CopilotOnboardingPage /> },
           { path: copilotSetupPath, element: <CopilotOnboardingPage standalone /> },
         ],

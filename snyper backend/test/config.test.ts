@@ -11,7 +11,7 @@ import { readConfig } from '../src/config.ts';
 const databaseUrl = 'postgresql://local:example@127.0.0.1:55432/snyper';
 const startupTestTimeoutMs = 20_000;
 
-test('password-only admin routes are enabled only on the local development setup', () => {
+test('the development admin policy requires a loopback development setup', () => {
   const origin = 'http://localhost:5173';
   assert.equal(allowsDevelopmentAdmin('development', '127.0.0.1', origin, databaseUrl), true);
   assert.equal(allowsDevelopmentAdmin('production', '127.0.0.1', origin, databaseUrl), false);

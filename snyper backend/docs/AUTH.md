@@ -1,6 +1,6 @@
 # Authentication and authorization
 
-Status — Customer authentication is implemented. The hosted demo uses one operator-provisioned administrator who signs in with email and password. The legacy account and subscription tools remain loopback-development only.
+Status — Customer authentication is implemented. The hosted deployment uses one operator-provisioned administrator who signs in with email and password. The designated administrator can view user records and revoke paid subscriptions.
 
 ## Confirmed requirements
 Email/password authentication, first-time email OTP verification, mandatory full name and phone number at signup, FREE/STANDARD/PREMIUM subscription tiers, independent ADMIN role, and admin visibility into users, subscriptions, and basic activity. Node.js and SQL for approximately 1,000 registered users. Concurrency is unknown.
@@ -33,6 +33,7 @@ Email/password authentication, first-time email OTP verification, mandatory full
 - 2026-12-11 — Apply the same OTP expiry, per-code attempt cap, and send limits to signup and password recovery. Across resends, limit failed verification attempts to 10 per email per purpose and 100 per IP in a rolling hour. These limits apply to OTP flows and do not lock the account or block normal signin.
 - 2026-12-11 — Public signup creates USER accounts. The explicit loopback development seed provisions the shared local ADMIN fixture. The reference seed supplies lookup data.
 - 2026-12-24 — The internal hosted demo uses email and password for the designated administrator. The legacy operations router stays restricted to the loopback development database and origin.
+- 2026-12-31 — Enable account, subscription, and activity tools for the designated hosted administrator using the existing password-only sign-in and hosted session policy. Keep revocation audited and require a separate review step in the frontend.
 - 2026-12-11 — New accounts start on FREE. Until the separate payment workflow is integrated, provision STANDARD or PREMIUM subscriptions through restricted PostgreSQL operations. The ADMIN role may revoke paid subscriptions using the existing admin authorization checks. No separate permission or admin grant endpoint is needed. Record revocations and preserve subscription history.
 - 2026-12-11 — Administrative revocation ends paid access immediately and falls back to FREE. Close the paid grant and record the actor, reason, and effective time in the same transaction. Preserve the subscription history.
 - 2026-12-11 — Manual STANDARD and PREMIUM grants require an explicit end date. Entitlement checks fall back to FREE at the end of the grant even if no background expiry job has run.
@@ -110,7 +111,7 @@ Over HTTPS, the backend uses the host-only `__Host-snyper_signup` and `__Host-sn
 
 Signup and recovery enforce the eight-character minimum and existing strength rule, with an input ceiling of 256 UTF-16 code units. Signup accepts names up to 120 code units and ten-digit Indian mobile numbers. Public account fields cannot set roles or plans.
 
-## Production Charts administrator
+## Hosted administrator
 
 In the hosted demo, set `NODE_ENV=production`, `APP_ORIGIN` to the public HTTPS frontend origin, and `ADMIN_ACCOUNT_ID` to the stable ID of the designated admin. A partial unique index enforces a single ADMIN. Public signup uses the database's USER default. Run the app with a restricted SQL login. Give the runtime the required user insert and update columns and exclude `role_code` from both grants. Grant reads of the current role and expected access to sessions. Keep migration and operator connections separate.
 
@@ -122,18 +123,20 @@ From a restricted local shell, run `npm run admin:provision` with `ADMIN_OPERATO
 
 Production checks the designated account, its current ADMIN role, active status, and hosted admin session on privileged requests. The session has an eight-hour absolute maximum and expires after 30 minutes without a deliberate privileged write. Passive market and setup polling does not renew it. Admin password failures are rate-limited by account and IP. The trusted same-origin proxy should set security headers and allow only the chart, font and media origins required by the deployed frontend. Use HTTPS, `frame-ancestors 'none'`, and a restrictive Content Security Policy validated against the real deployed assets.
 
+Use **Dashboard → Users** to browse accounts and open an account card for its subscription history and recent activity. The restricted runtime SQL login needs read access to the listed account, subscription, and activity fields, permission to update subscription `ends_at` and `termination_reason`, and permission to insert revocation events into `activity_events`. Account provisioning continues to use the operator connection.
+
 Wait draft preparation, review, publication, and clearing require verified Charts admin access. Pair status exposes only availability and an opaque signal ID until the account has explicitly unlocked that publication. Completed Find Setup checks deduct 3 global credits for FREE, STANDARD, and PREMIUM accounts — including no-setup results — while ADMIN checks and revisiting already-unlocked setups remain free. Private notes and drafts require verified admin access. Directional unlocks stay valid after plan expiry and can be used in the archive. Paid archive access also covers closed setups that the account did not unlock while live. Wait access ends when the published revision is removed or replaced.
 
-## Development admin API
+## Admin account API
 
-Run `npm run db:seed:dev` after migrations with `NODE_ENV=development` and the local Compose development database. It creates `admin@snyper.test` with the documented development password, an Argon2id hash, the ADMIN role, and a FREE subscription. Repeating the command preserves the fixture. It reports a conflict if an existing account at that email has a different role, status, or password. Developers sign in through `POST /auth/signin` and send the resulting Bearer token on admin requests. The account, subscription, and audit tools appear on `/admin` when the session includes `developmentAdmin`. Their API is mounted only with a loopback bind address, loopback app origin, and local Compose database in development. [OWASP access-control guidance](https://devguide.owasp.org/en/04-design/02-web-app-checklist/07-access-controls/)
+Run `npm run db:seed:dev` after migrations with `NODE_ENV=development` and the local Compose development database. It creates `admin@snyper.test` with the documented development password, an Argon2id hash, the ADMIN role, and a FREE subscription. Repeating the command preserves the fixture. It reports a conflict if an existing account at that email has a different role, status, or password. Admins sign in through `POST /auth/signin` and send the resulting Bearer token on admin requests. The API is mounted when a hosted admin identity is configured or when the bind address, app origin, and database meet the loopback development policy. The **Users** view uses the `adminAccess` capability. [OWASP access-control guidance](https://devguide.owasp.org/en/04-design/02-web-app-checklist/07-access-controls/)
 
 | Method and path | Response |
 | --- | --- |
 | `GET /admin/dashboard` | `200` with `users` counts for `total`, `active`, and `suspended`, and `subscriptions` counts by effective FREE, STANDARD, and PREMIUM plan |
-| `GET /admin/users` | `200` with account ID, `email`, `fullName`, `phone`, role, status, effective plan, and creation time |
-| `GET /admin/subscriptions` | `200` with grant ID, user ID, `user` contact details (`fullName`, `email`, `phone`), plan, start, effective end, scheduled end, termination reason, and creation time |
-| `GET /admin/activity` | `200` with event ID, kind, user or database actor, subject user ID, subscription ID when applicable, timestamp, and event details. `subject` contains `fullName`, `email`, and `phone`. `actor` contains `fullName` and `email`. Either object is `null` when there is no corresponding user. |
+| `GET /admin/users` | `200` with account ID, `email`, `fullName`, `phone`, role, status, effective plan, and creation time. Optional `search` matches a case-insensitive substring of name or email. Optional `plan` filters by the current effective `FREE`, `STANDARD`, or `PREMIUM` plan. |
+| `GET /admin/subscriptions` | `200` with grant ID, user ID, `user` contact details (`fullName`, `email`, `phone`), plan, start, effective end, scheduled end, termination reason, and creation time. Optional `userId` scopes grants to one account. |
+| `GET /admin/activity` | `200` with event ID, kind, user or database actor, subject user ID, subscription ID when applicable, timestamp, and event details. `subject` contains `fullName`, `email`, and `phone`. `actor` contains `fullName` and `email`. Either object is `null` when there is no corresponding user. Optional `userId` selects activity for that subject, including naturally expired grants. |
 | `POST /admin/subscriptions/:id/revoke` | Accepts `{ reason }` with 1–240 characters on one line. Returns `204` after closing the current paid grant and recording the actor and reason in the same transaction. |
 
 Admin paths are relative to `/api/v1`. Lists accept one-based `page` and `limit` with defaults of `1` and `25` and a maximum limit of `100`. The envelope is `{ items, page, limit, hasMore }`, ordered by newest timestamp and then ID. Responses use `Cache-Control: no-store`. Invalid input returns `400`. Protected routes return `401` for invalid sessions and `403` for a signed-in account without the ADMIN role. Revocation returns `404` for an unknown grant and `409` for a grant outside its current paid term. Concurrent revocations commit one event. `/users/me` and entitlement checks see the new effective plan immediately.
@@ -277,7 +280,7 @@ Phase 0 documented the design and received approval to begin Phase 1.
 | 2 · Authentication | Build email-first signup, OTP delivery and verification, signup completion, credential verification, and the password recovery flow. Test expired and replayed credentials, resends and rate limits, duplicate and concurrent signup completion, atomic FREE assignment, and generic public responses. Complete recovery's session-revocation integration when sessions are added in Phase 3. |
 | 3 · Sessions | Add access JWTs, refresh rotation, CSRF checks, logout, logout-all, and protected account lookup. Test concurrent refresh, reset/session races, revoked and expired sessions, suspended accounts, and missing or mismatched origins. |
 | 4 · Authorization | Enforce ADMIN role, ownership, and approved binary plan mappings. Test the plan matrix, expiry and revocation fallback, missing mappings, and cross-user access. |
-| 5 · Admin | Seed the local development admin, serve protected dashboard and list endpoints, revoke paid grants atomically with an audit event, and retain activity for 90 days. The legacy operations routes remain loopback-development only. The hosted demo checks the designated account and the admin session on protected Charts routes. |
+| 5 · Admin | Seed the local development admin, serve protected dashboard and list endpoints, revoke paid grants atomically with an audit event, and retain activity for 90 days. The hosted deployment checks the designated account and admin session on privileged account and Charts routes. |
 | 6 · Frontend | Connect the approved forms and session flow. Verify in-memory Zustand state, reload restoration, single-flight refresh, and logout behavior. |
 | 7 · Production readiness | Choose hosting and secret management, benchmark Argon2id, verify email and HTTPS setup, test backup and restore, and validate traffic and monitoring. The planning estimate is 1,000 registered users. Peak concurrency is unknown. |
 

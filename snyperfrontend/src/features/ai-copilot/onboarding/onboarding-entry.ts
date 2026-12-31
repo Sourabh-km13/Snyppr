@@ -3,8 +3,9 @@ export const setupReturnKey = 'snypper:setup-return';
 
 const skipKey = (userId: string) => `snypper:copilot-skipped:${userId}`;
 
-export function postLoginDestination(user: { id: string; adminAccess?: boolean }) {
+export function postLoginDestination(user: { id: string; adminAccess?: boolean }, requestedPage?: string) {
   if (user.adminAccess) return '/admin';
+  if (requestedPage) return requestedPage;
   try {
     if (sessionStorage.getItem(setupReturnKey) || localStorage.getItem(skipKey(user.id))) return '/dashboard';
   } catch { /* The authenticated setup route still offers an exit. */ }
