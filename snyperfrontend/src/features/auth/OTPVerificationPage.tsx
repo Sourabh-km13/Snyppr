@@ -195,8 +195,6 @@ export default function OTPVerificationPage() {
       <p className="text-center text-sm text-[var(--text-muted)] mt-3">
         Already have an account?{' '}
         <Link to="/login" className="text-[var(--brand-primary)] hover:underline">Sign in</Link>
-        {' · '}
-        <Link to="/forgot-password" className="text-[var(--brand-primary)] hover:underline">Forgot password</Link>
       </p>
     </div>
   );

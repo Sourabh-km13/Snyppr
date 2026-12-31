@@ -9,7 +9,6 @@ export const CHATBOT_LINKS = {
   calendar: { label: 'Open Calendar', to: '/calendar' },
   signup: { label: 'Create an account', to: '/signup' },
   sign_in: { label: 'Sign in', to: '/login' },
-  password_reset: { label: 'Forgot password', to: '/forgot-password' },
   profile: { label: 'Open Profile', to: '/profile' },
 } as const;
 
@@ -238,8 +237,8 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   sign_in_help: {
     question: 'What if I’m having trouble signing in?',
-    text: 'Check that you’re using the email address and password for your Snyprr account. If you need a new password, start with Forgot password. If you’re still creating an account, check whether you’ve completed email verification.',
-    links: ['sign_in', 'password_reset'],
+    text: 'Check that you’re using the email address and password for your Snyprr account. If you need a new password, choose Forgot password on the sign-in page. If you’re still creating an account, check whether you’ve completed email verification.',
+    links: ['sign_in'],
     suggestions: ['signup_code', 'password_reset'],
     topic: 'signin',
     refines: ['sign_in'],
@@ -250,9 +249,9 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   password_reset: {
     question: 'How do I reset my password?',
     choice: 'Start password recovery',
-    text: 'Open Forgot password and request a code using the email address you signed up with.',
+    text: 'On the sign-in page, choose Forgot password and request a code using the email address you signed up with.',
     details: ['Verify the code on the Forgot password page, then choose a new password. Sign in with the new password afterward.', 'If the email hasn’t arrived, check the address you entered and look in spam before requesting a fresh code.'],
-    links: ['password_reset'],
+    links: ['sign_in'],
     suggestions: ['reset_code_delivery', 'sign_in'],
     topic: 'recovery',
     aliases: ['forgot password', 'password reset', 'reset password', 'i forgot my password', 'account recovery'],
@@ -263,8 +262,8 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   reset_code_delivery: {
     question: 'What if my reset email didn’t arrive?',
     choice: 'Find or request the reset email',
-    text: 'Check the email address you entered, your inbox, and your spam folder. If you need a fresh reset code, request one through Forgot password.',
-    links: ['password_reset'],
+    text: 'Check the email address you entered, your inbox, and your spam folder. If you need a fresh reset code, open Forgot password from the sign-in page.',
+    links: ['sign_in'],
     suggestions: ['password_reset', 'sign_in'],
     topic: 'recovery',
     refines: ['password_reset'],
@@ -276,7 +275,8 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   reset_code_entry: {
     question: 'I already have a password reset code. Where do I enter it?',
     choice: 'I already have a reset code',
-    text: 'Enter your code on the Forgot password page before choosing a new password. If you have left that page, open Forgot password and request a fresh code.',
+    text: 'Enter your code on the Forgot password page before choosing a new password. If you have left that page, return to Sign in, choose Forgot password, and request a fresh code.',
+    links: ['sign_in'],
     suggestions: ['sign_in', 'reset_code_delivery'],
     topic: 'recovery',
     refines: ['password_reset'],

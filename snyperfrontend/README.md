@@ -20,7 +20,9 @@ The current subscription is shown in **Profile**. Search for **Subscriptions** i
 
 Authentication routes share a split-screen layout with typing-responsive terrain. Narrow screens, reduced motion, and unavailable WebGL use the still image. Run `playwright-cli run-code --filename test/auth-layout.browser.js` in a signed-out local browser session to check form navigation and the artwork.
 
-Run `playwright-cli run-code --filename test/auth-recovery.browser.js` to check the public signup acknowledgement, the unregistered recovery error, the account menu, and recovery from Security settings with browser-local API fixtures.
+Start password recovery by choosing **Forgot password?** on the sign-in page. The Security settings page manages signed-in devices. Older `/forgot-password` bookmarks lead to sign-in.
+
+Run `playwright-cli run-code --filename test/auth-recovery.browser.js` to check signup, the account menu, Security settings, and the complete sign-in recovery flow with browser-local API fixtures.
 
 The app starts in dark mode and restores the user's saved theme on subsequent visits.
 

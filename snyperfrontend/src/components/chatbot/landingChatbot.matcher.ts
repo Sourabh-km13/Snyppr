@@ -360,7 +360,7 @@ function readPart(part: Part, previous: ChatbotContext, fullText: string, stance
 }
 
 function resolveIntent(intent: ChatbotIntentId, previous: ChatbotContext, fullText: string): ReplyParts {
-  // The direct reset form is offered only after the visitor confirms having a password reset code.
+  // Give code-entry guidance only after the visitor confirms having a password reset code.
   if (intent === 'reset_code_entry') {
     const recovery = previous.topic !== undefined && family(previous.topic) === 'recovery';
     if (!confirmsResetCode(fullText)) return recovery ? clarify('recovery', ['reset_code_delivery', 'reset_code_entry']) : answer('password_reset');

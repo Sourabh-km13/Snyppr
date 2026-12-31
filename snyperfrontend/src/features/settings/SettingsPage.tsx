@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../state/useAuthStore';
 import { Button } from '@/components/workspace-ui/button';
 
@@ -21,15 +21,11 @@ export default function SettingsPage() {
     <section className="profile" aria-labelledby="security-title">
       <header>
         <h1 id="security-title" className="account-title">Security</h1>
-        <p className="account-lede">Password and signed-in devices.</p>
+        <p className="account-lede">Manage your signed-in devices.</p>
       </header>
       <div className="profile-panel">
         <h2>Sign-in</h2>
         <ul role="list" className="profile-actions">
-          <li>
-            <div><strong>Password</strong><p>Verify your email to choose a new password.</p></div>
-            <Link to="/forgot-password" className="profile-link">Forgot password</Link>
-          </li>
           <li>
             <div><strong>Signed-in devices</strong><p>Sign out every device using this account, including this one.</p></div>
             <Button variant="outline" className="min-h-10" loading={signingOut} loadingText="Signing out…" onClick={() => void signOutAll()}>Sign out all devices</Button>
