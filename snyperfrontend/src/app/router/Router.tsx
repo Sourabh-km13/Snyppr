@@ -7,8 +7,8 @@ import { calendarEventLink } from '../../features/calendar/calendar-link';
 import { AccountLayout } from '../../features/account/AccountLayout';
 import { isTelegramChartLink } from '../../features/settings/telegram-model';
 import { ChartsPageSkeleton } from '../../features/charts/ChartLoading';
-import { Button } from '@/components/workspace-ui/button';
 import { copilotSetupPath, setupReturnKey } from '../../features/ai-copilot/onboarding/onboarding-entry';
+import { RouteErrorBoundary } from '../errors/RouteErrorBoundary';
 
 // Lazy-loaded pages
 const AuthLayout = lazy(() => import('../../layouts/AuthLayout').then(module => ({ default: module.AuthLayout })));
@@ -72,16 +72,6 @@ const NavigationProgress = () => {
 const WorkspacePageLoader = () => (
   <div className="workspace-page-loading" role="status"><span className="chart-loading-spinner" aria-hidden="true" /> Loading workspace</div>
 );
-
-function WorkspaceRouteError({ title }: { title: string }) {
-  return <section className="mx-auto max-w-[776px] space-y-4 py-6" aria-labelledby="consultation-route-error">
-    <div role="alert" className="space-y-2">
-      <h1 id="consultation-route-error" className="text-2xl font-semibold tracking-tight">{title}</h1>
-      <p className="text-sm text-muted-foreground">Reload this page to try again.</p>
-    </div>
-    <Button className="min-h-11" onClick={() => window.location.reload()}>Reload page</Button>
-  </section>;
-}
 
 // Root Layout with scroll restoration on route change
 const RootLayout = () => (
@@ -168,6 +158,7 @@ function ChartsRoute() {
 const router = createBrowserRouter([
   {
     element: <RootLayout />,
+    errorElement: <RouteErrorBoundary />,
     children: [
       // Public Routes
       {
@@ -212,7 +203,7 @@ const router = createBrowserRouter([
         children: [
           { path: '/dashboard', element: <ChartsRoute /> },
           { path: '/admin', element: <AdminRoute />, children: [
-            { index: true, element: <AdminPage />, errorElement: <WorkspaceRouteError title="Administration could not load" /> },
+            { index: true, element: <AdminPage /> },
             { path: 'charts', element: <SetupAdminPage /> },
             { path: 'news', element: <NewsPage /> },
             { path: 'calendar', element: <CalendarPage /> },
@@ -221,7 +212,7 @@ const router = createBrowserRouter([
           { path: '/notifications', element: <NotificationsPage /> },
           { path: '/performance', element: <PerformancePage /> },
           { path: '/calendar', element: <CalendarPage /> },
-          { path: '/consultations', element: <ConsultationsPage />, errorElement: <WorkspaceRouteError title="Consultations could not load" /> },
+          { path: '/consultations', element: <ConsultationsPage /> },
           { path: '/subscriptions', element: <Navigate to="/profile" replace /> },
           { element: <AccountLayout />, children: [
             { path: '/profile', element: <ProfilePage /> },
@@ -256,4 +247,6 @@ const router = createBrowserRouter([
   },
 ]);
 
-export const Router: React.FC = () => <RouterProvider router={router} />;
+export const Router: React.FC = () => <RouterProvider router={router} onError={import.meta.env.PROD ? () => {
+  console.error('[Snyppr] A route could not render.');
+} : undefined} />;
