@@ -13,6 +13,8 @@ export const CHATBOT_INPUT_LIMIT = 300;
 // Calibrated on the grouped validation corpora; frozen with the model.
 const ACCEPT = 0.14; // Minimum probability for any recognized label.
 const SPLIT = 0.3; // Minimum probability for each part when a sentence is split into requests.
+const REQUEST_SPLIT = 0.25; // An explicit request can supply evidence beyond its classifier score.
+const UNRELATED_RATIO = 0.85; // A near-tie with the unrelated label is too weak to answer.
 const AMBIGUOUS_RATIO = 0.6; // Runner-up within this share of the winner triggers clarification...
 const CONFIDENT = 0.45; // ...unless the winner is at least this probable.
 const CONTEXT_BOOST = 4; // Prior weight for labels in the previous topic family.
@@ -157,11 +159,18 @@ function partOf(raw: string, joinedByOr = false, redacted = false): Part {
 
 const FUNCTION_WORDS = new Set('i im me my you your can could would will do does did is are am be the a an to of for in on at and or but it its that this these those please also then so what whats how where which who why when much many long there here now just ok okay yes no'.split(' '));
 const hasContent = (text: string) => text.split(' ').some(word => !FUNCTION_WORDS.has(word));
+const REQUEST_START = /^(?:(?:how|what|where|which|can|could|do|does|is|are|would)\b|(?:i )?(?:need|want)\b|(?:open|show|tell|compare|give|explain|help|find|take|direct)\b)/u;
+const EMBEDDED_REQUEST = /\b(?:can|could|would) you (?:confirm|tell|show|explain|help)\b/u;
+const FOLLOW_UP = /^(?:what can i (?:try|do)|what should i do|any ideas)$/u;
+const RECOVERY_BACKGROUND = /^(?:after|since) (?:i (?:reset|changed)|resetting|changing) (?:my |the )?password$/u;
+const SUPPORT_TIMING = /^(?:the )?(?:(?:support )?response (?:time|sla)|(?:support )?(?:sla|service level agreement))$/u;
+const isStandaloneRequest = (part: Part) => !part.joinedByOr && !FOLLOW_UP.test(part.text)
+  && (REQUEST_START.test(part.text) || EMBEDDED_REQUEST.test(part.text) || SUPPORT_TIMING.test(part.text));
 
 const SPLIT_PENALTY = 0.05; // Each extra request must add explanatory value over the whole message.
 
 // Negations and redacted disclosures need not be requests themselves.
-const optional = (part: Part) => NEGATED.test(part.text) || Boolean(part.redacted);
+const optional = (part: Part) => !part.text || NEGATED.test(part.text) || Boolean(part.redacted);
 
 function partScore(part: Part): number {
   return optional(part) ? 1 : part.scores[0]?.p ?? 0;
@@ -170,6 +179,7 @@ function partScore(part: Part): number {
 // Choose the contiguous grouping of sentences and conjunction-separated pieces that best explains
 // the message. The whole message is always a candidate; a split needs every part recognized on its own.
 function segment(text: string): Part[] {
+  if (EXACT_ALIASES.has(normalize(text))) return [partOf(text, false, text.includes(REDACTED.trim()))];
   const pieces: { raw: string; or: boolean; redacted?: boolean }[] = [];
   for (const sentence of text.split(SENTENCE)) {
     if (!normalize(sentence)) continue;
@@ -197,7 +207,7 @@ function segment(text: string): Part[] {
     }
     return spans.get(key)!;
   };
-  let best = { parts: [whole], score: partScore(whole) };
+  let best = { parts: [whole], score: partScore(whole), requests: 0 };
   for (let mask = 1; mask < 1 << (pieces.length - 1); mask += 1) {
     const parts: Part[] = [];
     let start = 0;
@@ -210,12 +220,22 @@ function segment(text: string): Part[] {
     const asserted = parts.filter(part => !optional(part));
     const labels = asserted.map(part => part.scores[0]?.label);
     // A part must carry its own content: two or more words, or an approved alias.
-    const recognizable = asserted.length > 0 && asserted.every(({ scores: [top], text: partText }) =>
-      top && top.p >= SPLIT && hasContent(partText) && (partText.includes(' ') || EXACT_ALIASES.has(partText))
-      && (top.label !== 'none' || partText.split(' ').length >= 4));
+    const recognizable = asserted.length > 0 && asserted.every(part => {
+      const { scores: [top], text: partText } = part;
+      const floor = isStandaloneRequest(part) ? REQUEST_SPLIT : SPLIT;
+      return top && top.p >= floor && hasContent(partText) && (partText.includes(' ') || EXACT_ALIASES.has(partText))
+        && (top.label !== 'none' || partText.split(' ').length >= 4);
+    });
     if (!recognizable || new Set(labels).size !== labels.length) continue;
     const score = parts.reduce((sum, part) => sum + partScore(part), 0) / parts.length - SPLIT_PENALTY * (asserted.length - 1);
-    if (score > best.score) best = { parts, score };
+    // A strong score on the whole turn can describe just one of its requests.
+    const requests = asserted.length > 1 && asserted.every(isStandaloneRequest)
+      ? asserted.length : 0;
+    const separatesCorrection = NEGATED.test(whole.text) && asserted.length > 0;
+    const priority = separatesCorrection ? Math.max(1, requests) : requests;
+    if (priority > best.requests || (priority === best.requests && score > best.score)) {
+      best = { parts, score, requests: priority };
+    }
   }
   return best.parts;
 }
@@ -249,6 +269,13 @@ function locate(previous: ChatbotContext): ReplyParts {
 
 const REFERENCE = /^(?:and|or|what about|how about|what if|so)\b|\b(?:it|that|this|those|these|there|one|mine|instead|then|again|same|either|another|other|different)\b/u;
 const ELLIPSIS = /^(?:and|or|what about|how about)\b|^(?:the )?\w+(?: \w+)?(?: please)?$/u;
+const PLAN_NAME = /^(?:the )?(?:standard|premium|edge|elite)(?: (?:plan|one))?$/u;
+const GENERIC_CODE = /^(?:help with |what about |how about )?(?:my |the |a )?(?:code|otp|verification code)$/u;
+const CODE_ENTRY = /\b(?:enter|put|type|submit|paste)\b/u;
+const RESET_PURPOSE = /\b(?:reset|password|passwd|pw|pwd|recovery|recover)\b/u;
+const REQUEST_CODE = /\b(?:another way to get|send|resend|request|get another)\b.*\b(?:code|otp)\b/u;
+const SIGN_IN_DESTINATION = /\b(?:(?:login|sign in|log in) (?:screen|page|link))\b/u;
+const PLAN_INQUIRY = /\b(?:ask|inquir\w*|contact|support|upgrad\w*|switch|mov(?:e|ing)|pay\w*|purchas\w*|buy|checkout|subscrib\w*)\b/u;
 
 function withPrior(scores: readonly LabelScore[], previous: ChatbotContext): LabelScore[] {
   const topicFamily = previous.topic && family(previous.topic);
@@ -270,6 +297,37 @@ function ambiguity(first: ChatbotIntentId, second: ChatbotIntentId): ReplyParts 
   return clarify('topic', [first, second]);
 }
 
+const BRAND = /\bsnyperr\b/u;
+const ACCOUNT_SCOPE = /\b(?:account|signup|sign up|trial|platform|site|membership|free)\b/u;
+const PLAN_SCOPE = /\b(?:plans?|tiers?|subscriptions?|membership|credits?|monthly|pricing)\b/u;
+const DASHBOARD_SCOPE = /\b(?:dashboa?r+ds?|dasb(?:ho|o)ard|charts?|workspace|home|screen|page|preview|signed in)\b/u;
+const OUTSIDE_DASHBOARD = /\b(?:(?:airline|aircraft|payroll|vehicle|car|truck) dashboard|dashboard (?:in|on|of|for) (?:my |our |the )?(?:airline|aircraft|payroll|car|truck|scooter|vehicle))\b/u;
+const PREMIUM_MODIFIER = /\bpremium (?:unleaded|gasoline|fuel|quality|economy|insurance)\b/u;
+
+function outsideProductScope(label: ChatbotIntentId, text: string): boolean {
+  if (/\b(?:internships?|job openings?|careers?|vacancies|hiring)\b/u.test(text)) return true;
+  const namedProduct = BRAND.test(text);
+  switch (label) {
+    case 'about':
+      return !namedProduct && /\bsnipers?\b/u.test(text);
+    case 'signup':
+      return !namedProduct && /\bregister for\b/u.test(text) && !ACCOUNT_SCOPE.test(text);
+    case 'dashboard':
+      return OUTSIDE_DASHBOARD.test(text) || (!namedProduct && !DASHBOARD_SCOPE.test(text));
+    case 'copilot':
+      // Navigation words alone don't disambiguate a misspelling of Copilot.
+      return !namedProduct && !/\b(?:copilot|cpilot|co pilot|ai|a i|charts?|trading)\b/u.test(text);
+    case 'plans': case 'plan_details': case 'free_plan':
+      return PREMIUM_MODIFIER.test(text)
+        || (!namedProduct && (/\b(?:weekend|holiday|vacation|travel) plans\b/u.test(text)
+          || (/\bplants?\b/u.test(text) && !PLAN_SCOPE.test(text))));
+    case 'password_reset':
+      return !namedProduct && /^[^ ]+$/u.test(text);
+    default:
+      return false;
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 
 interface Reading extends ReplyParts {
@@ -282,6 +340,7 @@ function readPart(part: Part, previous: ChatbotContext, fullText: string, stance
   const { text } = part;
   if (!text || /[<>]/u.test(part.raw)) return {};
   if (!stance && NEGATED.test(text)) return { negated: true };
+  if (RECOVERY_BACKGROUND.test(text)) return {};
 
   const exact = EXACT_ALIASES.get(text);
   if (exact) return SOCIAL.has(exact) ? { social: exact } : resolveIntent(exact, previous, fullText);
@@ -291,6 +350,8 @@ function readPart(part: Part, previous: ChatbotContext, fullText: string, stance
     if (ordinal) {
       const index = ordinal === 'last' ? previous.choices.length - 1 : ORDINALS.includes(ordinal) ? ORDINALS.indexOf(ordinal) : Number(ordinal) - 1;
       const choice = previous.choices[index];
+      // This choice is presented as "I already have a reset code."
+      if (choice === 'reset_code_entry' && previous.topic && family(previous.topic) === 'recovery') return answer(choice);
       return choice ? resolveIntent(choice, previous, fullText) : clarify('topic', previous.choices);
     }
   }
@@ -301,6 +362,14 @@ function readPart(part: Part, previous: ChatbotContext, fullText: string, stance
   const pronoun = /\b(?:it|that|this|those|these|again|choice)\b/u.test(text);
   if (elliptical && pronoun && !previous.topic) return clarify('general');
   const content = elliptical ? text.replace(/^(?:and|or|what about|how about)\s+/u, '') : text;
+  const topicFamily = previous.topic && family(previous.topic);
+  if (elliptical && PLAN_NAME.test(content)) {
+    return topicFamily === 'plans' ? answer('plan_details') : clarify('topic', ['plans', 'plan_details']);
+  }
+  if (!previous.topic && GENERIC_CODE.test(content)) return clarify('verification', ['signup_code', 'password_reset']);
+  if (topicFamily === 'signup' && !RESET_PURPOSE.test(fullText) && confirmsResetCode(fullText) && CODE_ENTRY.test(fullText)) {
+    return answer('signup_code');
+  }
   const raw = (content === text ? part.scores : scoreText(content))
     // An elliptical continuation ("and Standard?") refers to Snyprr content by construction.
     .filter(score => !elliptical || score.label !== 'none');
@@ -318,8 +387,13 @@ function readPart(part: Part, previous: ChatbotContext, fullText: string, stance
       ? { ...resolveIntent(product.label, previous, fullText), ...decline('financial_advice') }
       : decline('financial_advice');
   }
+  if (previous.topic && pronoun && raw[0]?.label === 'act:where' && raw[0].p >= ACCEPT) return locate(previous);
+  if (topicFamily === 'recovery' && REQUEST_CODE.test(text) && !/\bsignup\b|\bsign up\b/u.test(text)) {
+    return answer('reset_code_delivery');
+  }
   // Advice evidence the policy rejected cannot outrank the visitor's other plausible requests.
-  const scores = contextual.filter(score => score.label !== 'decline:financial_advice');
+  const scores = contextual.filter(score => score.label !== 'decline:financial_advice'
+    && (score.label !== 'plan_inquiry' || PLAN_INQUIRY.test(text)));
   const [top, second] = scores;
   if (!top || top.p < ACCEPT) {
     return referential && previous.topic === undefined && pronoun ? clarify('general') : {};
@@ -341,8 +415,13 @@ function readPart(part: Part, previous: ChatbotContext, fullText: string, stance
   if (label === 'act:repair') return topicChoices(previous);
   if (!isIntent(label)) return {};
   if (SOCIAL.has(label)) return { social: label };
+  const unrelated = scores.find(score => score.label === 'none');
+  if (outsideProductScope(label, text) || (unrelated && unrelated.p >= UNRELATED_RATIO * top.p)) return { offTopic: true };
+  if (label === 'sign_in_help' && second?.label === 'sign_in' && second.p >= AMBIGUOUS_RATIO * top.p
+    && SIGN_IN_DESTINATION.test(text) && !/\b(?:cant|cannot|wrong|incorrect|error|trouble|stuck|failed)\b/u.test(text)) {
+    return answer('sign_in');
+  }
 
-  const topicFamily = previous.topic && family(previous.topic);
   const rival = scores.find(score => score.label !== label && isIntent(score.label) && !SOCIAL.has(score.label));
   if (elliptical && (!topicFamily || family(label) !== topicFamily) && rival && isIntent(rival.label)) {
     return ambiguity(label, rival.label);
@@ -364,9 +443,20 @@ function resolveIntent(intent: ChatbotIntentId, previous: ChatbotContext, fullTe
   if (intent === 'reset_code_entry') {
     const recovery = previous.topic !== undefined && family(previous.topic) === 'recovery';
     if (!confirmsResetCode(fullText)) return recovery ? clarify('recovery', ['reset_code_delivery', 'reset_code_entry']) : answer('password_reset');
-    if (!recovery && !/\b(?:reset|password|passwd|pw|pwd|recovery|recover)\b/u.test(fullText)) return clarify('verification', ['signup_code', 'password_reset']);
+    if (!recovery && !RESET_PURPOSE.test(fullText)) return clarify('verification', ['signup_code', 'password_reset']);
   }
   return answer(intent);
+}
+
+function bareTopicQuestions(text: string): ChatbotIntentId[] {
+  if (/[<>]/u.test(text)) return [];
+  const fragments = text.match(/[^?]+\?/gu);
+  if (fragments?.length !== 2 || fragments.join('').trim() !== text.trim()) return [];
+  const topics = fragments.map(fragment => {
+    const normalized = normalize(fragment);
+    return REQUEST_START.test(normalized) ? undefined : EXACT_ALIASES.get(normalized);
+  });
+  return topics.filter((topic): topic is ChatbotIntentId => Boolean(topic && family(topic)));
 }
 
 export function matchLandingChatbot(input: string, previous: ChatbotContext = EMPTY_CONTEXT): ChatbotMatch {
@@ -374,8 +464,15 @@ export function matchLandingChatbot(input: string, previous: ChatbotContext = EM
   if (input.length > CHATBOT_INPUT_LIMIT) return { omitVisitorMessage: true, context: EMPTY_CONTEXT };
 
   const fullText = normalize(safe);
+  const topics = bareTopicQuestions(safe);
+  if (topics.length === 2 && topics[0] !== topics[1]) {
+    return withContext(clarify('topic', topics), detected, { choices: topics });
+  }
   const parts = segment(safe);
   let readings = parts.map(part => readPart(part, previous, fullText));
+  // A generic "what can I try?" is part of the problem just described.
+  readings = readings.filter((_, index) => !FOLLOW_UP.test(parts[index].text)
+    || !readings[index - 1]?.intents?.includes('sign_in_help'));
   // A message made only of negations ("not interested in signing up") states a stance as a whole.
   if (readings.length && readings.every(reading => reading.negated)) {
     readings = [readPart({ raw: safe, text: fullText, scores: scoreText(fullText), joinedByOr: false }, previous, fullText, true)];
@@ -400,6 +497,11 @@ export function matchLandingChatbot(input: string, previous: ChatbotContext = EM
     ...readings.flatMap(reading => reading.declines ?? []),
     ...(intents.length && readings.some(reading => reading.offTopic) ? [{ reason: 'off_topic' as const }] : []),
   ].filter((part, index, all) => all.findIndex(other => other.reason === part.reason && other.selfService === part.selfService) === index);
+  if (intents.length === 1 && intents[0] === 'plans'
+    && declines.some(part => part.reason === 'financial_advice')
+    && parts.some(part => /^compare\b.*\b(?:plans?|tiers?)\b/u.test(part.text))) {
+    intents.push('plan_details');
+  }
   const clarification = readings.find(reading => reading.clarification)?.clarification;
   const alternatives = intents.length === 2 && (parts.some(part => part.joinedByOr)
     || /\b(?:either|undecided|not sure which|depending on|whichever|havent decided)\b/u.test(fullText));
@@ -421,6 +523,12 @@ export function matchLandingChatbot(input: string, previous: ChatbotContext = EM
     result = { ...result, clarification };
   }
   if (!Object.keys(result).length && detected) result = decline('personal_information');
+  if (!detected && !result.declines && !result.clarification
+    && (!result.intents || (result.intents.length === 1 && result.intents[0] === 'chat_capabilities'))
+    && /\bsetup (?:tips|help)\b/u.test(fullText)
+    && /\b(?:my|the) account\b/u.test(fullText)) {
+    result = clarify('setup', ['workflow', 'sign_in_help']);
+  }
 
   const first = result.intents?.[0];
   const nextTopic = first && result.intents?.every(intent => family(intent) === family(first)) ? first : undefined;
