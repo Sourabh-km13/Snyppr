@@ -93,6 +93,7 @@ Before adding a pattern, check the workspace primitives and presets. If several 
 
 ## Public page interactions
 
+- The landing chat launcher alternates a soft glow on first appearance for under five seconds. Reduced motion keeps its static outline and skips the glow.
 - `RisingArc` displays equal-height siblings along a diagonal curve. Pass one card per child and an integer `position`. Increment or decrement the position across wraparound so an interrupted transition can continue from its displayed position. The caller owns navigation, accessible names, announcements, and the active card's `aria-hidden` state. The component uses the shared 400ms timing and settles immediately under reduced motion.
 - `SettleArticle` accepts normal article props and a zero-based `order`. On first entry each article settles by 10px and one degree over the shared slow duration. The optional order offsets each entrance by 40ms. Content remains readable throughout and reduced motion uses the final position.
 - For a pointer-responsive icon, attach `magneticPointer` to the link's `onPointerMove`, and `resetMagnet` to `onPointerLeave` and `onPointerCancel`. Place `magnetic-icon` on its decorative child. The link stays stationary and the child travels up to 3px per axis with a fine pointer. Keep the normal focus indicator on the link.

@@ -1,3 +1,5 @@
+import { explorerTrial, plans } from '../../features/account/plans.ts';
+
 export const CHATBOT_BRAND = 'Snyprr';
 
 export const CHATBOT_LINKS = {
@@ -53,25 +55,25 @@ const AUTH_DECISIONS = 'snyper backend/docs/AUTH.md#decision-register';
 const AUTH_FLOWS = 'snyper backend/docs/AUTH.md#auth-flows';
 const ABOUT = 'snyperfrontend/src/features/landing/AboutPage.tsx';
 const PREVIEWS = 'snyperfrontend/README.md';
-const PLAN_NAMES = 'snyper backend/src/db/seeds/catalog.seed.ts';
+const PLAN_NAMES = 'snyperfrontend/src/features/account/plans.ts';
 const SETUP_ACCESS = 'snyper backend/docs/TRADE_SETUPS.md#access-and-operations';
 const PROFILE = 'snyperfrontend/src/features/profile/ProfilePage.tsx';
 const LANDING = 'snyperfrontend/src/features/landing/LandingPage.tsx';
 const SCOPE = 'snyperfrontend/README.md#landing-chat';
 const DASHBOARD_SOURCE = 'snyperfrontend/src/features/dashboard/UserDashboardPage.tsx';
 
-const FREE_SETUP_CREDITS = 'Free comes with 20 setup credits for the lifetime of the account. A new check costs 3 credits, even if no setup is available. If it finds one, you unlock the full details. You can also browse closed setup summaries and revisit the details you unlocked.';
+const FREE_SETUP_CREDITS = 'Explorer includes 20 credits valid for 7 days from signup. A new check costs 3 credits, even if no setup is available. If it finds one, you unlock the full details. You can also browse closed setup summaries and revisit the details you unlocked.';
 const PLAN_COMPARISON = [
   FREE_SETUP_CREDITS,
-  'Standard is the paid option described for individual traders. Premium is described for advanced market analysis. Both currently include full details for published setups, including archived setups, with no credits spent on checks while the plan is active.',
-  'Sign in and open Profile to see the plan active on your account. When a paid term ends, the account returns to Free.',
+  `Edge is ${plans.STANDARD.price} per month with ${plans.STANDARD.credits}. Elite is ${plans.PREMIUM.price} per month with ${plans.PREMIUM.credits}, Telegram setup alerts and one-on-one consultations. Completed Find Setup checks cost 3 credits on both paid plans.`,
+  'Sign in and open Profile to see your current plan. When a paid term ends, your account returns to Explorer.',
 ] as const;
 
 export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> = {
   about: {
     question: 'What is Snyprr?',
     text: 'Snyprr helps you study markets through charts and trade-setup examples. A setup brings the marked zones and the reasoning behind them together so you can follow the original idea and review what happened afterward.',
-    details: ['Start with About for the public overview. If you want to try the workspace, create a Free account and open the Dashboard to explore the examples.'],
+    details: ['Start with About for the public overview. Create an Explorer account to try the workspace and explore the examples.'],
     links: ['about'],
     suggestions: ['workflow', 'audience', 'features'],
     topic: 'product',
@@ -296,7 +298,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   },
   plans: {
     question: 'What plans does Snyprr have?',
-    text: 'New Snyprr accounts start on Free. Standard and Premium are the two paid tiers.',
+    text: explorerTrial,
     details: PLAN_COMPARISON,
     links: ['profile'],
     suggestions: ['plan_details', 'view_plan', 'free_plan'],
@@ -307,21 +309,21 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     sources: [AUTH_DECISIONS, PLAN_NAMES, SETUP_ACCESS, PROFILE, ROUTES],
   },
   free_plan: {
-    question: 'Can I start on the Free plan?',
-    text: 'New Snyprr accounts start on Free. To create one, start with your email address.',
+    question: 'Can I start with Explorer?',
+    text: 'New Snyprr accounts start with a one-time Explorer trial. To create an account, start with your email address.',
     details: [FREE_SETUP_CREDITS],
     links: ['signup'],
     suggestions: ['signup', 'plans'],
     topic: 'plans',
     refines: ['plans'],
-    aliases: ['free plan', 'is snyperr free', 'what is the free plan'],
+    aliases: ['free plan', 'is snyperr free', 'what is the free plan', 'what is explorer', 'explorer plan'],
     phrases: ['start on free', 'start on the free plan', 'is snyperr free', 'start on the free tier'],
     tokenGroups: [['free', 'signup'], ['free', 'register'], ['free', 'snyperr']],
     sources: [AUTH_DECISIONS, AUTH_FLOWS, SETUP_ACCESS, ROUTES],
   },
   plan_details: {
     question: 'What are the prices and plan benefits?',
-    text: 'The homepage pricing section shows example prices while checkout is pending. Trial terms and extra Premium benefits are unconfirmed.',
+    text: 'Explorer is the only free trial. Online checkout for Edge and Elite is currently unavailable.',
     details: PLAN_COMPARISON,
     links: ['profile'],
     suggestions: ['plans', 'free_plan', 'view_plan'],
@@ -331,15 +333,16 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
       'pricing', 'how much does snyperr cost', 'is there a free trial',
       'premium plan benefits', 'standard plan benefits', 'how much is standard', 'how much is premium',
       'tell me about standard', 'tell me about premium', 'what is the standard plan', 'what is the premium plan',
+      'how much is edge', 'how much is elite', 'edge plan benefits', 'elite plan benefits', 'what is the edge plan', 'what is the elite plan',
     ],
-    phrases: ['plan benefits', 'subscription cost', 'premium include', 'standard include', 'premium plan include', 'standard plan include'],
+    phrases: ['plan benefits', 'subscription cost', 'premium include', 'standard include', 'premium plan include', 'standard plan include', 'edge plan', 'elite plan'],
     tokenGroups: [['snyperr', 'cost'], ['snyperr', 'price'], ['trial', 'snyperr'], ['plan', 'cost'], ['plans', 'price'], ['trial', 'price']],
     sources: [AUTH_DECISIONS, PLAN_NAMES, SETUP_ACCESS, PROFILE, LANDING, ROUTES],
   },
   view_plan: {
     question: 'Where can I view my plan?',
     text: 'Sign in and open Profile to view your current plan.',
-    details: ['Plan changes are managed outside the app. Standard and Premium access applies while the paid term is active. When it expires, your account returns to Free.'],
+    details: ['Plan changes are managed outside the app. Edge and Elite access applies while the paid term is active. When it expires, your account returns to Explorer.'],
     links: ['profile'],
     suggestions: ['plans', 'sign_in'],
     topic: 'plans',

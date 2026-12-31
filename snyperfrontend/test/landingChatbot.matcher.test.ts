@@ -25,21 +25,22 @@ import { createChatbotPlayback } from '../src/components/chatbot/landingChatbot.
 import { replyFor } from '../src/components/chatbot/landingChatbot.reply.ts';
 import { CHATBOT_SESSION_KEY, discardOtherChatIdentity, loadChatSession, saveChatSession } from '../src/components/chatbot/landingChatbot.session.ts';
 
-test('compares plan access and qualifies preview prices', () => {
-  for (const prompt of ['What plans do you have?', 'How do Standard and Premium compare?', 'How much is Premium?', 'Tell me about Premium', 'Which plan is right for me?']) {
+test('compares plan access, trial terms and monthly prices', () => {
+  for (const prompt of ['What plans do you have?', 'How do Standard and Premium compare?', 'How much is Premium?', 'Tell me about Premium', 'Which plan is right for me?', 'How much is Elite?', 'Edge plan benefits']) {
     const reply = replyFor(matchLandingChatbot(prompt));
     const answer = reply.text.join(' ');
-    assert.match(answer, /20 setup credits/);
+    assert.match(answer, /20 credits valid for 7 days from signup/);
     assert.match(answer, /3 credits, even if no setup is available/);
-    assert.match(answer, /Both currently include .* no credits spent on checks/);
-    assert.match(answer, /When a paid term ends, the account returns to Free/);
+    assert.match(answer, /3 credits on both paid plans/);
+    assert.match(answer, /When a paid term ends, your account returns to Explorer/);
     assert.deepEqual(reply.links, ['profile']);
   }
 
   const pricing = replyFor(matchLandingChatbot('How much is Premium?')).text.join(' ');
-  assert.match(pricing, /example prices/);
-  assert.match(pricing, /Trial terms and extra Premium benefits are unconfirmed/);
-  assert.doesNotMatch(pricing, /[₹$]|15.day/i);
+  assert.match(pricing, /Explorer is the only free trial/);
+  assert.match(pricing, /Online checkout for Edge and Elite is currently unavailable/);
+  assert.match(pricing, /Edge is ₹999 per month/);
+  assert.match(pricing, /Elite is ₹1,499 per month/);
 
   const free = replyFor(matchLandingChatbot('What do I get on Free?'));
   assert.match(free.text.join(' '), /browse closed setup summaries and revisit the details you unlocked/);

@@ -1,0 +1,152 @@
+async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const email = 'account@example.test';
+  let signedIn = false;
+  const apiPattern = origin + '/api/v1/**';
+  await page.route(apiPattern, route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/auth/refresh') && signedIn) return route.fulfill({ json: { accessToken: 'browser-test-session' } });
+    if (path.endsWith('/users/me') && signedIn) {
+      return route.fulfill({ json: { id: 'browser-test-user', email, fullName: 'Browser Test', phone: '+919876543210', role: 'USER', plan: 'FREE' } });
+    }
+    if (path.endsWith('/auth/logout')) {
+      signedIn = false;
+      return route.fulfill({ status: 204 });
+    }
+    if (path.endsWith('/consultations/notifications')) {
+      return route.fulfill({ json: { items: [], unreadCount: 2, hasMore: false } });
+    }
+    return route.fulfill({ status: 401, json: { error: { code: 'INVALID_SESSION', message: 'Sign in to continue.' } } });
+  });
+
+  async function checkWidth(locator) {
+    await locator.waitFor();
+    check(await locator.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth + 1 && element.scrollWidth <= element.clientWidth + 1;
+    }), 'Content fits the viewport');
+  }
+
+  try {
+    for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      for (const theme of ['dark', 'light']) {
+        for (const reducedMotion of ['no-preference', 'reduce']) {
+          signedIn = false;
+          await page.emulateMedia({ reducedMotion });
+          await page.goto('about:blank');
+          await page.goto(origin + '/#pricing', { waitUntil: 'domcontentloaded' });
+          await checkWidth(page.locator('.plan-comparison'));
+          if (await page.locator('html').getAttribute('data-theme') !== 'neo-' + theme) {
+            await page.getByRole('button', { name: 'Switch to ' + theme + ' mode' }).first().click();
+          }
+          await page.waitForFunction(theme => document.documentElement.dataset.theme === 'neo-' + theme, theme);
+          const launcher = page.locator('.landing-chat__launcher');
+          await launcher.waitFor();
+          const style = await launcher.evaluate(element => ({
+            mark: element.querySelector('.landing-chat__mark').getBoundingClientRect().width,
+            animation: getComputedStyle(element, '::before').animationName,
+          }));
+          check(style.mark >= 32, 'The launcher mark is larger');
+          check(style.animation === (reducedMotion === 'reduce' ? 'none' : 'landing-chat-glow'), 'Glow respects reduced motion');
+          await launcher.press('Enter');
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(() => document.activeElement?.classList.contains('landing-chat__launcher'));
+
+          await page.getByRole('link', { name: 'Ask about Edge' }).press('Enter');
+          await page.waitForURL(origin + '/contact-us?plan=edge');
+          await checkWidth(page.locator('main form'));
+          check(await page.getByLabel('Topic').inputValue() === 'SUBSCRIPTION', 'Subscription topic is prefilled');
+          check(await page.getByLabel('Subject').inputValue() === 'Question about Edge', 'Selected plan is prefilled');
+          check(await page.getByText(/Email Support|VIP Priority Desk/).count() === 0, 'Duplicate contact channels are removed');
+          if (width === 390 && theme === 'light' && reducedMotion === 'reduce') {
+            await page.getByRole('button', { name: 'Save message' }).press('Enter');
+            check(await page.getByLabel('Full name').evaluate(input => input.validity.valueMissing && input === document.activeElement), 'Required fields receive focus on invalid submit');
+            await page.getByLabel('Full name').fill('Preview Tester');
+            await page.getByLabel('Email address').fill('preview@example.test');
+            await page.getByLabel('Message', { exact: true }).fill('Where can I view the subscription details?');
+            await page.getByRole('button', { name: 'Save message' }).press('Enter');
+            await page.getByRole('status').filter({ hasText: 'Message saved in this preview.' }).waitFor();
+            await page.getByRole('link', { name: 'Browse frequently asked questions' }).click();
+            await page.waitForURL(origin + '/#help');
+            await page.waitForFunction(() => {
+              const heading = document.querySelector('#help h2')?.getBoundingClientRect();
+              return heading && heading.top >= 0 && heading.bottom <= innerHeight;
+            });
+          }
+
+          signedIn = true;
+          await page.goto(origin + '/profile', { waitUntil: 'domcontentloaded' });
+          const account = page.getByRole('button', { name: 'Account menu' });
+          await account.press('Enter');
+          const items = page.getByRole('menuitem');
+          check((await items.allTextContents()).map(text => text.trim()).join('|') === 'Notifications2 unread|Settings|Support|Upgrade your plan|Sign out', 'Customer account actions are ordered');
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Account menu');
+          await account.press('Enter');
+          await page.getByRole('menuitem', { name: 'Settings' }).press('Enter');
+          const sections = page.getByRole('navigation', { name: 'Account sections' });
+          for (const section of ['Profile', 'Telegram', 'Security']) await sections.getByRole('link', { name: section }).waitFor();
+          await account.click();
+          await page.getByRole('menuitem', { name: 'Support' }).click();
+          await page.waitForURL(origin + '/contact');
+          await checkWidth(page.locator('.support-hub'));
+          check(await page.getByRole('link', { name: /Account settings/ }).getAttribute('href') === '/profile', 'Quick help has direct links');
+          const example = page.getByRole('button', { name: /Dashboard walkthrough/ });
+          await example.press('Space');
+          await page.getByText('Where can I see my saved setups?').waitFor();
+          await example.press('Enter');
+          check(await example.getAttribute('aria-expanded') === 'false', 'History can be expanded and collapsed by keyboard');
+          const newRequest = page.getByRole('button', { name: 'New request', exact: true });
+          await newRequest.press('Enter');
+          const composer = page.getByRole('dialog', { name: 'New support request' });
+          await checkWidth(composer);
+          check(!await composer.getByLabel('Email address').isVisible(), 'Account fields start collapsed');
+          await composer.getByText('Contact details', { exact: false }).click();
+          check(await composer.getByLabel('Email address').inputValue() === email, 'Signed-in composer prefills the account email');
+          check(await page.getByText(/@tradebeast\.io/).count() === 0, 'Legacy emails are absent');
+          if (width === 390 && theme === 'light' && reducedMotion === 'reduce') {
+            await composer.getByLabel('Topic').selectOption('TECHNICAL');
+            await composer.getByText('Include the page you were on, what you expected, and what happened.').waitFor();
+            await composer.getByLabel('Subject').fill('Preview history');
+            await composer.getByLabel('Message', { exact: true }).fill('Test that the preview history updates.');
+          }
+          await page.keyboard.press('Escape');
+          await composer.waitFor({ state: 'hidden' });
+          await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'New request');
+          if (width === 390 && theme === 'light' && reducedMotion === 'reduce') {
+            await newRequest.press('Enter');
+            check(await composer.getByLabel('Subject').inputValue() === 'Preview history', 'Closing preserves the draft');
+            check(await composer.getByLabel('Topic').inputValue() === 'TECHNICAL', 'Closing preserves the topic');
+            await composer.getByRole('button', { name: 'Save request' }).click();
+            await composer.waitFor({ state: 'hidden' });
+            await page.getByRole('button', { name: /Preview history.*Saved/ }).waitFor();
+          }
+          await account.click();
+          await page.getByRole('menuitem', { name: 'Upgrade your plan' }).click();
+          await page.waitForURL(origin + '/#pricing');
+          await page.getByRole('link', { name: 'View current plan' }).waitFor();
+        }
+      }
+    }
+    await page.goto(origin + '/contact?plan=elite', { waitUntil: 'domcontentloaded' });
+    const composer = page.getByRole('dialog', { name: 'New support request' });
+    check(await composer.getByLabel('Topic').inputValue() === 'SUBSCRIPTION', 'Paid plan inquiry opens the subscription composer');
+    check(await composer.getByLabel('Subject').inputValue() === 'Question about Elite', 'Paid plan is prefilled');
+    await page.goto(origin + '/contact?dept=dev', { waitUntil: 'domcontentloaded' });
+    check(await composer.getByLabel('Topic').inputValue() === 'TECHNICAL', 'Developer inquiry opens the technical composer');
+    check(await composer.getByLabel('Topic').locator('option[value="DEV_TEAM"]').count() === 1, 'Developer topic remains available');
+    await page.goto(origin + '/profile', { waitUntil: 'domcontentloaded' });
+    const account = page.getByRole('button', { name: 'Account menu' });
+    await account.click();
+    await page.getByRole('menuitem', { name: /Notifications/ }).click();
+    await page.waitForURL(origin + '/notifications');
+    await page.getByRole('heading', { name: 'Notifications', exact: true }).waitFor();
+    await account.click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await page.waitForURL(origin + '/login');
+    return 'Pricing, launcher, contact and account actions passed across themes, viewports and motion preferences';
+  } finally {
+    await page.unroute(apiPattern);
+  }
+}

@@ -6,6 +6,7 @@ import { browserSessionId } from '../../../api/session-identity';
 import { Button } from '../../../components/workspace-ui/button';
 import { DialogHeading, WorkspaceDialog } from '../../../components/workspace-ui/dialog';
 import { useAuthStore } from '../../../state/useAuthStore';
+import { plans } from '../../account/plans';
 
 const creditsNumber = new Intl.NumberFormat();
 
@@ -14,28 +15,20 @@ function formatUtcDate(iso: string) {
 }
 
 function planAllowanceCopy(data: GlobalCredits) {
+  const credits = creditsNumber.format(data.includedCredits);
   if (data.plan === 'FREE') {
-    if (data.trialExpiresAt) {
-      const expired = new Date(data.trialExpiresAt).getTime() <= Date.now();
-      return expired
-        ? `Free plan includes 20 credits valid for 7 days. Your free credits expired on ${formatUtcDate(data.trialExpiresAt)} UTC.`
-        : `Free plan includes 20 credits, valid until ${formatUtcDate(data.trialExpiresAt)} UTC (7 days from signup).`;
-    }
-    return 'Free plan includes 20 credits, valid for 7 days from signup.';
+    const trial = `Explorer includes ${credits} credits for 7 days from signup.`;
+    if (!data.trialExpiresAt) return trial;
+    const expiration = formatUtcDate(data.trialExpiresAt);
+    const expired = new Date(data.trialExpiresAt).getTime() <= Date.now();
+    return trial + (expired ? ` Your trial credits expired on ${expiration} UTC.` : ` Your trial credits expire on ${expiration} UTC.`);
   }
-  if (data.plan === 'PREMIUM') {
-    return data.includedExpiresAt
-      ? `Premium plan includes 1,500 credits monthly. Next reset: ${formatUtcDate(data.includedExpiresAt)} UTC.`
-      : 'Premium plan includes 1,500 credits monthly.';
-  }
-  if (data.plan === 'STANDARD') {
-    return data.includedExpiresAt
-      ? `Standard plan includes 500 credits monthly. Next reset: ${formatUtcDate(data.includedExpiresAt)} UTC.`
-      : 'Standard plan includes 500 credits monthly.';
-  }
-  return data.includedExpiresAt
+  const cycle = data.includedExpiresAt
     ? `Monthly credits reset on ${formatUtcDate(data.includedExpiresAt)} UTC.`
     : null;
+  if (data.plan !== 'STANDARD' && data.plan !== 'PREMIUM') return cycle;
+  const allowance = `${plans[data.plan].name} includes ${credits} credits monthly.`;
+  return cycle ? allowance + ' ' + cycle : allowance;
 }
 
 export function CreditsDetails({ data, isError, onReload }: {

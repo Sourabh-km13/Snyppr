@@ -107,12 +107,12 @@ export default function TermsPage() {
 
                 <Section title="4. Subscription Tiers & Access">
                     <p>
-                        Snyprr.ai offers multiple subscription tiers (Free, Standard, Premium). Access to AI Analysis signals, detailed breakdowns,
+                        Snyprr.ai offers Explorer, Edge and Elite. Access to AI Analysis signals, detailed breakdowns,
                         and premium features is gated by subscription tier. Tier differences are clearly indicated within the platform.
                     </p>
                     <p>
-                        All paid plans include a 30-day free trial. You may cancel at any time before the trial ends without being charged.
-                        Refunds after the trial period are at Snyprr.ai's discretion. For refund questions,{' '}
+                        Explorer includes one free seven-day trial per new account. Edge and Elite are paid monthly plans.
+                        Refunds for paid subscriptions are at Snyprr.ai’s discretion. For refund questions,{' '}
                         <Link to="/contact-us" className="text-[var(--brand-primary)] underline">contact support</Link>.
                     </p>
                 </Section>

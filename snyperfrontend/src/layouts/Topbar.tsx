@@ -1,12 +1,13 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { Bell, CalendarDays, ChartNoAxesCombined, CandlestickChart, ChevronDown, LifeBuoy, LogOut, MessagesSquare, Moon, Newspaper, ShieldCheck, Sun, Video } from 'lucide-react';
+import { ArrowUpRight, Bell, CalendarDays, ChartNoAxesCombined, CandlestickChart, ChevronDown, LifeBuoy, LogOut, MessagesSquare, Moon, Newspaper, Settings, ShieldCheck, Sun, Video } from 'lucide-react';
 import { Logo } from '../components/ui/Logo';
 import { useAuthStore } from '../state/useAuthStore';
 import { useUIStore } from '../state/useUIStore';
 import { useNotifications } from '../hooks/useNotificationsQuery';
 import { Button } from '@/components/workspace-ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/workspace-ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/workspace-ui/dropdown-menu';
 import { CopilotCreditsControl } from '../features/ai-copilot/chat/CopilotCreditsControl';
+import { plans } from '../features/account/plans';
 
 const primaryLinks = [
   { label: 'Charts', compact: 'Charts', to: '/dashboard', adminTo: '/admin/charts', icon: CandlestickChart },
@@ -25,7 +26,7 @@ export function Topbar() {
   const toggleTheme = useUIStore(state => state.toggleTheme);
   const navigate = useNavigate();
   const admin = !!user?.adminAccess;
-  const tier = admin ? 'Admin' : (user?.subscriptionTier ?? 'FREE').toLowerCase().replace(/^./, letter => letter.toUpperCase());
+  const tier = admin ? 'Admin' : plans[user?.subscriptionTier ?? 'FREE'].name;
   const unread = useNotifications().data?.unreadCount ?? 0;
   const name = user?.name?.trim() || 'Your account';
   const initial = name.slice(0, 1).toUpperCase();
@@ -66,11 +67,18 @@ export function Topbar() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={9} collisionPadding={12} className="workspace-menu workspace-account-menu">
-              <DropdownMenuItem asChild className="workspace-account-heading"><NavLink to="/profile" end aria-label={`Your account, ${name}`}><span className="workspace-account-avatar" aria-hidden="true">{initial}</span><span><strong>{name}</strong><small>{user?.email ?? tier}</small></span></NavLink></DropdownMenuItem>
-              {!admin && <>
-                <DropdownMenuSeparator />
+              <DropdownMenuLabel className="workspace-account-heading">
+                <span className="workspace-account-avatar" aria-hidden="true">{initial}</span>
+                <span><strong>{name}</strong><small>{user?.email ?? tier}</small></span>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {!admin && (
                 <DropdownMenuItem asChild><NavLink to="/notifications" end><Bell size={17} strokeWidth={1.7} aria-hidden="true" />Notifications{unread > 0 && <small className="workspace-menu-meta workspace-menu-count">{unread > 99 ? '99+' : unread}<span className="sr-only"> unread</span></small>}</NavLink></DropdownMenuItem>
+              )}
+              <DropdownMenuItem asChild><NavLink to="/profile" end><Settings size={17} strokeWidth={1.7} aria-hidden="true" />Settings</NavLink></DropdownMenuItem>
+              {!admin && <>
                 <DropdownMenuItem asChild><NavLink to="/contact" end><LifeBuoy size={17} strokeWidth={1.7} aria-hidden="true" />Support</NavLink></DropdownMenuItem>
+                <DropdownMenuItem asChild><Link to="/#pricing"><ArrowUpRight size={17} strokeWidth={1.7} aria-hidden="true" />Upgrade your plan</Link></DropdownMenuItem>
               </>}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => { void logout().then(() => navigate('/login')); }}><LogOut size={17} strokeWidth={1.7} aria-hidden="true" />Sign out</DropdownMenuItem>

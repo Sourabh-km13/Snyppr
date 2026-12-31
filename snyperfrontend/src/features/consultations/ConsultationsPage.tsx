@@ -95,11 +95,11 @@ export default function ConsultationsPage() {
     {data && <>
       {data.active ? <ActiveConsultation record={data.active} zone={data.timeZone} /> :
         <section className="consult-panel consult-invitation" aria-labelledby="consult-invitation">
-          <div className="consult-masthead"><div className="consult-feature-icon"><MessageSquare aria-hidden="true" /></div><span className="consult-plan consult-premium">Premium</span></div>
+          <div className="consult-masthead"><div className="consult-feature-icon"><MessageSquare aria-hidden="true" /></div><span className="consult-plan consult-premium">Elite</span></div>
           <h2 id="consult-invitation">Make time for your questions</h2>
           <p className="consult-secondary">{data.eligible
             ? 'Talk through your questions about the platform, market research, or your trading workflow in a private Google Meet. The team will review your request, choose a time, and email you the details.'
-            : 'Premium includes private consultations about the platform, market research, and your trading workflow. Plan changes are managed by Snyprr support.'}</p>
+            : 'Elite includes private consultations about the platform, market research, and your trading workflow. Plan changes are managed by Snyprr support.'}</p>
           {data.eligible ? <form className="consult-form" onSubmit={submit} aria-busy={request.isPending}>
             <label htmlFor="consult-topic">What would you like to discuss? <span>Optional</span></label>
             <textarea id="consult-topic" maxLength={1000} rows={3} value={note} onChange={event => setNote(event.target.value)} placeholder="Share a topic to help the team prepare." />

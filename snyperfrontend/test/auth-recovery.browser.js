@@ -124,7 +124,7 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
     }
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Account menu' }).click();
-    await menu.getByRole('menuitem', { name: /Your account/ }).click();
+    await menu.getByRole('menuitem', { name: 'Settings' }).click();
     await page.getByRole('link', { name: 'Security', exact: true }).click();
     await page.getByRole('heading', { name: 'Security' }).waitFor();
     await verifyNoRecoveryLink();

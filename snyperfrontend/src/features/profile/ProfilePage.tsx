@@ -1,11 +1,12 @@
 import { ArrowUpRight, Check } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../state/useAuthStore';
+import { plans } from '../account/plans';
 
-const plans = {
-  FREE: { name: 'Free', note: 'Starter access with 20 credits valid for 7 days.' },
-  STANDARD: { name: 'Standard', note: '500 credits monthly for Find Setup checks and Co-pilot replies.' },
-  PREMIUM: { name: 'Premium', note: '1,500 credits monthly plus private consultations (100 credits each, up to 2/month).' },
+const planNotes = {
+  FREE: 'A one-time trial from signup.',
+  STANDARD: 'For Find Setup checks and Copilot replies.',
+  PREMIUM: 'Private consultations cost 100 credits each, with up to two per month.',
 } as const;
 
 // Signup only accepts 10-digit Indian mobile numbers; anything else is shown as stored.
@@ -39,7 +40,7 @@ export default function ProfilePage() {
       <aside className="profile-panel profile-plan" aria-labelledby="profile-plan">
         <h2 id="profile-plan">{admin ? 'Access' : 'Current plan'}</h2>
         <p className="profile-plan-name">{admin ? 'Admin' : plan.name}</p>
-        <p>{admin ? 'Your admin account has full platform access.' : plan.note}</p>
+        <p>{admin ? 'Your admin account has full platform access.' : `${plan.credits}. ${planNotes[user.subscriptionTier]}`}</p>
         {!admin && user.subscriptionTier !== 'PREMIUM' && (
           <Link to="/#pricing" className="profile-link">View pricing<ArrowUpRight size={16} aria-hidden="true" /></Link>
         )}
