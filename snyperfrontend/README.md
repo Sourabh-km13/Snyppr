@@ -20,7 +20,7 @@ The current subscription is shown in **Profile**. Search for **Subscriptions** i
 
 **Support** links to common help destinations and shows the current preview session’s request history. **New request** opens a composer with the signed-in account details available for review or editing. Closing the composer preserves the draft while the Support page stays open. A paid-plan or developer inquiry opens the composer with the topic preselected. Requests are saved to the in-memory preview until reload.
 
-Authentication routes share a split-screen layout with typing-responsive terrain. Narrow screens, reduced motion, and unavailable WebGL use the still image. Run `playwright-cli run-code --filename test/auth-layout.browser.js` in a signed-out local browser session to check form navigation and the artwork.
+On wide screens, sign-in and sign-up give equal space to the portraits on the left and the form on the right. On narrow screens, the tagline sits above the form and the portraits fade into the page background. Other authentication screens use typing-responsive terrain, with a still image on narrow screens, with reduced motion, or when WebGL is unavailable. Run `playwright-cli run-code --filename test/auth-layout.browser.js` in a signed-out local browser session to check form navigation and the artwork.
 
 Each account has a unique phone number. When signup rejects a number already in use, the form shows the error beside Contact Number and lets the user enter another number with the same email verification.
 

@@ -3,14 +3,17 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Logo } from '../components/ui/Logo';
 import { ThemeToggle } from '../components/ui/ThemeToggle';
 import { AnimatedAuthBackground } from '../features/auth/AnimatedAuthBackground';
+import instructor from '../features/landing/showcase/expert.webp';
+import student from '../features/landing/showcase/learner.webp';
 import './auth.css';
 
 export function AuthLayout() {
   const { pathname } = useLocation();
+  const showPortraits = /^\/(login|signup)\/?$/.test(pathname);
   const lastTypedAt = useRef(-Infinity);
 
   return (
-    <div className="auth-layout">
+    <div className={showPortraits ? 'auth-layout auth-layout--portraits' : 'auth-layout'}>
       <div className="auth-panel">
         <header className="auth-header">
           <Link to="/" aria-label="Snyprr.ai home">
@@ -35,7 +38,12 @@ export function AuthLayout() {
         </footer>
       </div>
       <aside className="auth-visual" aria-label="About Snyprr.ai">
-        <AnimatedAuthBackground lastTypedAt={lastTypedAt} />
+        {showPortraits ? (
+          <div className="auth-portraits" aria-hidden="true">
+            <img src={instructor} alt="" width={780} height={878} />
+            <img src={student} alt="" width={780} height={878} />
+          </div>
+        ) : <AnimatedAuthBackground lastTypedAt={lastTypedAt} />}
         <div className="auth-visual-copy">
           <p className="auth-visual-headline">Find your edge.<br /><span>Stay ahead.</span></p>
           <p className="auth-visual-description">One place for your market insights and alerts.</p>
