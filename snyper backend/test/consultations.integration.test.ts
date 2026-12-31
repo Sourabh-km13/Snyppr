@@ -152,16 +152,20 @@ test('consultations enforce access, calendar invariants, transitions and post-co
   const firstLimitedId = firstLimited.data.consultation.id as string;
   const firstLimitedStart = new Date(Date.now() + 25 * day);
   assert.equal((await action(firstLimitedId, 'schedule', booking(firstLimitedStart))).status, 200);
-  await db.update(consultations).set({ createdAt: new Date(Date.now() - 34 * 60_000), scheduledAt: new Date(Date.now() - 33 * 60_000),
-    startAt: new Date(Date.now() - 32 * 60_000), endAt: new Date(Date.now() - 2 * 60_000) }).where(eq(consultations.id, firstLimitedId));
+  const recentlyEndedMeeting = {
+    createdAt: sql`statement_timestamp() - interval '34 minutes'`,
+    scheduledAt: sql`statement_timestamp() - interval '33 minutes'`,
+    startAt: sql`statement_timestamp() - interval '32 minutes'`,
+    endAt: sql`statement_timestamp() - interval '2 minutes'`,
+  };
+  await db.update(consultations).set(recentlyEndedMeeting).where(eq(consultations.id, firstLimitedId));
   assert.equal((await action(firstLimitedId, 'complete')).status, 200);
   const secondLimited = await create(limited.token);
   assert.equal(secondLimited.status, 201);
   assert.equal((await readCredits(db, limited.id)).available, 1300);
   const secondLimitedId = secondLimited.data.consultation.id as string;
   assert.equal((await action(secondLimitedId, 'schedule', booking(new Date(Date.now() + 26 * day)))).status, 200);
-  await db.update(consultations).set({ createdAt: new Date(Date.now() - 34 * 60_000), scheduledAt: new Date(Date.now() - 33 * 60_000),
-    startAt: new Date(Date.now() - 32 * 60_000), endAt: new Date(Date.now() - 2 * 60_000) }).where(eq(consultations.id, secondLimitedId));
+  await db.update(consultations).set(recentlyEndedMeeting).where(eq(consultations.id, secondLimitedId));
   assert.equal((await action(secondLimitedId, 'complete')).status, 200);
   const thirdLimited = await create(limited.token);
   assert.equal(thirdLimited.status, 409);
@@ -187,8 +191,12 @@ test('consultations enforce access, calendar invariants, transitions and post-co
     assert.equal(result.data.consultation.endAt, new Date(+midnight + duration * 60_000).toISOString());
   }
 
-  await db.update(consultations).set({ createdAt: new Date(Date.now() - 3 * day), scheduledAt: new Date(Date.now() - 2 * day),
-    startAt: new Date(Date.now() - day), endAt: new Date(Date.now() - day + 30 * 60_000) }).where(eq(consultations.id, id));
+  await db.update(consultations).set({
+    createdAt: sql`statement_timestamp() - interval '3 days'`,
+    scheduledAt: sql`statement_timestamp() - interval '2 days'`,
+    startAt: sql`statement_timestamp() - interval '1 day'`,
+    endAt: sql`statement_timestamp() - interval '1 day' + interval '30 minutes'`,
+  }).where(eq(consultations.id, id));
   assert.deepEqual((await api(`${adminBase}?section=awaiting`, admin.token)).data.items.map((row: { id: string }) => row.id), [id]);
   const pendingReview = (await api(base, premium.token)).data;
   assert.equal(pendingReview.active, null);
