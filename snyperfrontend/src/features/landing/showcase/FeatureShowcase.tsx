@@ -152,7 +152,7 @@ export function FeatureShowcase({ missionRef }: { missionRef: RefObject<HTMLElem
       <div className="stage workspace" ref={stage} data-chapter={current.name}>
         <div className="copy">
           <div className="eyeline">
-            {chapter === 4 ? 'Premium · One-on-one consultation' : current.name}
+            {chapter === 4 ? 'Elite · One-on-one consultation' : current.name}
           </div>
           <div className="mask">
             {chapters.map((item, i) => (

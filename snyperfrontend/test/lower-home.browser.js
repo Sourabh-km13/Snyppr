@@ -1,6 +1,5 @@
-async page => {
+async (page, { root = 'http://127.0.0.1:5173' } = {}) => {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
-  const root = 'http://127.0.0.1:5173';
   await page.goto('about:blank');
   await page.goto(root + '/#pricing');
   await page.waitForFunction(() => {
@@ -11,7 +10,7 @@ async page => {
   await page.locator('#about').waitFor();
   await page.evaluate(() => document.fonts.ready);
   const faq = page.locator('.faq-row button');
-  check(await faq.count() === 6 && await page.locator('.faq-row [aria-expanded=true]').count() === 0, 'Collapsed FAQ rows');
+  check(await faq.count() === 5 && await page.locator('.faq-row [aria-expanded=true]').count() === 0, 'Collapsed FAQ rows');
   await faq.first().focus();
   await faq.first().press('Space');
   await faq.nth(1).press('Enter');
@@ -19,14 +18,13 @@ async page => {
   await faq.nth(1).click();
   await page.locator('.faq-row p').nth(1).waitFor({state:'hidden'});
   check(await page.locator('.faq-row p:visible').count() === 1, 'Pointer collapse');
-  const form = page.locator('.question-form');
-  for (const [label, value] of [['Name', 'Preview Tester'], ['Email', 'tester@example.test'], ['Contact Number', '0000000000'], ['Subject', 'Preview question'], ['Question', 'Where can I read about the platform?']]) {
-    await form.getByLabel(label).fill(value);
-  }
-  await form.getByRole('button', {name:'Send Question'}).click();
-  await form.getByText('Message sent!').waitFor();
-  await form.getByRole('button', {name:'Ask Another Question'}).click();
-  check(await form.getByLabel('Subject').inputValue() === '', 'Form reset');
+  const trial = page.getByRole('button', { name: 'Is there a free trial?' });
+  await trial.press('Enter');
+  await page.getByText(/one free seven-day Explorer trial with 20 credits/).waitFor();
+  check(await page.getByText('Is the platform live?', { exact: true }).count() === 0, 'Platform status question removed');
+  check(await page.locator('#help form').count() === 0, 'Contact does not duplicate the FAQ');
+  check(await page.locator('#help').getByRole('link', { name: 'Contact us' }).getAttribute('href') === '/contact-us', 'FAQ links to contact');
+  check(await page.getByRole('heading', { name: 'Ready to study smarter?' }).count() === 0, 'Duplicate pricing CTA removed');
 
   const testimonials = page.locator('#testimonials');
   const count = testimonials.locator('.quote-count');
@@ -36,6 +34,7 @@ async page => {
   const pause = testimonials.getByRole('button', { name: 'Pause testimonial rotation' });
   const resume = testimonials.getByRole('button', { name: 'Resume testimonial rotation' });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await testimonials.evaluate(section => section.scrollIntoView({ behavior: 'instant', block: 'center' }));
   await frontCard.hover();
   const hoveredCount = await count.innerText();
   await page.waitForTimeout(3200);
@@ -64,12 +63,6 @@ async page => {
   await page.waitForTimeout(3200);
   check(await count.innerText() === focusedCount, 'Reduced motion disables rotation');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  const monthly = page.getByRole('radio', {name:'Monthly'});
-  await monthly.focus();
-  await page.keyboard.down('ArrowRight');
-  await page.getByRole('radio', {name:/Yearly/, checked:true}).waitFor();
-  await page.keyboard.up('ArrowRight');
-
   for (const [width, height] of [[1440,900],[820,1180],[390,844]]) {
     await page.setViewportSize({width, height});
     for (const theme of ['neo-dark','neo-light']) {
@@ -160,23 +153,11 @@ async page => {
         check(await twitter.evaluate(el => el.matches(':focus')), 'Focusable footer social link');
         await page.locator('.footer-links a').first().focus();
         check(await page.locator('.footer-links a').first().getAttribute('href') === '#pricing', 'Footer pricing anchor');
-        for (const [cycle,prices] of [['Yearly','₹0|₹10,999|₹15,999'],['Monthly','₹0|₹999|₹1,499']]) {
-          await page.getByRole('radio',{name:new RegExp(cycle)}).click();
-          await page.getByRole('radio',{name:new RegExp(cycle), checked:true}).waitFor();
-          check((await page.locator('.plan-price').allTextContents()).join('|') === prices, 'Exact '+cycle+' prices');
-        }
-        if (width === 1440) {
-          const plan = page.locator('.comparison-plan').first();
-          await plan.hover();
-          await page.waitForTimeout(300);
-          const styles = await plan.evaluate(el => ({scale: getComputedStyle(el).scale, rotate: getComputedStyle(el).rotate}));
-          check(reducedMotion === 'reduce' ? styles.scale === 'none' && styles.rotate === 'none'
-            : Number(styles.scale) > 1 && styles.rotate !== 'none', 'Pricing hover and reduced motion '+JSON.stringify(styles));
-          await page.mouse.move(1, 1);
-          await page.waitForTimeout(300);
-        }
+        check((await page.locator('.comparison-plan h3').allTextContents()).join('|') === 'Explorer|Edge|Elite', 'Plan names');
+        check((await page.locator('.plan-price').allTextContents()).join('|') === '₹0|₹999|₹1,499', 'Exact prices');
+        check(!(await page.locator('#pricing').getByRole('radio').count()), 'Monthly plans and a single trial');
         const aligned = await page.locator('.comparison-plan').evaluateAll(plans =>
-          ['h3','.plan-price','ul','button'].every(selector => {
+          ['h3','.plan-price','ul','.plan-action'].every(selector => {
             const tops = plans.map(plan=>plan.querySelector(selector).getBoundingClientRect().top);
             return innerWidth <= 720 ? tops[0]<tops[1] && tops[1]<tops[2] : Math.max(...tops)-Math.min(...tops)<2;
           }));
@@ -184,9 +165,9 @@ async page => {
       }
     }
   }
-  for (let index=0; index<3; index++) {
-    await page.locator('.comparison-plan button').nth(index).click();
-    await page.waitForURL(root+'/signup');
+  for (const [label, path] of [['Start free trial', '/signup'], ['Ask about Edge', '/contact-us?plan=edge'], ['Ask about Elite', '/contact-us?plan=elite']]) {
+    await page.locator('#pricing').getByRole('link', { name: label }).click();
+    await page.waitForURL(root + path);
     await page.goBack();
     await page.locator('#pricing').waitFor();
   }
@@ -198,5 +179,5 @@ async page => {
   await page.goto(root + '/terms');
   await page.getByRole('link', {name:'contact support', exact:true}).click();
   await page.waitForURL(root + '/contact-us');
-  return 'Passed FAQ, preview form, testimonial rotation and wraparound, prices, guest CTAs, reversible handoff, retired routes and refund support navigation';
+  return 'Passed FAQ, testimonial rotation and wraparound, prices, guest CTAs, reversible handoff, retired routes and refund support navigation';
 }

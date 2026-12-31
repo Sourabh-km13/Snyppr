@@ -1,14 +1,11 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useRef, useState, useId } from 'react';
-import { ArrowRight, Menu, X, Check, Send, AlertCircle, UserRound } from 'lucide-react';
-import { Button } from '../../components/ui/Button';
-import { GlassCard } from '../../components/ui/GlassCard';
+import { ArrowRight, Menu, X, Check, UserRound } from 'lucide-react';
+import { Button } from '@/components/workspace-ui/button';
 import { ThemeToggle } from '../../components/ui/ThemeToggle';
-import { AnimatedTabs } from '@/components/motion/AnimatedTabs';
-import { SettleArticle } from '@/components/motion/SettleArticle';
 import { TestimonialsSection } from './TestimonialsSection';
 import './lower-home.css';
-import { submitContactMessage } from '../../preview/contact';
+import { explorerTrial, plans } from '../account/plans';
 
 // The chat engine and its classifier load as a separate chunk alongside, not inside, the landing bundle.
 const LandingChatbot = lazy(() => import('../../components/chatbot/LandingChatbot').then(module => ({ default: module.LandingChatbot })));
@@ -36,266 +33,59 @@ function FAQRow({ question, answer }: { question: string; answer: string }) {
 }
 
 function PricingSection() {
-  const navigate = useNavigate();
-  const { hash } = useLocation();
-  const sectionRef = useRef<HTMLElement>(null);
   const { currentUser, restoring } = useAuthStore();
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
-
-  useEffect(() => {
-    if (hash === '#pricing') sectionRef.current?.scrollIntoView();
-  }, [hash]);
-
-  // Define pricing tiers with Indian Rupee prices
-  const pricingTiers = [
-    {
-      id: 'free_trial',
-      name: '15-Day Free Trial',
-      description: 'Try the full platform for 15 days at zero cost',
-      badge: 'Free',
-      isPopular: false,
-      isFree: true,
-      priceMonthly: 0,
-      priceYearly: 0,
-      features: [
-        'Chart Analysis with Explanation',
-        'Access to Copilot / AI Assistant',
-        'Real-time Market Data',
-        'Historical Setup Outcomes',
-        'Community Access',
-      ],
-    },
-    {
-      id: 'standard',
-      name: 'Standard',
-      description: 'Perfect for individual traders learning market analysis',
-      badge: null,
-      isPopular: false,
-      priceMonthly: 999,
-      priceYearly: 10999,
-      features: [
-        'Chart Analysis with Explanation',
-        'Access to Copilot / AI Assistant',
-        'Real-time Market Data',
-        'Historical Setup Outcomes',
-        'Community Access',
-      ],
-    },
-    {
-      id: 'premium',
-      name: 'Premium',
-      description: 'Advanced features for serious traders',
-      badge: 'Most Popular',
-      isPopular: true,
-      priceMonthly: 1499,
-      priceYearly: 15999,
-      features: [
-        'Everything in Standard',
-        '1-on-1 Educational Slot Booking',
-        'Master Trader Sessions',
-        '24/7 Priority Support',
-        'Advanced AI Analytics',
-        'Custom Alerts & Notifications',
-        'Export & Download Reports',
-      ],
-    },
-  ];
 
   return (
-    <section id="pricing" ref={sectionRef} className="home-section">
+    <section id="pricing" className="home-section" aria-labelledby="pricing-title">
       <header className="section-heading">
         <div>
-          <h2>Simple, transparent pricing.</h2>
-          <p>Start with a 15-day free trial, full access, no credit card required.</p>
+          <h2 id="pricing-title">Compare plans.</h2>
+          <p>Start with one free seven-day Explorer trial. Compare monthly plans when you’re ready.</p>
         </div>
-        <AnimatedTabs<'monthly' | 'yearly'> kind="choice" variant="segmented" label="Billing cycle"
-          value={billingCycle} onValueChange={setBillingCycle}
-          items={[{ value: 'monthly', label: 'Monthly' }, { value: 'yearly', label: 'Yearly', count: 'Save up to 11%' }]} />
       </header>
       <div className="plan-comparison">
-        {pricingTiers.map((plan, order) => {
-          const yearly = billingCycle === 'yearly';
-          const price = yearly ? plan.priceYearly : plan.priceMonthly;
-          const discount = plan.isFree ? 0 : Math.round(100 * (1 - plan.priceYearly / (12 * plan.priceMonthly)));
+        {Object.entries(plans).map(([code, plan]) => {
+          const trial = code === 'FREE';
+          const current = currentUser?.subscriptionTier === code && !currentUser.adminAccess;
+          const contactPath = currentUser && !currentUser.adminAccess ? '/contact' : '/contact-us';
+          const action = currentUser?.adminAccess
+            ? { to: '/admin', label: 'Open dashboard' }
+            : current || (trial && currentUser)
+              ? { to: '/profile', label: 'View current plan' }
+              : trial
+                ? { to: '/signup', label: 'Start free trial' }
+                : { to: contactPath + '?plan=' + plan.name.toLowerCase(), label: 'Ask about ' + plan.name };
           return (
-            <SettleArticle className="comparison-plan" order={order} key={plan.id}>
+            <article className="comparison-plan" data-featured={code === 'STANDARD'} key={code}>
               <header>
                 <h3>{plan.name}</h3>
                 <p>{plan.description}</p>
-                {plan.badge && <small>{plan.badge}</small>}
               </header>
-              <div>
-                <p><strong className="plan-price">₹{price.toLocaleString('en-IN')}</strong> {plan.isFree ? 'for 15 days' : yearly ? '/ year' : '/ month'}</p>
-                <p className="plan-note">{plan.isFree ? 'No credit card required' : yearly ? 'Save ' + discount + '% · Billed annually' : '15-Day Free Trial (₹0 due today)'}</p>
+              <p className="plan-rate"><strong className="plan-price">{plan.price}</strong> <span>{plan.period}</span></p>
+              <div className="plan-action">
+                {restoring ? <Button variant="outline" disabled className="plan-button w-full">Checking account…</Button> : (
+                  <Button asChild variant={code === 'STANDARD' ? 'default' : 'outline'} className="plan-button w-full">
+                    <Link to={action.to}>
+                      {action.label}<ArrowRight className="action-arrow" aria-hidden="true" />
+                    </Link>
+                  </Button>
+                )}
               </div>
-              <ul>{plan.features.map(feature => <li key={feature}><Check size={15} aria-hidden="true" />{feature}</li>)}</ul>
-              <Button
-                variant={plan.isPopular ? 'primary' : 'outline'}
-                size="lg"
-                className="w-full"
-                disabled={restoring}
-                rightIcon={<ArrowRight size={16} className="action-arrow" aria-hidden="true" />}
-                onClick={() => navigate(currentUser?.adminAccess ? '/admin' : currentUser ? '/profile' : '/signup')}
-              >
-                {currentUser?.role === 'ADMIN' ? 'Open Dashboard' : currentUser ? 'View Current Plan' : plan.isFree ? 'Start Free Trial' : 'Buy Now'}
-              </Button>
-            </SettleArticle>
+              <ul aria-label={plan.name + ' benefits'}>
+                <li><Check size={16} aria-hidden="true" /><strong>{plan.credits}</strong></li>
+                {plan.features.map(feature => <li key={feature}><Check size={16} aria-hidden="true" />{feature}</li>)}
+              </ul>
+            </article>
           );
         })}
       </div>
-
-      <div className="mt-10 text-center max-w-2xl mx-auto">
-        <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-          All plans include full platform access during the trial period. Cancel anytime before trial ends — no charges.
-          Prices shown in Indian Rupees (₹). For other currencies or enterprise plans, <Link to="/contact-us" className="text-[var(--brand-primary)] hover:underline font-medium">contact us</Link>.
-        </p>
-      </div>
+      <p className="pricing-note">Prices are in Indian rupees. Online checkout is currently unavailable.</p>
     </section>
   );
 }
 
-// ── Inline query form for the Help Center section ────────────────────────────
-function QueryForm() {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [subject, setSubject] = useState('');
-  const [message, setMessage] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !email.trim() || !phone.trim() || !subject.trim() || !message.trim()) return;
-    if (!/^\d{10}$/.test(phone)) { setError('Contact number must be exactly 10 digits.'); return; }
-    setIsSubmitting(true);
-    setError('');
-
-    const result = await submitContactMessage({
-      name, email, phone, category: 'GENERAL', subject, message,
-      source: 'landing-help-center',
-    });
-
-    setIsSubmitting(false);
-
-    if (result.success) {
-      setSubmitted(true);
-      setName(''); setEmail(''); setPhone(''); setSubject(''); setMessage('');
-    } else {
-      setError(result.error ?? 'Something went wrong. Please try again.');
-    }
-  };
-
-  if (submitted) {
-    return (
-      <div className="text-center space-y-4 py-4">
-        <div className="w-14 h-14 rounded-full bg-[var(--color-success-bg)] text-[var(--color-success)] flex items-center justify-center mx-auto">
-          <Check className="w-7 h-7" />
-        </div>
-        <p className="text-sm font-semibold text-[var(--text-primary)]">Message sent!</p>
-        <p className="text-xs text-[var(--text-muted)] max-w-sm mx-auto">
-          Our support team has received your question and will respond to your email within 2 hours.
-        </p>
-        <Button variant="outline" size="sm" onClick={() => setSubmitted(false)}>
-          Ask Another Question
-        </Button>
-      </div>
-    );
-  }
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="grid sm:grid-cols-2 gap-4">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="help-name" className="text-xs font-medium text-[var(--text-secondary)]">Name <span className="text-[var(--color-danger)]">*</span></label>
-          <input id="help-name"
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Your name"
-            required
-            className="w-full bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2.5 placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)] transition-all"
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="help-email" className="text-xs font-medium text-[var(--text-secondary)]">Email <span className="text-[var(--color-danger)]">*</span></label>
-          <input id="help-email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-            required
-            className="w-full bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2.5 placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)] transition-all"
-          />
-        </div>
-      </div>
-      <div className="grid sm:grid-cols-2 gap-4">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="help-phone" className="text-xs font-medium text-[var(--text-secondary)]">Contact Number <span className="text-[var(--color-danger)]">*</span></label>
-          <input id="help-phone"
-            type="tel"
-            value={phone}
-            onChange={(e) => { setPhone(e.target.value.replace(/\D/g, '')); setError(''); }}
-            placeholder="10-digit mobile number"
-            required
-            maxLength={10}
-            className={`w-full bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] border rounded-xl px-3.5 py-2.5 placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)] transition-all ${phone.length > 0 && phone.length < 10 ? 'border-[var(--color-danger)]' : 'border-[var(--border-subtle)]'}`}
-          />
-          {phone.length > 0 && phone.length < 10 && (
-            <p className="text-[10px] text-[var(--color-danger)]">{phone.length}/10 digits entered</p>
-          )}
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="help-subject" className="text-xs font-medium text-[var(--text-secondary)]">Subject <span className="text-[var(--color-danger)]">*</span></label>
-          <input id="help-subject"
-            type="text"
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            placeholder="Brief subject"
-            required
-            className="w-full bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2.5 placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)] transition-all"
-          />
-        </div>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="help-message" className="text-xs font-medium text-[var(--text-secondary)]">Question</label>
-        <textarea id="help-message"
-          rows={4}
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          placeholder="Type your question here..."
-          required
-          minLength={1}
-          className="w-full bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-xl p-3.5 placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-primary)] resize-none transition-all"
-        />
-        {message.length > 0 && message.length < 10 && (
-          <p className="text-[10px] text-[var(--color-danger)]">Please enter at least 10 characters ({message.length}/10)</p>
-        )}
-      </div>
-      {error && (
-        <p className="text-xs text-[var(--color-danger)] flex items-center gap-1.5">
-          <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" /> {error}
-        </p>
-      )}
-      <div className="flex justify-end">
-        <Button
-          type="submit"
-          variant="primary"
-          size="md"
-          isLoading={isSubmitting}
-          leftIcon={<Send className="w-4 h-4" />}
-          disabled={!name.trim() || !email.trim() || phone.length !== 10 || !subject.trim() || (message.length > 0 && message.length < 10)}
-        >
-          Send Question
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 export default function LandingPage() {
-  const navigate = useNavigate();
+  const { hash } = useLocation();
   const { theme } = useUIStore();
   const missionRef = useRef<HTMLElement>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -303,6 +93,12 @@ export default function LandingPage() {
   const admin = useAuthStore(state => state.currentUser?.adminAccess);
   const restoring = useAuthStore(state => state.restoring);
   const showGuestActions = !restoring && !signedIn;
+
+  useEffect(() => {
+    if (hash === '#help' || hash === '#pricing') {
+      document.getElementById(hash.slice(1))?.scrollIntoView();
+    }
+  }, [hash]);
 
   return (
     <div className="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)] overflow-x-clip">
@@ -474,33 +270,14 @@ export default function LandingPage() {
               { q: 'Does Snyprr.ai execute trades?', a: 'No. Snyprr.ai does not execute trades, manage funds, or provide brokerage services. All execution decisions remain entirely yours. The platform is for study and educational tracking only.' },
               { q: 'How is a setup\'s history tracked?', a: 'Every setup is published with defined zones at the time of publication. Outcome declarations are made by our analyst desk and compared against market data. Historical track records reflect published setups only and do not guarantee future accuracy.' },
               { q: 'What markets are covered?', a: 'Currently Crypto (BTC, ETH, SOL, XRP) and Commodities (Gold, Silver). More instruments may be added as the platform grows.' },
-              { q: 'Is there a free trial?', a: 'Yes — all plans include a free trial period. Full access during the trial, cancel anytime before it ends. See Pricing for the current trial length.' },
-              { q: 'Is the platform live?', a: 'Yes, the platform is live. We continue to expand features and instruments. Nothing published on Snyprr.ai should be treated as financial advice.' },
+              { q: 'Is there a free trial?', a: explorerTrial },
             ].map(faq => <FAQRow key={faq.q} question={faq.q} answer={faq.a} />)}
           </div>
-          <div className="question-form">
-            <header><h3>Still have a question?</h3>
-              <p>Send us a message and our support team will get back to you within 2 hours.</p>
-            </header>
-            <QueryForm />
-          </div>
+          <Link to="/contact-us" className="home-link mt-5">Contact us <ArrowRight size={16} aria-hidden="true" /></Link>
         </section>
         <TestimonialsSection />
         <PricingSection />
       </div>
-
-      {/* ── CTA ── */}
-      {showGuestActions && <section className="px-6 py-20 text-center">
-        <GlassCard className="max-w-2xl mx-auto py-12 px-8">
-          <h2 className="text-3xl font-extrabold mb-3">Ready to study smarter?</h2>
-          <p className="text-[var(--text-muted)] mb-8">Join members who study structured analyst setups and track historical outcomes transparently. For educational purposes only.</p>
-          <div className="flex justify-center">
-            <Button variant="primary" size="lg" onClick={() => navigate('/signup')} rightIcon={<ArrowRight className="w-5 h-5" />}>
-              Create Free Account
-            </Button>
-          </div>
-        </GlassCard>
-      </section>}
 
       {/* ── Footer ── */}
       <footer id="community" className="border-t border-[var(--border-subtle)] px-8 py-10 text-center text-xs text-[var(--text-muted)] space-y-6">

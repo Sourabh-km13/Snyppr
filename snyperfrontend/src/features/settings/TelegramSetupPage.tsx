@@ -133,9 +133,9 @@ function TelegramSettings({ userId, sessionId }: { userId: string; sessionId: st
       <p className="account-lede">Get a private message when a trade setup is published.</p>
     </header>
     {status?.eligible === false ? <section aria-labelledby="telegram-premium" className="profile-panel">
-      <h2 id="telegram-premium">Premium feature</h2>
+      <h2 id="telegram-premium">Elite feature</h2>
       <div className="profile-body">
-        <p className="profile-note">Upgrade to Premium to connect Telegram and receive trade setup alerts.</p>
+        <p className="profile-note">Upgrade to Elite to connect Telegram and receive trade setup alerts.</p>
         <Link to="/#pricing" className="profile-link justify-self-start">View pricing</Link>
       </div>
     </section> : <section aria-labelledby="telegram-connection" className="profile-panel">

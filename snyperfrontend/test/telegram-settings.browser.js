@@ -59,7 +59,7 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
             await alerts.press('Space');
             await page.getByText('On. You can also send /stop to the bot to turn alerts off.', { exact: true }).waitFor();
           } else {
-            await page.getByRole('heading', { name: 'Premium feature' }).waitFor();
+            await page.getByRole('heading', { name: 'Elite feature' }).waitFor();
             if (await connect.count() || await page.getByRole('switch', { name: 'Setup alerts' }).count()) {
               throw new Error(plan + ' can see Telegram controls');
             }

@@ -31,7 +31,7 @@ export const chapters = [
     name: 'Consultation',
     title: 'Bring an expert in.',
     copy: 'Work through a chart and its AI analysis one-on-one with an expert, with time for the questions that matter to you.',
-    note: 'Premium consultation · Meetings take place on Google Meet',
+    note: 'Elite consultation · Meetings take place on Google Meet',
     at: 0.87,
   },
 ];
