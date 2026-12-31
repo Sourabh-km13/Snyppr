@@ -162,7 +162,7 @@ function CalendarWorkspace({ userId }: { userId: string }) {
                 minimum: preferences.minimum,
                 currencies: preferences.currencies,
               })}><SlidersHorizontal size={16} aria-hidden /> Filter</button>
-            {filterDraft && <form id="mc-calendar-filters" className="mc-filter-panel" aria-label="Calendar filters" onSubmit={event => {
+            {filterDraft && <form id="mc-calendar-filters" className="mc-filter-panel" aria-label="Calendar filters" tabIndex={-1} onSubmit={event => {
               event.preventDefault();
               setPreferences(current => ({ ...current, ...filterDraft }));
               setFilterDraft(null);

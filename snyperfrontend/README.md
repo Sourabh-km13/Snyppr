@@ -109,6 +109,8 @@ The Forecasts table and Today's releases on the News page link to each market ev
 
 Run `npm run test:calendar` with Node 24 for date, filter, status and session calculations.
 
+In **Filter**, click an impact option anywhere on its row or select a currency. The schedule updates when you click **Apply filters**. Press Escape or click outside to discard pending selections.
+
 ## Market news
 
 The signed-in Market news page uses the [market news API](../snyper%20backend/docs/NEWS.md) for the configured official economic and central-bank feeds. It features a recent policy release when available, with the remaining headlines grouped by day in the calendar's display time zone. The header counts today's loaded headlines for the selected filters. Headlines link to the original publisher, and readers can expand the latest 100 in groups of 40. Source and type filters persist for each account on this device. The page refreshes every minute while open and holds newly fetched headlines until the reader chooses to show them. Today's releases shows all impact levels from the opted-in Forex Factory forecast feed and linked official actuals when available, falling back to the official calendar when the forecast feed is unavailable.
