@@ -1308,6 +1308,54 @@
     "do saved examples move with me to another device",
     "is snyperr offered outside india"
   ],
+  "setup_credits": [
+    "will checking a pair spend credits if no trade setup comes back",
+    "how long does my initial credit allowance last",
+    "can i reopen a setup i already unlocked for free",
+    "does an empty find setup result still cost credits",
+    "what gets deducted when i run a setup check",
+    "does viewing the same unlocked trade use another three credits",
+    "what happens to my unused trial credits after a week",
+    "i checked the chart and it came back empty do i still get charged",
+    "how does the credit deduction on charts work",
+    "do i have to spend credits again on a setup from the archive that i unlocked"
+  ],
+  "telegram_setup": [
+    "walk me through linking the telegram bot",
+    "where in settings can i connect a telegram chat",
+    "i linked telegram but the setup notifications aren't coming through",
+    "which plan lets me connect to the telegram bot",
+    "where do i verify my chat for telegram notifications",
+    "can i link a private telegram chat to get notified about releases",
+    "how do i enable messages for newly published chart setups on telegram",
+    "what should i check if telegram setup notifications stopped",
+    "do i need elite to switch on telegram messages",
+    "where can i see whether my telegram chat is linked"
+  ],
+  "consultation_booking": [
+    "who can request a private meeting",
+    "where do i send a request for a one on one consultation",
+    "can i book a private call with the team on elite",
+    "is there a monthly limit on consultation requests",
+    "does the consultation cost a hundred credits",
+    "what happens after i submit a request for a consultation",
+    "do i get credits back if my session request gets rejected",
+    "how do i set up a private google meet through my plan",
+    "where can i see whether my consultation is scheduled",
+    "am i able to make a consultation request on edge"
+  ],
+  "plan_inquiry": [
+    "where can i send a question about upgrading",
+    "what is the process to switch from explorer to a paid subscription",
+    "where do i go to inquire about the elite subscription",
+    "i want to subscribe to edge but cannot find a payment form",
+    "is payment for the paid tiers available on the website",
+    "what is the next step if i want to purchase a subscription",
+    "where can i ask about moving to the paid version",
+    "can i pay for elite online yet",
+    "how do i reach the team about a paid plan",
+    "is there a contact form for subscription inquiries"
+  ],
   "none": [
     "write me a poem about the sea",
     "what's the weather tomorrow",

@@ -19,7 +19,7 @@ const CHAT_NAME = `Ask ${CHATBOT_BRAND}`;
 const STARTERS: Partial<Record<ChatbotIntentId, { label: string; detail: string }>> = {
   about: { label: 'What is Snyprr?', detail: 'What it does and who it’s for' },
   features: { label: 'What can Snyprr do?', detail: 'Charts, news, calendar, alerts and more' },
-  plans: { label: 'Compare plans', detail: 'Free, Standard, and Premium' },
+  plans: { label: 'Compare plans', detail: 'Explorer, Edge, and Elite' },
 };
 
 type PendingReply = ReturnType<typeof createChatbotPlayback> & { startsAt: number };

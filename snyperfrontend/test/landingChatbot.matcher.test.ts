@@ -47,6 +47,30 @@ test('compares plan access, trial terms and monthly prices', () => {
   assert.deepEqual(free.links, ['signup']);
 });
 
+test('gives actionable guidance on credits, Telegram, consultations, and paid plan inquiries', () => {
+  const questions = [
+    ['Will I spend credits if Find Setup finds nothing?', ['profile', 'dashboard'], /uses 3 credits, including when no setup is available/],
+    ['How can I link my Telegram chat for alerts?', ['telegram'], /On Elite, sign in and open Settings/],
+    ['Where do I book a one-on-one consultation?', ['consultations'], /request uses 100 credits/],
+    ['How can I pay for an Edge subscription?', ['public_contact'], /forms are previews/],
+  ] as const;
+  for (const [input, links, details] of questions) {
+    const reply = replyFor(matchLandingChatbot(input));
+    assert.deepEqual(reply.links, links, input);
+    assert.match(reply.text.join(' '), details, input);
+  }
+});
+
+test('keeps product evidence and the supported part of a mixed turn', () => {
+  assert.deepEqual(matchLandingChatbot('Open the dashboard preview').intents, ['dashboard']);
+  assert.equal(matchLandingChatbot('Can you open our payroll dashboard?').intents, undefined);
+  assert.deepEqual(matchLandingChatbot('Show me the AI Copilot preview').intents, ['copilot']);
+  assert.equal(matchLandingChatbot('Where do airplane copilots train?').intents, undefined);
+  const mixed = matchLandingChatbot('Where is my Snyprr profile? Open the car dashboard.');
+  assert.deepEqual(mixed.intents, ['view_profile']);
+  assert.deepEqual(mixed.declines, [{ reason: 'off_topic' }]);
+});
+
 test('finishes every reply 1.5 s after sending', () => {
   for (const text of ['Hello there', 'A longer reply. '.repeat(80)]) {
     const { delay, duration, reveal } = createChatbotPlayback(text);
@@ -195,7 +219,7 @@ test('returns deterministic, closed result data across repeated calls', () => {
 test('curated content has approved actions, current source paths, and consistent branding', () => {
   const router = readFileSync(new URL('../src/app/router/Router.tsx', import.meta.url), 'utf8');
   const routes = new Set(Array.from(router.matchAll(/\bpath: '([^']+)'/gu), ([, path]) => path));
-  const approvedPaths = ['/about', '/ai-copilot', '/calendar', '/dashboard', '/login', '/news', '/performance', '/profile', '/signup'];
+  const approvedPaths = ['/about', '/ai-copilot', '/calendar', '/consultations', '/contact-us', '/dashboard', '/login', '/news', '/performance', '/profile', '/settings/telegram', '/signup'];
   assert.deepEqual(Object.values(CHATBOT_LINKS).map(({ to }) => to).sort(), approvedPaths);
 
   const replies = [CHATBOT_WELCOME, CHATBOT_FALLBACK, ...Object.values(CHATBOT_KNOWLEDGE), ...Object.values(CHATBOT_UNSUPPORTED)];

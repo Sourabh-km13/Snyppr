@@ -12,6 +12,9 @@ export const CHATBOT_LINKS = {
   signup: { label: 'Create an account', to: '/signup' },
   sign_in: { label: 'Sign in', to: '/login' },
   profile: { label: 'Open Profile', to: '/profile' },
+  telegram: { label: 'Open Telegram settings', to: '/settings/telegram' },
+  consultations: { label: 'Open Consultations', to: '/consultations' },
+  public_contact: { label: 'Open Contact', to: '/contact-us' },
 } as const;
 
 export type ChatbotLinkId = keyof typeof CHATBOT_LINKS;
@@ -22,6 +25,7 @@ export type ChatbotIntentId =
   | 'signup' | 'signup_mobile' | 'signup_code' | 'sign_in' | 'sign_in_help'
   | 'password_reset' | 'reset_code_delivery' | 'reset_code_entry' | 'view_profile'
   | 'plans' | 'free_plan' | 'plan_details' | 'view_plan'
+  | 'setup_credits' | 'telegram_setup' | 'consultation_booking' | 'plan_inquiry'
   | 'greeting' | 'acknowledgment' | 'farewell';
 
 export type ChatbotUnsupportedReason =
@@ -113,7 +117,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     details: [
       'Charts and Performance: open trade setups to see their marked zones and reasoning, then review how closed setups played out.',
       'News and Calendar: follow headlines from the Fed, ECB and Bank of Canada, and check the economic calendar with forecasts and FX session hours.',
-      'AI Copilot and Telegram alerts: explore sample Copilot conversations and get a Telegram message when a new setup is published. Premium also includes private consultations.',
+      'AI Copilot and Telegram alerts: explore sample Copilot conversations. Elite includes Telegram setup alerts and private consultations.',
       'Everything is available from the signed-in workspace.',
     ],
     links: ['dashboard', 'news', 'calendar', 'copilot'],
@@ -193,7 +197,7 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
   signup: {
     question: 'How do I create an account?',
     text: 'Open Create an account and enter your email address. Enter the code from your inbox on the verification screen.',
-    details: ['Once your email is verified, enter your name, a 10-digit Indian mobile number, and a password to finish signup. Your account starts on Free.', 'If the code hasn’t arrived, check spam and use Resend when it’s available on the verification screen.'],
+    details: ['Once your email is verified, enter your name, a 10-digit Indian mobile number, and a password to finish signup. Your account starts on Explorer.', 'If the code hasn’t arrived, check spam and use Resend when it’s available on the verification screen.'],
     links: ['signup'],
     suggestions: ['signup_mobile', 'signup_code', 'sign_in'],
     topic: 'signup',
@@ -338,6 +342,50 @@ export const CHATBOT_KNOWLEDGE: Readonly<Record<ChatbotIntentId, ChatbotEntry>> 
     phrases: ['plan benefits', 'subscription cost', 'premium include', 'standard include', 'premium plan include', 'standard plan include', 'edge plan', 'elite plan'],
     tokenGroups: [['snyperr', 'cost'], ['snyperr', 'price'], ['trial', 'snyperr'], ['plan', 'cost'], ['plans', 'price'], ['trial', 'price']],
     sources: [AUTH_DECISIONS, PLAN_NAMES, SETUP_ACCESS, PROFILE, LANDING, ROUTES],
+  },
+  setup_credits: {
+    question: 'How do Find Setup credits and unlocks work?',
+    choice: 'Find Setup credits',
+    text: 'A completed Find Setup check uses 3 credits, including when no setup is available. If you unlock a setup, reopening that same unlock uses no extra credits.',
+    details: ['Explorer’s 20 trial credits expire 7 days after signup. Edge receives 500 monthly credits and Elite receives 1,500 monthly credits. Open Profile to check your allowance.'],
+    links: ['profile', 'dashboard'],
+    suggestions: ['view_plan', 'plan_details'],
+    topic: 'plans',
+    aliases: ['find setup credits', 'how many credits does find setup use', 'do i pay again to open an unlocked setup', 'when do explorer credits expire'],
+    sources: [AUTH_DECISIONS, PLAN_NAMES, DASHBOARD_SOURCE, ROUTES],
+  },
+  telegram_setup: {
+    question: 'How do I turn on Telegram setup alerts?',
+    choice: 'Set up Telegram alerts',
+    text: 'On Elite, sign in and open Settings → Telegram. Follow the instructions to link and verify a private Telegram chat, then enable Setup alerts.',
+    details: ['If alerts stop, check that Elite is active and Telegram still shows your chat as linked with Setup alerts enabled. Keep the verification code on the Telegram settings screen.'],
+    links: ['telegram'],
+    suggestions: ['plan_details', 'setup_credits'],
+    topic: 'product',
+    aliases: ['connect telegram', 'telegram settings', 'set up telegram alerts', 'why am i not receiving telegram alerts'],
+    sources: [PREVIEWS, 'snyper backend/docs/TRADE_SETUPS.md#telegram-setup-alerts', ROUTES],
+  },
+  consultation_booking: {
+    question: 'How do I request a consultation?',
+    choice: 'Request a consultation',
+    text: 'With an active Elite plan, open Consultations and submit a request. The team reviews the request and arranges a meeting time.',
+    details: ['A request uses 100 credits, with a limit of two per month. Credits are refunded if the request is rejected or cancelled. Check Consultations or Notifications for updates.'],
+    links: ['consultations'],
+    suggestions: ['plan_details', 'setup_credits'],
+    topic: 'product',
+    aliases: ['book a consultation', 'request a consultation', 'consultation booking', 'how many credits does a consultation use'],
+    sources: [AUTH_DECISIONS, 'snyperfrontend/docs/CONSULTATIONS.md', 'snyperfrontend/src/features/consultations/ConsultationsPage.tsx', ROUTES],
+  },
+  plan_inquiry: {
+    question: 'How can I ask about upgrading to Edge or Elite?',
+    choice: 'Ask about upgrading',
+    text: 'Online checkout is currently unavailable. The landing page’s pricing section opens a plan inquiry in Contact. If you’re signed in, you can also open Support from the account menu.',
+    details: ['The current contact forms are previews. A message you enter stays in the current page session.'],
+    links: ['public_contact'],
+    suggestions: ['plan_details', 'view_plan'],
+    topic: 'plans',
+    aliases: ['how do i upgrade my plan', 'how do i buy edge', 'how do i buy elite', 'paid plan inquiry', 'is there online checkout for elite'],
+    sources: [PREVIEWS, LANDING, 'snyperfrontend/src/features/contact/ContactForm.tsx', ROUTES],
   },
   view_plan: {
     question: 'Where can I view my plan?',
