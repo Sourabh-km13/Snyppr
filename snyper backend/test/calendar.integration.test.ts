@@ -21,7 +21,7 @@ import type { Release } from '../src/modules/calendar/catalogue.ts';
 import { isoDay, plusDays } from '../src/modules/calendar/dates.ts';
 import { UpstreamError } from '../src/modules/calendar/reader.ts';
 import { nextCalendarWake, startCalendar, syncDue } from '../src/modules/calendar/sync.service.ts';
-import { useTestDatabase } from './database-fixture.ts';
+import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
 const logger = pino({ level: 'silent' });
@@ -51,7 +51,7 @@ test('calendar reads use current session and plan, report outages and share one 
   async function createAccount(label: string, paid?: string, expired = false) {
     const email = label + '@example.test';
     const [account] = await db.insert(users).values({
-      email, fullName: label, phone: '+919876543210', roleCode: label === 'admin' ? 'ADMIN' : 'USER',
+      email, fullName: label, phone: nextTestPhone(), roleCode: label === 'admin' ? 'ADMIN' : 'USER',
       passwordHash, emailVerifiedAt: new Date(),
     }).returning();
     assert.ok(account);

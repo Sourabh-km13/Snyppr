@@ -13,7 +13,7 @@ import { findFeatureAccess } from '../src/modules/entitlements/entitlement.repos
 import { consultationFeature } from '../src/modules/consultations/consultation.constants.ts';
 import { listCalendarMeetings, readOwnedConsultation } from '../src/modules/consultations/consultation.repository.ts';
 import { seedConsultationDemo } from '../src/db/seeds/consultation-demo.seed.ts';
-import { useTestDatabase } from './database-fixture.ts';
+import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 
 const { db } = useTestDatabase();
 
@@ -21,7 +21,7 @@ function fixtureUser(email: string) {
   return {
     email,
     fullName: 'Integration Test',
-    phone: '+919876543210',
+    phone: nextTestPhone(),
     passwordHash: 'unusable-integration-fixture',
     emailVerifiedAt: new Date(),
   };
@@ -47,14 +47,15 @@ test('seeding preserves existing catalog values', async () => {
   assert.equal(free?.name, 'Free plan');
 });
 
-test('enforces unique canonical email and allows the same phone on multiple accounts', async () => {
+test('enforces unique canonical email and normalized phone across accounts', async () => {
   const first = fixtureUser('first@example.test');
   const second = fixtureUser('second@example.test');
   const accounts = await db.insert(users).values([first, second]).returning();
   assert.equal(accounts.length, 2);
-  assert.equal(accounts[0]?.phone, accounts[1]?.phone);
+  assert.notEqual(accounts[0]?.phone, accounts[1]?.phone);
   assert.equal(accounts[0]?.roleCode, 'USER');
-  await assert.rejects(db.insert(users).values(first), violates('users_email_unique'));
+  await assert.rejects(db.insert(users).values({ ...first, phone: nextTestPhone() }), violates('users_email_unique'));
+  await assert.rejects(db.insert(users).values({ ...first, email: 'duplicate-phone@example.test' }), violates('users_phone_unique'));
   await assert.rejects(
     db.insert(users).values(fixtureUser('FIRST@example.test')),
     violates('users_email_canonical'),

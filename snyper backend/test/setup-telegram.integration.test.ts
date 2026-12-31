@@ -22,7 +22,7 @@ import { createTelegramLinkService } from '../src/modules/trade-setups/setup-tel
 import type { SendOutcome, TelegramTransport } from '../src/modules/trade-setups/setup-telegram.transport.ts';
 import { maintainTelegram, startSetupTelegram } from '../src/modules/trade-setups/setup-telegram-worker.ts';
 import { createSetupService } from '../src/modules/trade-setups/setup.service.ts';
-import { useTestDatabase } from './database-fixture.ts';
+import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
 const config = readSetupTelegram({
@@ -45,7 +45,7 @@ async function addSession(userId: string) {
 async function account(roleCode = 'USER', planCode = 'PREMIUM') {
   const [user] = await db.insert(users).values({
     email: randomUUID() + '@example.test', fullName: 'Telegram fixture', roleCode,
-    phone: '+919876543210', passwordHash: '-', emailVerifiedAt: new Date(),
+    phone: nextTestPhone(), passwordHash: '-', emailVerifiedAt: new Date(),
   }).returning({ id: users.id });
   const endsAt = new Date(Date.now() + 60 * 60_000);
   if (planCode !== 'FREE') await db.insert(subscriptions).values({

@@ -31,14 +31,14 @@ import { startCopilotChatWorker } from '../src/modules/copilot/copilot-chat-work
 import { publicContext } from '../src/modules/copilot/copilot-public-context.ts';
 import { grantCredits, lockCreditAccount, readCredits, reserveCredit, resolveCredit } from '../src/modules/copilot/copilot-credits.ts';
 import { readConversation, readTurn, submitTurn } from '../src/modules/copilot/copilot-chat.service.ts';
-import { useTestDatabase } from './database-fixture.ts';
+import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
 const password = 'Co-pilot fixture password';
 
 async function createAccount(name: string) {
   const [account] = await db.insert(users).values({ email: `${name}@example.test`, fullName: name,
-    phone: '+919876543210', passwordHash: await hashPassword(password), emailVerifiedAt: new Date() }).returning();
+    phone: nextTestPhone(), passwordHash: await hashPassword(password), emailVerifiedAt: new Date() }).returning();
   assert.ok(account);
   return account;
 }

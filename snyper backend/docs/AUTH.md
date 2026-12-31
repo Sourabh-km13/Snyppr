@@ -14,7 +14,7 @@ Email/password authentication, first-time email OTP verification, mandatory full
 - 2026-12-11 — Signup requires full name, phone number, email, and password. Verify the email address with an OTP at registration. Phone verification is outside the confirmed requirements.
 - 2026-12-11 — Verify email ownership first. After email OTP verification, collect the full name, phone number, and password. Create the account only after signup is completed.
 - 2026-12-11 — Accept Indian mobile numbers only at signup. Use the existing 10-digit input and store the normalized number with the `+91` prefix.
-- 2026-12-11 — Phone numbers may be shared across accounts. Do not add a uniqueness constraint on the phone field. The verified email address identifies the account.
+- 2026-12-31 — Each normalized phone number may belong to one account. The verified email address still identifies the account.
 - 2026-12-11 — Store OTP challenges in PostgreSQL. Enforce expiration, limited attempts, and atomic one-time consumption. Expired challenges need a cleanup policy.
 - 2026-12-11 — Resend approved for transactional verification email. Sender domain and credentials are deployment configuration.
 - 2026-12-27 — Resend is the sole transactional email provider. Configure `AUTH_EMAIL_FROM` and `RESEND_API_KEY` in the backend environment.
@@ -73,7 +73,7 @@ After verification, the page shows the new-password fields. At completion, the A
 
 | Phase | Records and constraints |
 | --- | --- |
-| 1 · Implemented | `roles` and `plans` have stable, unique codes. `users` has a unique canonical email, full name, normalized `+91` phone, password hash, role foreign key, verification timestamp, account status, and timestamps. Phone numbers are non-unique. `subscriptions` references the user and plan and preserves its start time, scheduled and effective end times, and reason for early termination. Paid grants require an end time. |
+| 1 · Implemented | `roles` and `plans` have stable, unique codes. `users` has a unique canonical email, full name, unique normalized `+91` phone, password hash, role foreign key, verification timestamp, account status, and timestamps. `subscriptions` references the user and plan and preserves its start time, scheduled and effective end times, and reason for early termination. Paid grants require an end time. |
 | 2 · Implemented | `otp_challenges` has a purpose, canonical email, code HMAC, attempt count, expiry, and terminal timestamp. A partial unique index permits one current challenge per email and purpose. Reset challenges reference the existing user. `signup_grants` has a unique hash, verified email, verification time, expiry, and consumption timestamp. `otp_rate_events` stores separately indexed, HMAC-keyed send and failure events for rolling windows. |
 | 3 · Implemented | `sessions` references its user and stores the unique SHA-256 hash of the current refresh token, creation time, fixed expiry, last refresh time, and revocation time. A partial user index supports logout-all and password reset. An expiry index supports the periodic cleanup, which deletes expired rows. Revoked rows are kept until their original expiry. |
 | 4 · Implemented | `features` uses a stable key as its primary key. `plan_features` requires a registered plan and feature, an explicit enabled flag, and a unique plan/feature pair enforced by a composite primary key. |
@@ -95,7 +95,7 @@ Loopback development with the local Docker database gives additional outcomes to
 | --- | --- | --- |
 | `POST /auth/signup` | Public, `{ email }` | `202` with a generic acknowledgement |
 | `POST /auth/verify-email` | CSRF checks and `{ email, code }` | `204` and a signup grant cookie |
-| `POST /auth/complete-signup` | Signup grant cookie, CSRF checks, and `{ fullName, phone, password }` | `201` with `{ id, accessToken, expiresIn: 900 }`, a refresh cookie, and a cleared grant cookie |
+| `POST /auth/complete-signup` | Signup grant cookie, CSRF checks, and `{ fullName, phone, password }` | `201` with `{ id, accessToken, expiresIn: 900 }`, a refresh cookie, and a cleared grant cookie. `409 PHONE_ALREADY_IN_USE` if another account has the number. The signup grant remains usable until its original expiry. |
 | `POST /auth/forgot-password` | Public, `{ email }` | `202` with a generic acknowledgement |
 | `POST /auth/forgot-password/verify` | CSRF checks and `{ email, code }` | `204` and an HttpOnly recovery grant cookie |
 | `POST /auth/forgot-password/complete` | Recovery grant cookie, CSRF checks, and `{ email, newPassword }` | `204` after consuming the grant and revoking all sessions |
@@ -235,7 +235,7 @@ Phase 0 documented the design and received approval to begin Phase 1.
 - The Express API runs on Node.js 24 and uses TypeScript and Drizzle with the PostgreSQL driver. `GET /health` checks database connectivity and returns `200` with `{"status":"ok"}` or `503` with `{"status":"unavailable"}`. Request logs contain a server-generated request ID, method, route pattern, status, and duration.
 - `0000_foundation.sql` creates the role, plan, user, and subscription tables. `0001_subscription_overlap.sql` adds `btree_gist` and the per-user exclusion constraint. The setup workflow uses committed SQL with `db:migrate` and independent, rerunnable reference data with `db:seed`. See the [setup README](../README.md) for configuration names and commands.
 - Verified locally on PostgreSQL 17 in Docker. `npm run typecheck`, `npm run build`, `npm test` (7 tests), and `npm run test:integration` (5 tests) passed. The CLI migration applied to the fresh disposable database and `db:seed` succeeded twice. The compiled server returned HTTP `200` from `/health` against PostgreSQL.
-- Tests verified a fresh schema and seed, unchanged catalog values on reruns, duplicate email rejection, shared phone support, paid expiry, adjacent subscription terms, rejection of overlapping grants including concurrent inserts, configuration validation, and request logging that excludes credentials and other request content.
+- Tests verify a fresh schema and seed, unchanged catalog values on reruns, duplicate email and phone rejection, paid expiry, adjacent subscription terms, rejection of overlapping grants including concurrent inserts, configuration validation, and request logging that excludes credentials and other request content.
 
 ### Phase 2 · Authentication
 
@@ -276,7 +276,7 @@ Phase 0 documented the design and received approval to begin Phase 1.
 
 | Phase | Scope and acceptance criteria |
 | --- | --- |
-| 1 · Foundation | Under `snyper backend`, add the package manifest and lockfile, TypeScript and test configuration, local Docker PostgreSQL setup, environment validation and redacted request logging, a health endpoint, `src/db` schema and seed code, committed Drizzle migrations, and a setup README. Apply migrations to a fresh local database and rerun the seed twice with exactly USER, ADMIN, FREE, STANDARD, and PREMIUM catalog records. Verify duplicate emails fail, duplicate phones work, paid grants require expiry, overlapping subscriptions fail, and invalid configuration fails at startup. Run type checking, build, and tests. |
+| 1 · Foundation | Under `snyper backend`, add the package manifest and lockfile, TypeScript and test configuration, local Docker PostgreSQL setup, environment validation and redacted request logging, a health endpoint, `src/db` schema and seed code, committed Drizzle migrations, and a setup README. Apply migrations to a fresh local database and rerun the seed twice with exactly USER, ADMIN, FREE, STANDARD, and PREMIUM catalog records. Verify duplicate emails and phone numbers fail, paid grants require expiry, overlapping subscriptions fail, and invalid configuration fails at startup. Run type checking, build, and tests. |
 | 2 · Authentication | Build email-first signup, OTP delivery and verification, signup completion, credential verification, and the password recovery flow. Test expired and replayed credentials, resends and rate limits, duplicate and concurrent signup completion, atomic FREE assignment, and generic public responses. Complete recovery's session-revocation integration when sessions are added in Phase 3. |
 | 3 · Sessions | Add access JWTs, refresh rotation, CSRF checks, logout, logout-all, and protected account lookup. Test concurrent refresh, reset/session races, revoked and expired sessions, suspended accounts, and missing or mismatched origins. |
 | 4 · Authorization | Enforce ADMIN role, ownership, and approved binary plan mappings. Test the plan matrix, expiry and revocation fallback, missing mappings, and cross-user access. |

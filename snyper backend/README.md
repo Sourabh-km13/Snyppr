@@ -39,6 +39,15 @@ Before deploying the Co-pilot continuity update, run `npm run db:migrate` agains
 
 For a schema change, update the corresponding table file under `src/db/schemas/` and run `npm run db:generate -- --name=describe_change`. Review the generated SQL and include it with the Drizzle metadata when committing the change. Apply committed migrations with `npm run db:migrate`. The custom overlap migration uses PostgreSQL's `btree_gist` extension. The database migration account needs permission to install it. [Drizzle migrations](https://orm.drizzle.team/docs/migrations)
 
+Migration `0033_unique_user_phone` requires one account per normalized phone number. Before applying it to an existing database, count duplicate groups without printing phone numbers.
+
+```sql
+SELECT count(*) AS duplicate_phone_groups
+FROM (SELECT phone FROM users GROUP BY phone HAVING count(*) > 1) AS duplicates;
+```
+
+If the count is above zero, have an authorized operator resolve the affected account records before retrying. The migration aborts on duplicates and preserves account data. The updated backend can run before the migration. Once the constraint is active, its signup handler returns `PHONE_ALREADY_IN_USE` so the user can correct the number with the same email verification grant.
+
 `npm run db:seed` inserts missing roles, plans and reference features. The `economic_calendar` and `market_news` features are enabled for FREE, STANDARD and PREMIUM. `ONE_ON_ONE_CONSULTATION` is enabled for PREMIUM. The seed preserves existing catalog values and can be rerun. See [Consultation API and operations](docs/CONSULTATIONS.md).
 
 Use `npm run admin:provision -- --create` from a local operator shell to create the first hosted administrator directly in PostgreSQL. It prints the account ID for backend configuration. The hosted administrator signs in with email and password at `/login` and can manage users and subscriptions under **Dashboard → Users**. [Administrator setup](docs/AUTH.md#hosted-administrator)

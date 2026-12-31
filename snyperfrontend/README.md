@@ -20,6 +20,8 @@ The current subscription is shown in **Profile**. Search for **Subscriptions** i
 
 Authentication routes share a split-screen layout with typing-responsive terrain. Narrow screens, reduced motion, and unavailable WebGL use the still image. Run `playwright-cli run-code --filename test/auth-layout.browser.js` in a signed-out local browser session to check form navigation and the artwork.
 
+Each account has a unique phone number. When signup rejects a number already in use, the form shows the error beside Contact Number and lets the user enter another number with the same email verification.
+
 Start password recovery by choosing **Forgot password?** on the sign-in page. The Security settings page manages signed-in devices. Older `/forgot-password` bookmarks lead to sign-in.
 
 Run `playwright-cli run-code --filename test/auth-recovery.browser.js` to check signup, the account menu, Security settings, and the complete sign-in recovery flow with browser-local API fixtures.

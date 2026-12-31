@@ -19,13 +19,17 @@ import { createSessionService } from '../src/modules/auth/services/session.servi
 import { subscriptions } from '../src/db/schemas/subscriptions.schema.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
 import { createUsersRouter } from '../src/modules/users/users.routes.ts';
-import { useTestDatabase } from './database-fixture.ts';
+import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
 const origin = 'https://app.example.test';
 const ip = '192.0.2.10';
 const logger = pino({ level: 'silent' });
-const signupInput = { fullName: 'Auth Test', phone: '+919876543210', password: 'Auth password 12' };
+const signupPassword = 'Auth password 12';
+
+function signupInput() {
+  return { fullName: 'Auth Test', phone: nextTestPhone(), password: signupPassword };
+}
 
 function setup(mailer?: OtpMailer, afterSessionCreated?: () => void) {
   const sent: Parameters<OtpMailer['send']>[0][] = [];
@@ -124,7 +128,8 @@ test('HTTP signup creates one FREE account and a usable session from a single Ht
   assert.notEqual(grant?.tokenHash, token);
   assert.equal((await post('verify-email', proof, headers)).status, 400);
 
-  const form = { ...signupInput, phone: '9876543210' };
+  const input = signupInput();
+  const form = { ...input, phone: input.phone.slice(3) };
   assert.equal((await post('complete-signup', form, { Cookie: pair })).status, 403);
   assert.equal((await post('complete-signup', form, headers)).status, 401);
   assert.equal((await post('complete-signup', { ...form, email: 'someone@example.test' }, { ...headers, Cookie: pair })).status, 400);
@@ -155,7 +160,7 @@ test('HTTP signup creates one FREE account and a usable session from a single Ht
   assert.equal(restored.status, 200);
   assert.ok((await restored.json()).accessToken);
   assert.equal(user.roleCode, 'USER');
-  assert.equal(user.phone, signupInput.phone);
+  assert.equal(user.phone, input.phone);
   assert.match(user.passwordHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
   const grants = await db.select().from(subscriptions).where(eq(subscriptions.userId, user.id));
   assert.deepEqual(grants.map(({ planCode }) => planCode), ['FREE']);
@@ -180,6 +185,41 @@ test('HTTP signup creates one FREE account and a usable session from a single Ht
   assert.equal((await db.select().from(subscriptions).where(eq(subscriptions.userId, user.id))).length, 1);
 });
 
+test('concurrent verified signups can only claim a phone once and the losing grant can retry', async (t) => {
+  const state = setup();
+  const { post } = await listen(t, state);
+  const headers = { Origin: origin, 'X-Snyper-Request': '1' };
+  const emails = ['phone-one@example.test', 'phone-two@example.test'];
+  const cookies = [];
+  for (const email of emails) {
+    await state.auth.requestCode('SIGNUP', email, ip);
+    const verified = await post('verify-email', { email, code: state.lastCode() }, headers);
+    assert.equal(verified.status, 204);
+    const cookie = verified.headers.getSetCookie()[0]?.split(';')[0];
+    assert.ok(cookie);
+    cookies.push(cookie);
+  }
+
+  const input = signupInput();
+  const form = { ...input, phone: input.phone.slice(3) };
+  const results = await Promise.all(cookies.map(Cookie => post('complete-signup', form, { ...headers, Cookie })));
+  assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
+  const loser = results.findIndex(result => result.status === 409);
+  assert.deepEqual(await results[loser]!.json(), { error: { code: 'PHONE_ALREADY_IN_USE', message: 'Phone number already in use.' } });
+  assert.equal(results[loser]!.headers.get('set-cookie'), null);
+  await expectAuthError(await post('complete-signup', form, headers), 401, 'INVALID_SIGNUP_GRANT');
+  const [winner] = await db.select({ email: users.email }).from(users).where(eq(users.phone, input.phone));
+  assert.equal(winner?.email, emails[1 - loser]);
+  const [unusedGrant] = await db.select().from(signupGrants).where(eq(signupGrants.email, emails[loser]!));
+  assert.equal(unusedGrant?.consumedAt, null);
+
+  const newPhone = nextTestPhone();
+  const retried = await post('complete-signup', { ...form, phone: newPhone.slice(3) }, { ...headers, Cookie: cookies[loser]! });
+  assert.equal(retried.status, 201);
+  const [retriedUser] = await db.select({ email: users.email }).from(users).where(eq(users.phone, newPhone));
+  assert.equal(retriedUser?.email, emails[loser]);
+});
+
 test('a session failure rolls back signup and the same grant can be retried', async () => {
   let fail = true;
   const state = setup(undefined, () => {
@@ -189,13 +229,14 @@ test('a session failure rolls back signup and the same grant can be retried', as
   await state.auth.requestCode('SIGNUP', email, ip);
   const grant = await state.auth.verifyEmail(email, state.lastCode(), ip);
 
-  await assert.rejects(state.auth.completeSignup(grant, signupInput), /Session creation failed/);
+  const input = signupInput();
+  await assert.rejects(state.auth.completeSignup(grant, input), /Session creation failed/);
   assert.equal((await db.select().from(users).where(eq(users.email, email))).length, 0);
   const [record] = await db.select().from(signupGrants).where(eq(signupGrants.email, email));
   assert.equal(record?.consumedAt, null);
 
   fail = false;
-  const { id, tokens } = await state.auth.completeSignup(grant, signupInput);
+  const { id, tokens } = await state.auth.completeSignup(grant, input);
   assert.equal((await state.sessions.authenticate(tokens.accessToken)).userId, id);
   assert.equal((await db.select().from(sessionRows).where(eq(sessionRows.userId, id))).length, 1);
 });
@@ -217,7 +258,7 @@ test('resend invalidates the old code and expired codes and signup grants cannot
   await state.auth.requestCode('SIGNUP', email, ip);
   const grant = await state.auth.verifyEmail(email, state.lastCode(), ip);
   state.move(10);
-  await assert.rejects(state.auth.completeSignup(grant, signupInput), policyError(401, 'INVALID_SIGNUP_GRANT'));
+  await assert.rejects(state.auth.completeSignup(grant, signupInput()), policyError(401, 'INVALID_SIGNUP_GRANT'));
 });
 
 test('failed attempts survive resends and both purposes share the IP send budget', async () => {
@@ -257,8 +298,8 @@ test('two verified grants for the same email cannot create duplicate accounts', 
   await state.auth.requestCode('SIGNUP', email, ip);
   const second = await state.auth.verifyEmail(email, state.lastCode(), ip);
   const results = await Promise.allSettled([
-    state.auth.completeSignup(first, signupInput),
-    state.auth.completeSignup(second, signupInput),
+    state.auth.completeSignup(first, signupInput()),
+    state.auth.completeSignup(second, signupInput()),
   ]);
   assert.equal(results.filter((entry) => entry.status === 'fulfilled').length, 1);
   const records = await db.select().from(signupGrants).where(eq(signupGrants.email, email));
@@ -274,14 +315,14 @@ test('browser recovery reports unregistered email and requires a single-use gran
   const signupCode = state.lastCode();
   await assert.rejects(state.auth.verifyRecoveryCode(email, signupCode, ip), policyError(400, 'INVALID_CODE'));
   const grant = await state.auth.verifyEmail(email, signupCode, ip);
-  await state.auth.completeSignup(grant, signupInput);
+  await state.auth.completeSignup(grant, signupInput());
   const otherEmail = 'other-recovery@example.test';
   await state.auth.requestCode('SIGNUP', otherEmail, ip);
   const otherGrant = await state.auth.verifyEmail(otherEmail, state.lastCode(), ip);
-  const other = await state.auth.completeSignup(otherGrant, signupInput);
+  const other = await state.auth.completeSignup(otherGrant, signupInput());
   const csrf = { Origin: origin, 'X-Snyper-Request': '1' };
   const signin = (password: string) => post('signin', { email, password }, csrf);
-  assert.equal((await signin(signupInput.password)).status, 200);
+  assert.equal((await signin(signupPassword)).status, 200);
   const unknownAddress = 'unknown@example.test';
   const unknown = await post('forgot-password', { email: unknownAddress }, csrf);
   assert.equal(unknown.status, 404);
@@ -319,14 +360,14 @@ test('browser recovery reports unregistered email and requires a single-use gran
   assert.equal((await post('forgot-password/complete', form, { Cookie: recoveryHeaders.Cookie })).status, 403);
   assert.equal((await complete({ ...form, email: otherEmail })).status, 401);
   assert.equal((await complete({ ...form, newPassword: 'lowercaseonly' })).status, 400);
-  assert.equal((await signin(signupInput.password)).status, 200);
+  assert.equal((await signin(signupPassword)).status, 200);
   const results = await Promise.all([complete(), complete()]);
   assert.deepEqual(results.map(({ status }) => status).sort(), [204, 401]);
   assert.equal((await complete()).status, 401);
-  assert.equal((await signin(signupInput.password)).status, 401);
+  assert.equal((await signin(signupPassword)).status, 401);
   assert.equal((await signin(newPassword)).status, 200);
   assert.equal((await state.sessions.authenticate(other.tokens.accessToken)).userId, other.id);
-  assert.equal((await post('signin', { email: otherEmail, password: signupInput.password },
+  assert.equal((await post('signin', { email: otherEmail, password: signupPassword },
     { Origin: origin, 'X-Snyper-Request': '1' })).status, 200);
 });
 
@@ -342,7 +383,7 @@ test('browser recovery acknowledges ineligible accounts without issuing a challe
   ] as const) {
     await state.auth.requestCode('SIGNUP', account.email, ip);
     const grant = await state.auth.verifyEmail(account.email, state.lastCode(), ip);
-    const user = await state.auth.completeSignup(grant, signupInput);
+    const user = await state.auth.completeSignup(grant, signupInput());
     await db.update(users).set({ status: account.status, roleCode: account.roleCode }).where(eq(users.id, user.id));
 
     const deliveriesBefore = state.sent.length;
@@ -401,7 +442,7 @@ test('local OTP requests report mail acceptance, account eligibility, invalid co
   assert.equal(proof.status, 204);
   const cookie = proof.headers.getSetCookie()[0]?.split(';')[0];
   assert.ok(cookie);
-  const completed = await post('complete-signup', { fullName: 'Local Auth', phone: '9876543210', password: signupInput.password },
+  const completed = await post('complete-signup', { fullName: 'Local Auth', phone: nextTestPhone().slice(3), password: signupPassword },
     { ...headers, Cookie: cookie });
   assert.equal(completed.status, 201);
   state.move(1);

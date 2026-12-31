@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, AlertCircle, CheckCircle2, Lock, User, Phone } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
@@ -39,6 +39,7 @@ export default function SignupPage() {
 function SignupDetailsForm() {
   const navigate = useNavigate();
   const [authError, setAuthError] = useState('');
+  const phoneInput = useRef<HTMLInputElement>(null);
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -82,6 +83,9 @@ function SignupDetailsForm() {
     } catch (error) {
       if (error instanceof ApiError && error.code === 'INVALID_SIGNUP_GRANT') {
         navigate('/signup', { replace: true, state: { notice: 'Verify your email again to finish signup.' } });
+      } else if (error instanceof ApiError && error.code === 'PHONE_ALREADY_IN_USE') {
+        setErrors(previous => ({ ...previous, phone: error.message }));
+        phoneInput.current?.focus();
       } else setAuthError((error as Error).message);
     } finally {
       setSubmitting(false);
@@ -128,11 +132,12 @@ function SignupDetailsForm() {
           </label>
           <div className="relative">
             <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
-            <input id="signup-phone" type="tel" value={phone} onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); setErrors(p => ({ ...p, phone: '' })); }}
+            <input ref={phoneInput} id="signup-phone" type="tel" value={phone} readOnly={submitting} onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); setErrors(p => ({ ...p, phone: '' })); }}
               aria-label="Indian mobile number" placeholder="10-digit mobile number" autoComplete="tel" maxLength={10}
+              aria-invalid={Boolean(errors.phone)} aria-describedby={errors.phone ? 'signup-phone-error' : undefined}
               className={`w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-secondary)] border text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-primary)] transition-all ${errors.phone ? 'border-[var(--color-danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--brand-primary)]'}`} />
           </div>
-          {errors.phone && <p className="text-xs text-[var(--color-danger)] flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.phone}</p>}
+          {errors.phone && <p id="signup-phone-error" role="alert" className="text-xs text-destructive flex items-center gap-1"><AlertCircle className="w-3 h-3" aria-hidden="true" />{errors.phone}</p>}
         </div>
 
         {/* Password */}

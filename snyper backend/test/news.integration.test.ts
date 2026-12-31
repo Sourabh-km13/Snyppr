@@ -14,7 +14,7 @@ import type { NewsItem } from '../src/modules/news/news.parser.ts';
 import { claimFeed, finishFeed, saveItems, trimNews } from '../src/modules/news/news.repository.ts';
 import { createNewsRouter } from '../src/modules/news/news.routes.ts';
 import { syncNewsDue } from '../src/modules/news/news.sync.service.ts';
-import { useTestDatabase } from './database-fixture.ts';
+import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
 const logger = pino({ level: 'silent' });
@@ -51,7 +51,7 @@ test('news routes enforce access and use the latest bounded snapshot', async (t)
   const password = 'News test password';
   const email = 'news-reader@example.test';
   await db.insert(users).values({
-    email, fullName: 'News Reader', phone: '+919876543210',
+    email, fullName: 'News Reader', phone: nextTestPhone(),
     passwordHash: await hashPassword(password), emailVerifiedAt: new Date(),
   });
   const result = await sessions.signIn(email, password, '192.0.2.11');

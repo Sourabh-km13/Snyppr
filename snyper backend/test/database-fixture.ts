@@ -8,6 +8,12 @@ import { readDatabaseUrl } from '../src/config.ts';
 import { createDatabase } from '../src/db/client.ts';
 import { seedCatalogs } from '../src/db/seeds/catalog.seed.ts';
 
+let phoneSequence = 0;
+
+export function nextTestPhone() {
+  return '+916000' + String(++phoneSequence).padStart(6, '0');
+}
+
 export function useTestDatabase() {
   loadEnvironment({ quiet: true });
   const url = new URL(readDatabaseUrl(process.env.TEST_DATABASE_URL, 'TEST_DATABASE_URL'));

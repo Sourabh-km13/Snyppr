@@ -16,7 +16,7 @@ import { developmentAdmin, seedDevelopmentAdmin } from '../src/db/seeds/developm
 import { subscriptions } from '../src/db/schemas/subscriptions.schema.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
 import { createUsersRouter } from '../src/modules/users/users.routes.ts';
-import { useTestDatabase } from './database-fixture.ts';
+import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
 const logger = pino({ level: 'silent' });
@@ -58,9 +58,9 @@ async function listen(t: TestContext, enableAdmin = true) {
 
 async function fixtureUser(label: string) {
   const [account] = await db.insert(users).values({
-    email: label + '@example.test', fullName: label, phone: '+919876543210',
+    email: label + '@example.test', fullName: label, phone: nextTestPhone(),
     passwordHash: await hashPassword(userPassword), emailVerifiedAt: new Date(),
-  }).returning({ id: users.id, email: users.email });
+  }).returning({ id: users.id, email: users.email, phone: users.phone });
   assert.ok(account);
   return account;
 }
@@ -116,13 +116,13 @@ test('admin reads enforce the live ADMIN role, paginate, and minimize account fi
   assert.notEqual(first.items[0].id, second.items[0].id);
   assert.deepEqual(Object.keys(first.items[0]).sort(), ['createdAt', 'email', 'fullName', 'id', 'phone', 'plan', 'role', 'status']);
   const paidAccount = [first.items[0], second.items[0]].find((item) => item.id === paid.id);
-  assert.equal(paidAccount?.phone, '+919876543210');
+  assert.equal(paidAccount?.phone, paid.phone);
   const subscriptionResponse = await get('/admin/subscriptions?limit=1', access);
   assert.equal(subscriptionResponse.headers.get('cache-control'), 'no-store');
   const { items: grants } = await subscriptionResponse.json();
   assert.equal(grants.length, 1);
   assert.equal(grants[0].userId, paid.id);
-  assert.deepEqual(grants[0].user, { fullName: 'admin-reads-paid', email: paid.email, phone: '+919876543210' });
+  assert.deepEqual(grants[0].user, { fullName: 'admin-reads-paid', email: paid.email, phone: paid.phone });
   const nameMatches = await (await get('/admin/users?search=ADMIN-READS&plan=STANDARD', access)).json();
   assert.deepEqual(nameMatches.items.map((item: { id: string }) => item.id), [paid.id]);
   const emailMatches = await (await get(`/admin/users?search=${encodeURIComponent(paid.email.toUpperCase())}`, access)).json();
@@ -187,7 +187,7 @@ test('concurrent paid revocations commit one audit event and remove access immed
   const { items } = await (await get('/admin/activity', access)).json();
   const revocation = items.find((item: { id: string }) => item.id === events[0]?.id);
   assert.deepEqual(revocation?.actor, { fullName: 'Snyper Development Admin', email: developmentAdmin.email });
-  assert.deepEqual(revocation?.subject, { fullName: 'revoke-paid', email: paid.email, phone: '+919876543210' });
+  assert.deepEqual(revocation?.subject, { fullName: 'revoke-paid', email: paid.email, phone: paid.phone });
   const freeId = await fixtureSubscription(paid.id, 'FREE', new Date(now + 60_000), null);
   assert.equal((await post(`/admin/subscriptions/${freeId}/revoke`, { reason }, access)).status, 409);
   assert.equal((await post('/admin/subscriptions/16c836d8-0013-4ee8-b865-168cfc858bc4/revoke', { reason }, access)).status, 404);
@@ -234,7 +234,7 @@ test('activity records account, reset and direct database changes and retains on
   assert.equal(expirations.length, 1);
   assert.equal(expirations[0]?.subscriptionId, paidId);
   assert.equal(expirations[0]?.actor, null);
-  assert.deepEqual(expirations[0]?.subject, { fullName: 'activity-audit', email: subject.email, phone: '+919876543210' });
+  assert.deepEqual(expirations[0]?.subject, { fullName: 'activity-audit', email: subject.email, phone: subject.phone });
   assert.ok(events.every((item) => item.id !== old.id));
   await purgeActivity(db, new Date());
   assert.deepEqual(await db.select().from(activityEvents).where(eq(activityEvents.id, old.id)), []);

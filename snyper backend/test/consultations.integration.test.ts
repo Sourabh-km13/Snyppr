@@ -14,7 +14,7 @@ import { consultationDurations } from '../src/modules/consultations/consultation
 import { createConsultationRouters } from '../src/modules/consultations/consultation.routes.ts';
 import { readCredits, spendCredits } from '../src/modules/credits/credit.service.ts';
 import type { EmailTransport } from '../src/modules/email/email.transport.ts';
-import { useTestDatabase } from './database-fixture.ts';
+import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
 const password = 'Consultation fixture 12';
@@ -50,7 +50,7 @@ test('consultations enforce access, calendar invariants, transitions and post-co
 
   async function account(label: string, plan: 'FREE' | 'STANDARD' | 'PREMIUM', options: { admin?: boolean; expired?: boolean } = {}) {
     const email = `${label}@example.test`;
-    const [user] = await db.insert(users).values({ email, fullName: `<${label}>`, phone: '+919876543210', passwordHash,
+    const [user] = await db.insert(users).values({ email, fullName: `<${label}>`, phone: nextTestPhone(), passwordHash,
       emailVerifiedAt: new Date(), roleCode: options.admin ? 'ADMIN' : 'USER' }).returning({ id: users.id });
     const end = plan === 'FREE' ? null : new Date(Date.now() + (options.expired ? -day : day));
     await db.insert(subscriptions).values({ userId: user!.id, planCode: plan, startsAt: new Date(Date.now() - 2 * day), endsAt: end, scheduledEndsAt: end });

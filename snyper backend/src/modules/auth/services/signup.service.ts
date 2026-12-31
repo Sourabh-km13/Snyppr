@@ -1,6 +1,6 @@
 import type { Database } from '../../../db/client.ts';
 import { assignFreeSubscription } from '../../subscriptions/subscription.repository.ts';
-import { invalidGrant } from '../auth.errors.ts';
+import { invalidGrant, phoneInUse } from '../auth.errors.ts';
 import { createVerifiedUser, findAccountByEmail } from '../repositories/credential.repository.ts';
 import { consumeSignupGrant, insertSignupGrant } from '../repositories/signup-grant.repository.ts';
 import { createOpaqueToken, hashPassword, isOpaqueToken, opaqueTokenHash } from '../utils/credential.util.ts';
@@ -40,6 +40,11 @@ export function createSignupService(db: Database, otp: ReturnType<typeof createO
       await assignFreeSubscription(tx, user.id, now);
       const tokens = await startSignupSession(tx, user.id, now);
       return { id: user.id, tokens };
+    }).catch((error: unknown) => {
+      // The transaction has rolled back, including consumption of the email grant.
+      const cause = error instanceof Error ? error.cause : undefined;
+      if (cause instanceof Error && 'constraint' in cause && cause.constraint === 'users_phone_unique') throw phoneInUse();
+      throw error;
     });
   }
 

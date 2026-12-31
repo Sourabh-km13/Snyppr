@@ -17,7 +17,7 @@ import { createSessionService } from '../src/modules/auth/services/session.servi
 import { subscriptions } from '../src/db/schemas/subscriptions.schema.ts';
 import { users } from '../src/db/schemas/users.schema.ts';
 import { createUsersRouter } from '../src/modules/users/users.routes.ts';
-import { useTestDatabase } from './database-fixture.ts';
+import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
 const origin = 'https://app.example.test';
@@ -59,9 +59,9 @@ async function setup(t: TestContext) {
 
 async function createUser(label: string) {
   const [user] = await db.insert(users).values({
-    email: label + '@example.test', fullName: 'Session Test', phone: '+919876543210',
+    email: label + '@example.test', fullName: 'Session Test', phone: nextTestPhone(),
     passwordHash: await hashPassword(password), emailVerifiedAt: new Date(),
-  }).returning({ id: users.id, email: users.email });
+  }).returning({ id: users.id, email: users.email, phone: users.phone });
   assert.ok(user);
   return user;
 }
@@ -115,7 +115,7 @@ test('signin enforces CSRF, returns generic credential errors and protects the l
   const me = await http('/users/me', { headers: bearer(access) });
   assert.equal(me.status, 200);
   assert.equal(me.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await me.json(), { ...user, fullName: 'Session Test', phone: '+919876543210', role: 'USER', plan: 'FREE' });
+  assert.deepEqual(await me.json(), { ...user, fullName: 'Session Test', role: 'USER', plan: 'FREE' });
   await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.id, user.id));
   assert.equal((await (await http('/users/me', { headers: bearer(access) })).json()).role, 'ADMIN');
   const end = new Date(Date.now() + 60_000);

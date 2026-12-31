@@ -14,7 +14,7 @@ import { requireFeature } from '../src/modules/entitlements/entitlement.middlewa
 import { features } from '../src/db/schemas/features.schema.ts';
 import { planFeatures } from '../src/db/schemas/plan-features.schema.ts';
 import { createUsersRouter } from '../src/modules/users/users.routes.ts';
-import { useTestDatabase } from './database-fixture.ts';
+import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
 const logger = pino({ level: 'silent' });
@@ -25,9 +25,9 @@ type TestAccount = Awaited<ReturnType<typeof createAccount>>;
 
 async function createAccount(label: string, roleCode: 'USER' | 'ADMIN' = 'USER') {
   const [account] = await db.insert(users).values({
-    email: `${label}@example.test`, fullName: label, phone: '+919876543210', roleCode,
+    email: `${label}@example.test`, fullName: label, phone: nextTestPhone(), roleCode,
     passwordHash: await hashPassword(password), emailVerifiedAt: new Date(),
-  }).returning({ id: users.id, email: users.email });
+  }).returning({ id: users.id, email: users.email, phone: users.phone });
   assert.ok(account);
   return account;
 }
@@ -113,7 +113,7 @@ test('role checks use the current account role and me is scoped to the session o
   assert.equal((await get('/admin-check', paidAccess)).status, 403);
 
   const me = await get(`/me?userId=${admin.id}`, paidAccess);
-  assert.deepEqual(await me.json(), { ...premium, fullName: 'role-premium', phone: '+919876543210', role: 'USER', plan: 'PREMIUM' });
+  assert.deepEqual(await me.json(), { ...premium, fullName: 'role-premium', role: 'USER', plan: 'PREMIUM' });
   await db.update(users).set({ roleCode: 'USER' }).where(eq(users.id, admin.id));
   assert.equal((await get('/admin-check', adminAccess)).status, 403);
   await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.id, premium.id));

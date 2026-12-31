@@ -14,14 +14,14 @@ import { prepareSetupContext } from '../src/modules/trade-setups/setup-analysis.
 import { updateFromTrades, reconcileSetup } from '../src/modules/trade-setups/setup-tracking.service.ts';
 import { createWaitService } from '../src/modules/trade-setups/setup-wait.service.ts';
 import { createSetupStatusFeed, readSetupStatus } from '../src/modules/trade-setups/setup-status.ts';
-import { useTestDatabase } from './database-fixture.ts';
+import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 import { developmentPaidEmails, seedDevelopmentPaidAccess } from '../src/db/seeds/development.seed.ts';
 
 const { db } = useTestDatabase();
 const telegramBotId = 12345;
 const service = createSetupService(db, undefined, undefined, telegramBotId);
 const makeUser = async (email: string, roleCode = 'USER') => (await db.insert(users)
-  .values({ email: email + '@example.test', roleCode, fullName: 'Setup Tester', phone: '+919876543210', passwordHash: '-', emailVerifiedAt: new Date() })
+  .values({ email: email + '@example.test', roleCode, fullName: 'Setup Tester', phone: nextTestPhone(), passwordHash: '-', emailVerifiedAt: new Date() })
   .returning({ id: users.id }))[0]!.id;
 const terms = (symbol: string) => ({
   requestId: randomUUID(), symbol, direction: 'LONG', entryLow: '100', entryHigh: '102', targetOne: '105', targetTwo: '110', stop: '95',

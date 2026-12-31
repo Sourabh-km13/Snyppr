@@ -28,7 +28,7 @@ test('one release attempts 1,000 distinct recipients within 120 seconds', { time
   await db.execute(sql`
     with accounts as (
       insert into users(email, full_name, phone, password_hash, email_verified_at, status)
-      select 'load-' || i || '@example.test', 'Fixture user', '+919876543210', '-', now(),
+      select 'load-' || i || '@example.test', 'Fixture user', '+917' || lpad(i::text, 9, '0'), '-', now(),
         (case when i = 1001 then 'SUSPENDED' else 'ACTIVE' end)::account_status
       from generate_series(1, 1004) as i returning id, email
     ), recipients as (
