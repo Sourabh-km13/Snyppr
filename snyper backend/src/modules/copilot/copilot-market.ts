@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fetchBinance, type MarketFetcher } from '../market-data/binance-spot.ts';
+import { fetchBinanceSpot as fetchBinance, type MarketFetcher } from '../market-data/binance-public.ts';
 import type { ChatMessage, ReplyLanguage } from './copilot-conversation.ts';
 import type { ReplyBlock } from './copilot-reply.ts';
 import { formatPriceMove } from './copilot-format.ts';

@@ -12,32 +12,43 @@ const market: MarketRequest = { asset: 'ETH', interval: '1h' };
 const hour = 3_600_000;
 const now = Date.UTC(2026, 11, 24, 18, 45);
 
-test('the shared Binance stream exposes only validated latest observations and clears them on disconnect', async t => {
-  const socket = new EventTarget();
-  const urls: string[] = [];
+test('Binance trade streams validate their own symbols and clear independently on disconnect', async t => {
+  const sockets: FixtureSocket[] = [];
   class FixtureSocket extends EventTarget {
-    constructor(url: string) { super(); urls.push(url); }
-    addEventListener(...args: Parameters<EventTarget['addEventListener']>) { socket.addEventListener(...args); }
-    close() { socket.dispatchEvent(new Event('close')); }
+    readonly url: string;
+    constructor(url: string) { super(); this.url = url; sockets.push(this); }
+    close() { this.dispatchEvent(new Event('close')); }
+    emit(s: string, a: number, p: string, T: number) {
+      this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ data: { s, a, p, T } }) }));
+    }
   }
   t.mock.property(globalThis, 'WebSocket', FixtureSocket as unknown as typeof WebSocket);
   const db = { select: () => ({ from: () => ({ where: async () => [] }) }) } as unknown as Database;
   const tracking = startSetupTracking(db, pino({ level: 'silent' }));
   try {
-    assert.equal(urls.length, 1);
-    assert.match(urls[0]!, /^wss:\/\/data-stream\.binance\.vision\/.*ethusdt@aggTrade/);
-    const emit = (s: string, a: number, p: string, T: number) => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ data: { s, a, p, T } }) }));
+    assert.equal(sockets.length, 2);
+    const [spot, futures] = sockets;
+    assert.ok(spot && futures);
+    assert.match(spot.url, /^wss:\/\/data-stream\.binance\.vision\/.*ethusdt@aggTrade/);
+    assert.equal(futures.url, 'wss://fstream.binance.com/market/stream?streams=xauusdt@aggTrade/xagusdt@aggTrade');
     const at = Date.now();
-    socket.dispatchEvent(new Event('open'));
-    emit('UNKNOWN', 1, '12', at);
-    emit('ETHUSDT', 11, '0', at);
+    spot.dispatchEvent(new Event('open'));
+    futures.dispatchEvent(new Event('open'));
+    spot.emit('UNKNOWN', 1, '12', at);
+    spot.emit('ETHUSDT', 11, '0', at);
+    spot.emit('XAUUSDT', 11, '3500', at);
     assert.equal(tracking.readLatestTrade('UNKNOWN'), undefined);
     assert.equal(tracking.readLatestTrade('ETHUSDT'), undefined);
-    emit('ETHUSDT', 12, '1550.15', at);
-    emit('ETHUSDT', 11, '1499.99', at - 10);
+    assert.equal(tracking.readLatestTrade('XAUUSDT'), undefined);
+    spot.emit('ETHUSDT', 12, '1550.15', at);
+    spot.emit('ETHUSDT', 11, '1499.99', at - 10);
+    futures.emit('XAUUSDT', 12, '3550.15', at);
     assert.deepEqual(tracking.readLatestTrade('ETHUSDT'), { a: 12, p: '1550.15', T: at });
-    socket.dispatchEvent(new Event('close'));
+    spot.close();
     assert.equal(tracking.readLatestTrade('ETHUSDT'), undefined);
+    assert.deepEqual(tracking.readLatestTrade('XAUUSDT'), { a: 12, p: '3550.15', T: at });
+    futures.close();
+    assert.equal(tracking.readLatestTrade('XAUUSDT'), undefined);
   } finally {
     await tracking.stop();
   }

@@ -1,12 +1,13 @@
-import { isCandle, mergeCandles, nextCandleTime, parseKlineRows, type Candle, type Interval, type Market } from './market-domain.ts';
+import { isCandle, marketSegment, mergeCandles, nextCandleTime, parseKlineRows, type Candle, type Interval, type Market } from './market-domain.ts';
 
-const REST = 'https://data-api.binance.vision/api/v3/klines';
-const SOCKET = 'wss://data-stream.binance.vision/ws/';
+const endpoints = {
+  SPOT: { candles: 'https://data-api.binance.vision/api/v3/klines', socket: 'wss://data-stream.binance.vision/ws/', blockedUntil: 0 },
+  FUTURES: { candles: 'https://fapi.binance.com/fapi/v1/klines', socket: 'wss://fstream.binance.com/market/ws/', blockedUntil: 0 },
+};
 export const PAGE_SIZE = 340;
 const MAX_HISTORY_PAGES = 12;
 const cache = new Map<string, { at: number; bars: Candle[] }>();
 const pending = new Map<string, { controller: AbortController; waiters: number; promise: Promise<Candle[]> }>();
-let blockedUntil = 0;
 
 export function invalidateLatestCandlePage(market: Market, interval: Interval) {
   cache.delete(`${market.symbol}:${interval}:latest:live`);
@@ -20,17 +21,18 @@ export function fetchCandlePage(market: Market, interval: Interval, endTime?: nu
   const key = `${market.symbol}:${interval}:${end ?? 'latest'}:${archiveEnd ?? 'live'}`;
   const cached = cache.get(key);
   if (cached && Date.now() - cached.at < 30_000) return Promise.resolve(cached.bars);
-  if (Date.now() < blockedUntil) return Promise.reject(new Error('Binance market data is rate limited. Please retry shortly.'));
+  const venue = endpoints[marketSegment(market)];
+  if (Date.now() < venue.blockedUntil) return Promise.reject(new Error('Binance market data is rate limited. Please retry shortly.'));
   let request = pending.get(key);
   if (!request) {
     const controller = new AbortController();
     const params = new URLSearchParams({ symbol: market.symbol, interval, limit: String(PAGE_SIZE) });
     if (end !== undefined) params.set('endTime', String(Math.floor(end)));
     const promise = (async () => {
-      const response = await fetch(`${REST}?${params}`, { signal: controller.signal });
+      const response = await fetch(`${venue.candles}?${params}`, { signal: controller.signal });
       if (response.status === 429 || response.status === 418) {
         const seconds = Number(response.headers.get('Retry-After') ?? 60);
-        blockedUntil = Date.now() + Math.min(300, Math.max(1, Number.isFinite(seconds) ? seconds : 60)) * 1000;
+        venue.blockedUntil = Date.now() + Math.min(300, Math.max(1, Number.isFinite(seconds) ? seconds : 60)) * 1000;
       }
       if (!response.ok) throw new Error('Could not load Binance candle history.');
       const bars = parseKlineRows(await response.json(), archiveEnd);
@@ -113,7 +115,7 @@ function subscribeChannel(name: string, market: Market, interval: Interval | und
     function connect() {
       if (disposed) return;
       let current: WebSocket;
-      try { current = new WebSocket(SOCKET + name); } catch { schedule(); return; }
+      try { current = new WebSocket(endpoints[marketSegment(market)].socket + name); } catch { schedule(); return; }
       socket = current;
       const resetTimeout = () => { clearTimeout(stale); stale = setTimeout(() => current.close(), 15_000); };
       resetTimeout();

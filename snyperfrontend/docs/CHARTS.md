@@ -4,7 +4,7 @@
 
 The customer Charts route and both setup administration chart consumers share `features/charts/MarketChart.tsx`. The pair strip is outside and above the chart frame; the customer quote and freshness are in the analysis rail, while administration retains its chart quote. The native GoCharting top toolbar and drawing toolbar own analytical tools. The existing trade setup panel remains server-driven. Chart interaction never calls the paid setup-check endpoint or publishes/changes an admin setup.
 
-The supported catalog is the existing eight Binance Spot USDT pairs. The customer URL remains authoritative for `pair`, `interval`, `setup`, `alert` and explicit `archive` mode. Selecting a different pair clears incompatible setup context. Selecting a pair with a previously unlocked open setup automatically loads its authorized levels and analysis without spending credits. Admin Charts supports the same interval and focus controls, defaults to 1h, and preserves an unpublished draft across interval changes. A change of pair or page prompts before discarding edits. The native Compare control is disabled and symbol lookup remains constrained to the supported market catalog. There is no order-execution provider, broker, position, simulated order, or P&L integration.
+The supported catalog has eight Binance Spot USDT pairs plus Gold (`XAUUSDT`) and Silver (`XAGUSDT`) on Binance USDⓈ-M Futures. Both metals use USDT-settled perpetual contract candles and last-trade quotes with a 0.01 USDT tick. The customer URL remains authoritative for `pair`, `interval`, `setup`, `alert` and explicit `archive` mode. Selecting a different pair clears incompatible setup context. Selecting a pair with a previously unlocked open setup automatically loads its authorized levels and analysis without spending credits. Admin Charts supports the same interval and focus controls, defaults to 1h, and preserves an unpublished draft across interval changes. A change of pair or page prompts before discarding edits. The native Compare control is disabled and symbol lookup remains constrained to the supported market catalog. There is no order-execution provider, broker, position, simulated order, or P&L integration.
 
 GoCharting defaults to Indian Standard Time (`Asia/Kolkata`) for the clock and time axis in customer and admin charts, including archives. Legacy layouts using the old UTC display default open in IST. The timezone control remains available, and new layout saves preserve the selected zone. Binance candle boundaries, exchange metadata, drawing timestamps, and archive cutoffs retain their existing UTC basis.
 
@@ -41,14 +41,14 @@ The local development server can evaluate GoCharting's public demo SDK on a loop
 | Module | Responsibility |
 | --- | --- |
 | `market-domain.ts` | Allowlisted instruments, interval and epoch conversions, OHLCV validation, archive cutoff and deduplication. |
-| `binance-market-data.ts` | Public REST paging, bounded cache and coalescing, per-waiter cancellation, independent ticker and candle streams, shared subscriptions, reconnect/backoff and gap recovery. |
+| `binance-market-data.ts` | Public REST paging and ticker and candle subscriptions by venue. Shares subscriptions, bounds the history cache, coalesces requests with per-waiter cancellation, and recovers from disconnects and gaps. |
 | `market.ts` | React Query history and selected-pair feed state for all existing consumers. |
 | `gocharting-datafeed.ts` | SDK `resolveSymbol`, `onReady`, range history, restricted comparison search, native `subscribeBars`/`unsubscribeBars`, no live subscription in archives. |
 | `gocharting-loader.ts` | Local demo and hosted SDK configuration, shared script load promise, timeout recovery and SDK API contract. |
 | `gocharting-startup.ts` | Bounded readiness probes and automatic retry budget before showing the unavailable state. |
 | `GoChartingChart.tsx` | Stable widget lifecycle, controlled primary symbol/timeframe, native controls, website-owned theme and toolbar actions, measured resizing, setup shapes and automatic layout persistence. |
 | `gocharting-persistence.ts` | Per-user, per-market storage, safe personal drawing filtering and import of existing levels/trends. |
-| `InstrumentControls.tsx` | Visible pair buttons, search dialog, favorites and recents, recognizable locally vendored coin marks, market quote. |
+| `InstrumentControls.tsx` | Visible pair buttons, search dialog, favorites and recents, local coin and metal marks, market quote and venue. |
 
 Binance prices and timestamps are validated before chart display. App-domain timestamps use epoch seconds; SDK bars and shape time coordinates use milliseconds. A closed setup's archive excludes a bucket whose final close occurs after the cutoff; the quote is labeled a historical candle close. Ticker data and candle data have separate validity; a stale connection is not labeled live. No simulated tick path or fake market data is used.
 

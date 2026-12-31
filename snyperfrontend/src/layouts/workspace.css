@@ -247,6 +247,9 @@
 }
 .instrument-pair:active { transform: scale(.98); }
 .instrument-coin-mark { display: block; flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: contain; }
+.instrument-metal-mark { display: grid; place-items: center; color: #212322; background: #d3b260; font-size: 0.75rem; font-weight: 600; line-height: 1; }
+.instrument-metal-mark[data-metal="XAG"] { background: #c4cad4; }
+.instrument-pair .instrument-metal-mark { font-size: 0.5625rem; }
 .chart-instrument { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; min-width: 0; }
 .chart-instrument-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .chart-instrument-identity h2 { font-size: 20px; line-height: 25px; letter-spacing: -.02em; font-weight: 600; white-space: nowrap; }

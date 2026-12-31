@@ -1,13 +1,16 @@
 import { AuthError } from '../auth/auth.errors.ts';
 
-export const symbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'ADAUSDT', 'AVAXUSDT', 'DOGEUSDT'] as const;
+export const spotSymbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'ADAUSDT', 'AVAXUSDT', 'DOGEUSDT'] as const;
+export const futuresSymbols = ['XAUUSDT', 'XAGUSDT'] as const;
+export const symbols = [...spotSymbols, ...futuresSymbols] as const;
+export const isFuturesSymbol = (symbol: string) => futuresSymbols.some(known => known === symbol);
 const precision: Record<(typeof symbols)[number], number> = {
-  BTCUSDT: 2, ETHUSDT: 2, SOLUSDT: 2, BNBUSDT: 2, XRPUSDT: 4, ADAUSDT: 4, AVAXUSDT: 2, DOGEUSDT: 5,
+  BTCUSDT: 2, ETHUSDT: 2, SOLUSDT: 2, BNBUSDT: 2, XRPUSDT: 4, ADAUSDT: 4, AVAXUSDT: 2, DOGEUSDT: 5, XAUUSDT: 2, XAGUSDT: 2,
 };
 export const fail = (status: number, code: string, message: string) => new AuthError(status, code, message);
 export function readSymbol(input: unknown) {
   const symbol = symbols.find(item => item === input);
-  if (!symbol) throw fail(400, 'INVALID_SYMBOL', 'Select a supported Binance Spot pair.');
+  if (!symbol) throw fail(400, 'INVALID_SYMBOL', 'Select a supported Binance market.');
   return symbol;
 }
 export function readId(value: unknown) {

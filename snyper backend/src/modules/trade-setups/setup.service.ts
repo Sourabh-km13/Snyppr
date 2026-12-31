@@ -9,7 +9,7 @@ import { tradeSetups, type SetupEvent } from '../../db/schemas/trade-setups.sche
 import { subscriptions } from '../../db/schemas/subscriptions.schema.ts';
 import { users } from '../../db/schemas/users.schema.ts';
 import { effectivePlanCode, effectiveSubscriptionJoin } from '../subscriptions/subscription.repository.ts';
-import { entryReached, fail, fixtureTick, readDeadline, readPublication, setupPriceFields, units, validateSetupTick } from './setup-terms.ts';
+import { entryReached, fail, fixtureTick, isFuturesSymbol, readDeadline, readPublication, setupPriceFields, units, validateSetupTick } from './setup-terms.ts';
 import { freshTrade, trackingFreshnessMs, type BinanceTrade } from './setup-market.service.ts';
 
 import { queueSetupAlert } from './setup-telegram-delivery.ts';
@@ -214,6 +214,7 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
       if (trade && !freshTrade(trade, +publishedAt)) throw fail(503, 'MARKET_UNAVAILABLE', 'The market price expired. Try again.');
       const checkpoint = trade ? priceCheckpoint(input, trade, publishedAt) : undefined;
       const [setup] = await tx.insert(tradeSetups).values({ ...input, ...checkpoint, tickSize, publishedAt,
+        marketType: isFuturesSymbol(input.symbol) ? 'FUTURES' : 'SPOT',
         publisherId: userId, publicationHash: hash }).onConflictDoNothing().returning();
       if (!setup) throw fail(409, 'PAIR_OCCUPIED', 'This pair already has a waiting or active setup.');
       await tx.insert(setupAnalysisJobs).values({ setupId: setup.id, promptVersion: analysisPromptVersion });

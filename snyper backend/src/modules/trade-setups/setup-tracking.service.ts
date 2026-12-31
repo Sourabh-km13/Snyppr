@@ -3,9 +3,9 @@ import type { Logger } from 'pino';
 import type { Database } from '../../db/client.ts';
 import { tradeSetups, type SetupEvent } from '../../db/schemas/trade-setups.schema.ts';
 import { openSetup, openStates } from './setup.service.ts';
-import { fetchBinance, freshTrade, readLatestMarketTrade, trackingFreshnessMs, validTrade,
+import { fetchSetupMarket, freshTrade, readLatestMarketTrade, trackingFreshnessMs, validTrade,
   type BinanceTrade, type MarketFetcher } from './setup-market.service.ts';
-import { entryReached, symbols, units } from './setup-terms.ts';
+import { entryReached, futuresSymbols, isFuturesSymbol, spotSymbols, units } from './setup-terms.ts';
 import { notifySetupPair } from './setup-wait.service.ts';
 
 type Setup = typeof tradeSetups.$inferSelect;
@@ -89,7 +89,7 @@ export async function reconcileSetup(
   live: BinanceTrade[],
   options: { market?: MarketFetcher; now?: () => number; liveConnected?: boolean; resumeSince?: number } = {},
 ): Promise<void> {
-  const market = options.market ?? fetchBinance;
+  const market = options.market ?? fetchSetupMarket;
   const now = options.now ?? Date.now;
   const nowMs = now();
   const after = setup.lastTradeId;
@@ -170,7 +170,7 @@ export async function reconcileSetup(
   });
 }
 
-export function startSetupTracking(db: Database, logger: Logger) {
+function trackMarketStream(endpoint: string, symbols: readonly string[]) {
   const ring = new Map<string, BinanceTrade[]>();
   const latest = new Map<string, BinanceTrade>();
   const streams = symbols.map(symbol => symbol.toLowerCase() + '@aggTrade').join('/');
@@ -180,11 +180,9 @@ export function startSetupTracking(db: Database, logger: Logger) {
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   let delay = 1000;
   let stopped = false;
-  let running = false;
-  let task = Promise.resolve();
   const connect = () => {
     if (stopped) return;
-    const live = new WebSocket('wss://data-stream.binance.vision/stream?streams=' + streams);
+    const live = new WebSocket(endpoint + streams);
     socket = live;
     live.addEventListener('open', () => {
       if (stopped || socket !== live) return;
@@ -196,7 +194,7 @@ export function startSetupTracking(db: Database, logger: Logger) {
       try {
         const trade = JSON.parse(String(event.data)).data;
         const symbol = trade?.s;
-        if (typeof symbol !== 'string' || !symbols.some(known => known === symbol) || !validTrade(trade)) return;
+        if (typeof symbol !== 'string' || !symbols.includes(symbol) || !validTrade(trade)) return;
         liveConnected = true;
         delay = 1000;
         const tradeRecord = { a: trade.a, T: trade.T, p: trade.p };
@@ -219,31 +217,54 @@ export function startSetupTracking(db: Database, logger: Logger) {
       delay = Math.min(delay * 2, 30_000);
     });
   };
+  connect();
+  return {
+    trades(symbol: string) { return ring.get(symbol) ?? []; },
+    recoveryState() { return { liveConnected, resumeSince }; },
+    readLatestTrade(symbol: string): Readonly<BinanceTrade> | undefined {
+      return liveConnected && !stopped ? latest.get(symbol) : undefined;
+    },
+    stop() {
+      stopped = true;
+      liveConnected = false;
+      latest.clear();
+      clearTimeout(reconnect);
+      socket?.close();
+    },
+  };
+}
+
+export function startSetupTracking(db: Database, logger: Logger) {
+  const spot = trackMarketStream('wss://data-stream.binance.vision/stream?streams=', spotSymbols);
+  const futures = trackMarketStream('wss://fstream.binance.com/market/stream?streams=', futuresSymbols);
+  const streamFor = (symbol: string) => isFuturesSymbol(symbol) ? futures : spot;
+  let stopped = false;
+  let running = false;
+  let task = Promise.resolve();
   const tick = () => {
     if (stopped || running) return;
     running = true;
     task = (async () => {
       const open = await db.select().from(tradeSetups).where(openSetup);
-      const results = await Promise.allSettled(open.map(setup =>
-        reconcileSetup(db, setup, ring.get(setup.symbol) ?? [], { liveConnected, resumeSince })));
+      const results = await Promise.allSettled(open.map(setup => {
+        const stream = streamFor(setup.symbol);
+        return reconcileSetup(db, setup, stream.trades(setup.symbol), stream.recoveryState());
+      }));
       if (results.some(result => result.status === 'rejected')) logger.warn('Could not confirm current prices for some trade setups. Will retry.');
     })().catch(() => logger.error('Could not load open trade setups for tracking'))
       .finally(() => { running = false; });
   };
   const timer = setInterval(tick, 3000);
-  connect();
   tick();
   return {
     readLatestTrade(symbol: string): Readonly<BinanceTrade> | undefined {
-      return liveConnected && !stopped ? latest.get(symbol) : undefined;
+      return streamFor(symbol).readLatestTrade(symbol);
     },
     async stop() {
       stopped = true;
-      liveConnected = false;
-      latest.clear();
       clearInterval(timer);
-      clearTimeout(reconnect);
-      socket?.close();
+      spot.stop();
+      futures.stop();
       await task;
     },
   };

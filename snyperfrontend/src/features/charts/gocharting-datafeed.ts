@@ -1,5 +1,5 @@
 import { fetchCandleRange, subscribeCandles } from './binance-market-data.ts';
-import { epochMilliseconds, findMarket, intervals, markets, resolveInterval, sdkBar, sdkInterval, sdkSymbol, type Candle, type Interval, type Market } from './market-domain.ts';
+import { epochMilliseconds, findMarket, intervals, markets, marketSegment, marketVenue, resolveInterval, sdkBar, sdkInterval, sdkSymbol, type Candle, type Interval, type Market } from './market-domain.ts';
 
 type SymbolInfo = ReturnType<typeof symbolInfo>;
 type Bar = ReturnType<typeof sdkBar>;
@@ -7,19 +7,23 @@ type PeriodParameters = { from?: Date | number; to?: Date | number; countBack?: 
 type SearchResult = { symbol: string; full_name: string; description: string; exchange: string; ticker: string; type: string; key: string };
 
 function symbolInfo(market: Market, valid: string[]) {
+  const segment = marketSegment(market);
+  const isPerpetual = segment === 'FUTURES';
+  const volumePrecision = 'volumePrecision' in market ? market.volumePrecision : 6;
   return {
-    exchange: 'BINANCE', segment: 'SPOT', symbol: market.symbol, name: `${market.name} (${market.coin}/USDT)`,
-    asset_type: 'CRYPTO', source_id: market.symbol, tradeable: false, is_index: false, is_formula: false,
+    exchange: 'BINANCE', segment, symbol: market.symbol, name: `${market.name} (${market.coin}/USDT)`,
+    asset_type: isPerpetual ? 'FUTURES' : 'CRYPTO', source_id: market.symbol, tradeable: false, is_index: false, is_formula: false,
     delay_seconds: 0, data_status: 'streaming', contract_size: 1,
     tick_size: 10 ** -market.precision, display_tick_size: 10 ** -market.precision,
-    volume_size_increment: 0.000001, max_tick_precision: market.precision, max_volume_precision: 6,
+    volume_size_increment: 10 ** -volumePrecision, max_tick_precision: market.precision, max_volume_precision: volumePrecision,
     quote_currency: 'USDT', supports: { footprint: false },
     exchange_info: {
       name: 'binance', code: 'BINANCE', country_cd: '', zone: 'Etc/UTC', has_unique_trade_id: true,
       holidays: null, hours: Array.from({ length: 7 }, () => ({ open: true, from: '0000', to: '2400' })),
       contains_ambiguous_symbols: false, valid_intervals: valid,
     },
-    ticker: market.symbol, full_name: sdkSymbol(market), description: `${market.name} / Tether`, type: 'crypto',
+    ticker: market.symbol, full_name: sdkSymbol(market), description: isPerpetual ? `${market.name} · ${marketVenue(market)}` : `${market.name} / Tether`,
+    type: isPerpetual ? 'futures' : 'crypto',
     session: '24x7', session_label: '24x7', timezone: 'Etc/UTC', has_intraday: true, has_daily: true,
     supported_resolutions: valid,
   };
@@ -55,7 +59,7 @@ export function createGoChartingDatafeed({ archiveEnd, fixedInterval, onHistoryE
     searchSymbols(input: string, exchange: string, _type: string, callback: (results: { searchInProgress: boolean; items: SearchResult[] }) => void) {
       const query = input.trim().toLowerCase();
       const items = markets.filter(market => (!exchange || ['BINANCE', 'ALL'].includes(exchange.toUpperCase())) && `${market.symbol} ${market.name} ${market.coin}/USDT ${sdkSymbol(market)}`.toLowerCase().includes(query))
-        .map(market => ({ symbol: market.symbol, ticker: market.symbol, exchange: 'BINANCE', description: market.name, full_name: sdkSymbol(market), type: 'crypto', key: sdkSymbol(market) }));
+        .map(market => ({ symbol: market.symbol, ticker: market.symbol, exchange: 'BINANCE', description: market.name, full_name: sdkSymbol(market), type: marketSegment(market) === 'FUTURES' ? 'futures' : 'crypto', key: sdkSymbol(market) }));
       if (!disposed) callback({ searchInProgress: false, items });
     },
     async getBars(info: Pick<SymbolInfo, 'symbol' | 'ticker' | 'full_name'>, resolution: unknown, period: PeriodParameters) {
