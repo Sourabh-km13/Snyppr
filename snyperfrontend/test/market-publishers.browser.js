@@ -12,7 +12,7 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
     { ...marketEvent, id: id(2), title: 'UK inflation release', currency: 'GBP', sourceLink: calendarLink,
       enrichment: { source: ons, status: 'source_only', actual: null, officialPrevious: null, revisedPrevious: null,
         surprise: null, referencePeriod: null, asOf: null, preliminary: null, figureUrl: null, calculated: false } },
-    { ...marketEvent, id: id(3), title: 'Unmapped market release', sourceLink: calendarLink },
+    { ...marketEvent, id: id(3), title: 'Unmapped market release', impact: 'low', sourceLink: calendarLink },
   ];
   const headline = { id: id(4), title: 'Consumer prices bulletin', source: 'bls', institution: bls.label,
     url: 'https://www.bls.gov/news.release/cpi.htm', category: 'press', currency: 'USD', publishedAt: timestamp };
@@ -56,7 +56,41 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
       check(await unmapped.locator('.mc-market-source').count() === 0, 'Calendar omits the publisher line for unmapped releases');
     }
     check(await unmapped.getByRole('link').count() === 0, 'Unmapped release has no publisher link');
-    check(await unmapped.getByRole('img', { name: /High impact.*Forex Factory/ }).count() === 1, 'Forecast impact keeps its feed attribution');
+    check(await unmapped.getByRole('img', { name: /Low impact.*Forex Factory/ }).count() === 1, 'Forecast impact keeps its feed attribution');
+  }
+
+  async function checkCalendarFilters() {
+    const trigger = page.getByRole('button', { name: 'Filter', exact: true });
+    const panel = page.getByRole('group', { name: 'Minimum impact' });
+    const apply = page.getByRole('button', { name: 'Apply filters' });
+    const lowEvent = page.getByRole('row', { name: /Unmapped market release/ });
+    const high = panel.getByRole('radio', { name: 'High only' });
+    const low = panel.getByRole('radio', { name: 'Low (all impacts)' });
+
+    await trigger.click();
+    await panel.getByText('High only', { exact: true }).click();
+    check(await high.isChecked(), 'Clicking the impact label selects its radio');
+    check(await lowEvent.isVisible(), 'Selecting an impact leaves results unchanged');
+    await apply.click();
+    await lowEvent.waitFor({ state: 'detached' });
+    check(await trigger.evaluate(button => button === document.activeElement), 'Applying restores focus');
+
+    await trigger.click();
+    await panel.getByText('Low (all impacts)', { exact: true }).click();
+    check(await low.isChecked(), 'Clicking Low selects it and keeps the panel open');
+    check(await lowEvent.count() === 0, 'Low remains unapplied while editing');
+    await low.press('Escape');
+    await trigger.click();
+    check(await high.isChecked(), 'Escape discards the pending change');
+    await low.click();
+    const usd = page.getByRole('checkbox', { name: 'USD' });
+    await usd.press('Space');
+    check(await usd.isChecked(), 'Keyboard selection stages a currency');
+    check(await lowEvent.count() === 0, 'Selecting a currency leaves results unchanged');
+    await apply.click();
+    await lowEvent.waitFor();
+    await page.getByRole('row', { name: /UK inflation release/ }).waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Reset filters' }).click();
   }
 
   await page.clock.setFixedTime(now);
@@ -70,6 +104,7 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
         await page.emulateMedia({ reducedMotion: theme === 'neo-light' ? 'reduce' : 'no-preference' });
         await page.goto(origin + '/calendar?tz=UTC');
         await checkPublishers();
+        await checkCalendarFilters();
         check(await page.locator('html').getAttribute('data-theme') === theme, 'Selected theme');
 
         await page.goto(origin + '/news');
@@ -85,5 +120,5 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
   } finally {
     await page.unroute(apiPattern, fixture);
   }
-  return 'Verified official links, unavailable publishers and removal of the News redirect';
+  return 'Verified calendar filters, official links, unavailable publishers and removal of the News redirect';
 }
