@@ -1,7 +1,7 @@
 ﻿# Contact email
 
-The public contact page, signed-in Support form, and assistant escalation use
-`POST /api/v1/contact`. The route accepts JSON with `name`, `email`, `category`,
+The public contact page and assistant escalation use `POST /api/v1/contact`.
+Signed-in Support uses `POST /api/v1/contact/requests`. Both accept JSON with `name`, `email`, `category`,
 `subject`, `message`, and `source`. Source is a form label and carries no account
 identity or privileges. The route uses the same allowed origins and
 `X-Snyper-Request: 1` header as the sign-in API.
@@ -21,7 +21,15 @@ delivery, backend logs include the provider HTTP status when available.
 The public endpoint has a rolling cap of 30 delivery attempts per ten minutes
 per backend process, shared across callers and reset on restart.
 
-The backend does not persist messages in PostgreSQL. The in-app history holds
-successful requests for the current browser session and clears on reload.
+Signed-in Support saves the subject, topic, message and timestamps in PostgreSQL
+under the authenticated customer account before attempting delivery. The
+history reflects whether provider acceptance was recorded. A failed or
+interrupted delivery may appear as unconfirmed. Account deletion cascades
+to these records. `GET /api/v1/contact/requests?page=1` returns the requesting
+customer's own history as `{ items, hasMore }`, newest first, with 25 records per
+page. Public and legacy email-only submissions have no account history.
+
+Apply migration `0034_contact_request_history` and deploy the backend before
+the updated frontend. Both authenticated operations require a customer session.
 To confirm deployment configuration, submit a test message and check the inbox
-and the Reply-To address.
+and the Reply-To address. Reload Support to check that the request persists.

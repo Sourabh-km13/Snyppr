@@ -103,7 +103,7 @@ const AppLayout = () => {
     if (!id || (id === state.currentUser?.id && previous.currentUser?.adminAccess === state.currentUser?.adminAccess
       && previous.currentUser?.developmentAdmin === state.currentUser?.developmentAdmin
       && previous.currentUser?.subscriptionTier === state.currentUser?.subscriptionTier)) return;
-    for (const resource of ['calendar', 'trade-setup', 'trade-setup-access', 'setup-admin', 'setup-archive', 'admin', 'consultations', 'admin-consultations', 'consultation-notifications', 'telegram', 'copilot']) {
+    for (const resource of ['calendar', 'trade-setup', 'trade-setup-access', 'setup-admin', 'setup-archive', 'admin', 'consultations', 'admin-consultations', 'consultation-notifications', 'contactReceipts', 'telegram', 'copilot']) {
       client.removeQueries({ queryKey: [resource, id] });
     }
   }), [client]);

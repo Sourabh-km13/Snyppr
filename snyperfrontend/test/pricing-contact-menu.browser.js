@@ -3,9 +3,19 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
   const email = 'account@example.test';
   let signedIn = false;
   let failContact = true;
+  const supportRequests = [];
   const apiPattern = origin + '/api/v1/**';
   await page.route(apiPattern, route => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/contact/requests') && signedIn) {
+      if (route.request().method() === 'POST') {
+        const { subject, message, category } = route.request().postDataJSON();
+        const now = new Date().toISOString();
+        supportRequests.unshift({ id: 'support-request-id', subject, message, category, createdAt: now, sentAt: now });
+        return route.fulfill({ status: 202, json: { id: 'support-request-id' } });
+      }
+      return route.fulfill({ json: { items: supportRequests, hasMore: false } });
+    }
     if (path.endsWith('/contact')) {
       if (failContact) {
         failContact = false;
@@ -147,6 +157,8 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
             await page.getByText('Test that the contact history updates.').waitFor();
             await receipt.press('Enter');
             check(await receipt.getAttribute('aria-expanded') === 'false', 'History can be expanded and collapsed by keyboard');
+            await page.reload();
+            await receipt.waitFor();
           }
           await account.click();
           await page.getByRole('menuitem', { name: 'Upgrade your plan' }).click();

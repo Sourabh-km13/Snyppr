@@ -4,7 +4,7 @@ import { ArrowUpRight, ChevronDown, CircleHelp, CreditCard, History, MessageSqua
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/workspace-ui/button';
 import { notify } from '../../components/feedback/notify';
-import type { ContactReceipt } from './contact-api';
+import { getSupportRequests, submitSupportRequest, type ContactPayload, type ContactReceipt } from './contact-api';
 import { useAuthStore } from '../../state/useAuthStore';
 import { getPlanInquirySubject } from '../account/plans';
 import { ContactForm, contactTopics } from './ContactForm';
@@ -27,9 +27,9 @@ function RequestRow({ message, expanded, onToggle }: { message: ContactReceipt; 
         <span className="support-request-icon"><MessageSquare size={18} strokeWidth={1.6} aria-hidden="true" /></span>
         <span className="support-request-label">
           <strong>{message.subject}</strong>
-          <span>{topicLabels[message.category] ?? message.category}<span aria-hidden="true"> · </span><time dateTime={message.sentAt}>{dateFormat.format(new Date(message.sentAt))}</time></span>
+          <span>{topicLabels[message.category] ?? message.category}<span aria-hidden="true"> · </span><time dateTime={message.createdAt}>{dateFormat.format(new Date(message.createdAt))}</time></span>
         </span>
-        <span className="support-request-status" data-status="NEW">Sent</span>
+        <span className="support-request-status" data-status={message.sentAt ? 'NEW' : undefined}>{message.sentAt ? 'Sent' : 'Delivery unconfirmed'}</span>
         <ChevronDown className="support-request-chevron" size={16} aria-hidden="true" />
       </button>
       <div className="support-request-details" id={detailsId} hidden={!expanded}>
@@ -51,16 +51,25 @@ export default function ContactPage() {
   const setComposerOpen = (open: boolean) => setComposer({ subject, open });
   const createButton = useRef<HTMLButtonElement>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
   const historyKey = ['contactReceipts', currentUser?.id];
-  const { data: history = [] } = useQuery({
-    queryKey: historyKey,
-    queryFn: (): ContactReceipt[] => [],
-    enabled: false,
-    gcTime: Infinity,
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: [...historyKey, page],
+    queryFn: ({ signal }) => getSupportRequests(page, signal),
+    enabled: Boolean(currentUser),
   });
+  const history = data?.items ?? [];
 
-  function requestSent(receipt: ContactReceipt) {
-    queryClient.setQueryData<ContactReceipt[]>(historyKey, previous => [receipt, ...(previous ?? [])]);
+  async function sendRequest(payload: ContactPayload) {
+    try {
+      return await submitSupportRequest(payload);
+    } finally {
+      setPage(1);
+      void queryClient.invalidateQueries({ queryKey: historyKey });
+    }
+  }
+
+  function requestSent() {
     notify.success({ title: 'Request sent', description: 'Support can reply to the email address you provided.' });
   }
 
@@ -100,8 +109,14 @@ export default function ContactPage() {
 
         <section className="support-history" aria-labelledby="support-history-title">
           <h2 id="support-history-title">Request history</h2>
-          <p className="support-history-note">Requests sent from this page appear here until you reload.</p>
-          {history.length === 0 ? (
+          {isPending ? (
+            <p className="support-history-state" role="status">Loading requests…</p>
+          ) : isError ? (
+            <div className="support-history-state">
+              <p role="alert">Couldn’t load your requests.</p>
+              <Button type="button" variant="outline" onClick={() => void refetch()}>Try again</Button>
+            </div>
+          ) : history.length === 0 ? (
             <div className="support-history-state">
               <History size={20} aria-hidden="true" />
               <p>No requests yet.</p>
@@ -114,6 +129,12 @@ export default function ContactPage() {
               ))}
             </ul>
           )}
+          {(page > 1 || data?.hasMore) && (
+            <nav className="mt-4 flex gap-2" aria-label="Request history pages">
+              <Button type="button" variant="outline" disabled={page === 1 || isPending} onClick={() => setPage(page - 1)}>Newer</Button>
+              <Button type="button" variant="outline" disabled={!data?.hasMore || isPending} onClick={() => setPage(page + 1)}>Older</Button>
+            </nav>
+          )}
         </section>
       </div>
 
@@ -125,6 +146,7 @@ export default function ContactPage() {
         subject={subject}
         category={isDevDept ? 'TECHNICAL' : planSubject ? 'SUBSCRIPTION' : 'GENERAL'}
         dialog={{ open: composerOpen, onOpenChange: setComposerOpen, returnFocus: createButton }}
+        sendMessage={sendRequest}
         onSent={requestSent}
       />
     </div>

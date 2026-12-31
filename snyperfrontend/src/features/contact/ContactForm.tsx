@@ -3,7 +3,7 @@ import { ArrowRight, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/workspace-ui/button';
 import { DialogHeading, WorkspaceDialog } from '@/components/workspace-ui/dialog';
 import { Input } from '../../components/ui/Input';
-import { submitContactMessage, type ContactReceipt } from './contact-api';
+import { submitContactMessage } from './contact-api';
 
 export const contactTopics = {
   GENERAL: 'General inquiry',
@@ -36,10 +36,11 @@ interface ContactFormProps {
     onOpenChange: (open: boolean) => void;
     returnFocus: RefObject<HTMLButtonElement | null>;
   };
-  onSent?: (receipt: ContactReceipt) => void;
+  sendMessage?: typeof submitContactMessage;
+  onSent?: () => void;
 }
 
-export function ContactForm({ source, name = '', email = '', category = 'GENERAL', subject = '', dialog, onSent }: ContactFormProps) {
+export function ContactForm({ source, name = '', email = '', category = 'GENERAL', subject = '', dialog, sendMessage = submitContactMessage, onSent }: ContactFormProps) {
   const topicId = useId();
   const messageId = useId();
   const nameId = useId();
@@ -68,10 +69,8 @@ export function ContactForm({ source, name = '', email = '', category = 'GENERAL
     setSubmitting(true);
     setError('');
     setSent(false);
-    let receipt: ContactReceipt;
     try {
-      const { id } = await submitContactMessage(payload);
-      receipt = { id, subject: payload.subject, category: payload.category, message: payload.message, sentAt: new Date().toISOString() };
+      await sendMessage(payload);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not send your message. Please try again.');
       return;
@@ -82,7 +81,7 @@ export function ContactForm({ source, name = '', email = '', category = 'GENERAL
     setDraft({ name, email, category, subject, message: '' });
     if (dialog) dialog.onOpenChange(false);
     else setSent(true);
-    onSent?.(receipt);
+    onSent?.();
   }
 
   const identityFields = <>

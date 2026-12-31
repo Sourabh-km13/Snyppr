@@ -60,15 +60,16 @@ async function start() {
   if (contactEmailTo && !contactTransport) {
     logger.warn('Contact email is disabled because RESEND_API_KEY is the local setup placeholder');
   }
-  const contactRouter = createContactRouter({
-    allowedOrigins: authConfig.allowedOrigins, from: authConfig.emailFrom, to: contactEmailTo, transport: contactTransport,
-    onDeliveryFailure: providerStatus => logger.warn({ providerStatus }, 'Contact email delivery could not be confirmed'),
-  });
   const mailer = createOtpMailer(transport, authConfig.emailFrom);
   const developmentAdmin = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl);
   const adminPolicy = readAdminPolicy(process.env, authConfig.origin, developmentAdmin);
   const sessions = createSessionService({
     db, accessSecret: authConfig.accessSecret, rateSecret: authConfig.otpSecret, issuer: authConfig.origin, adminPolicy,
+  });
+  const contactRouter = createContactRouter({
+    allowedOrigins: authConfig.allowedOrigins, from: authConfig.emailFrom, to: contactEmailTo, transport: contactTransport,
+    onDeliveryFailure: providerStatus => logger.warn({ providerStatus }, 'Contact email delivery could not be confirmed'),
+    history: { db, sessions, onStatusUpdateFailure: () => logger.warn('Contact request delivery status could not be saved') },
   });
   const auth = createAuthService({ db, secret: authConfig.otpSecret, mailer, logger, sessions });
   const authRouter = createAuthRouter(auth, sessions, { ...authConfig, localOtpDetails: developmentAdmin });

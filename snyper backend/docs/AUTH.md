@@ -45,6 +45,10 @@ Email/password authentication, first-time email OTP verification, mandatory full
 - 2026-12-11 — Reject expired, consumed, and invalidated OTP challenges and signup grants immediately. Purge their records 24 hours after they became unusable. Keep abuse counters separate so credential cleanup cannot reset rate limits.
 - Production hosting, backups, workload validation, admin MFA, and payment integration remain design items for their relevant phases.
 
+Signed-in Support history requires a live customer session. The backend
+assigns ownership from the session and lists only that customer's requests.
+[Contact email and history contract](CONTACT.md)
+
 ## Auth flows
 ### Approved signup flow
 

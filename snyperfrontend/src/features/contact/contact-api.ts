@@ -1,20 +1,34 @@
 ﻿import { post } from '../../api/http';
+import { authenticatedRequest } from '../../state/useAuthStore';
 
 export interface ContactReceipt {
   id: string;
   subject: string;
   category: string;
   message: string;
-  sentAt: string;
+  createdAt: string;
+  sentAt: string | null;
 }
 
-export function submitContactMessage(payload: {
+export interface ContactPayload {
   name: string;
   email: string;
   category: string;
   subject: string;
   message: string;
   source: 'public' | 'in-app' | 'developer' | 'ai-assistant';
-}) {
+}
+
+export function submitContactMessage(payload: ContactPayload) {
   return post<{ id: string }>('/contact', payload);
+}
+
+export function submitSupportRequest(payload: ContactPayload) {
+  return authenticatedRequest<{ id: string }>('/contact/requests', {
+    method: 'POST', body: JSON.stringify(payload),
+  });
+}
+
+export function getSupportRequests(page: number, signal: AbortSignal) {
+  return authenticatedRequest<{ items: ContactReceipt[]; hasMore: boolean }>('/contact/requests?page=' + page, { signal });
 }

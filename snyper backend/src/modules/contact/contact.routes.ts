@@ -1,5 +1,9 @@
 ﻿import express, { Router } from 'express';
 import { randomUUID } from 'node:crypto';
+import type { Database } from '../../db/client.ts';
+import { requireRole, requireSession, type AuthenticatedHandler } from '../auth/auth.middleware.ts';
+import type { SessionService } from '../auth/services/session.service.ts';
+import { listContactRequests, markContactRequestSent, saveContactRequest } from './contact.repository.ts';
 import { noStore } from '../../shared/http/no-store.middleware.ts';
 import { AuthError } from '../auth/auth.errors.ts';
 import { requireOrigin } from '../auth/csrf.middleware.ts';
@@ -15,12 +19,15 @@ export function createContactRouter(config: {
   to: string | undefined;
   transport: EmailTransport | undefined;
   onDeliveryFailure: (providerStatus: number | null) => void;
+  history?: { db: Database; sessions: SessionService; onStatusUpdateFailure: () => void };
 }) {
   const router = Router();
   const attempts: number[] = [];
   router.use(noStore);
-  router.post('/', requireOrigin(config.allowedOrigins), express.json({ limit: '32kb' }), async (req, res) => {
-    const input = parseContactMessage(req.body);
+  const csrf = requireOrigin(config.allowedOrigins);
+  const json = express.json({ limit: '32kb' });
+
+  async function send(input: ReturnType<typeof parseContactMessage>, owner?: { db: Database; userId: string }) {
     if (!config.to || !config.transport) {
       throw new AuthError(503, 'CONTACT_UNAVAILABLE', 'Contact email is temporarily unavailable.');
     }
@@ -34,6 +41,11 @@ export function createContactRouter(config: {
     attempts.push(now);
 
     const id = randomUUID();
+    if (owner) {
+      await saveContactRequest(owner.db, {
+        id, userId: owner.userId, category: input.category, subject: input.subject, message: input.message,
+      });
+    }
     try {
       await config.transport.send({
         from: config.from,
@@ -53,7 +65,40 @@ export function createContactRouter(config: {
       config.onDeliveryFailure(error instanceof EmailDeliveryError ? error.providerStatus : null);
       throw new AuthError(502, 'CONTACT_DELIVERY_FAILED', 'Could not confirm that your message was sent. Please try again.');
     }
-    res.status(202).json({ id });
+    if (owner) {
+      try {
+        await markContactRequestSent(owner.db, owner.userId, id);
+      } catch {
+        config.history?.onStatusUpdateFailure();
+      }
+    }
+    return { id };
+  }
+
+  router.post('/', csrf, json, async (req, res) => {
+    res.status(202).json(await send(parseContactMessage(req.body)));
   });
+
+  if (config.history) {
+    const { db, sessions } = config.history;
+    const authenticate = requireSession(sessions);
+    const customer = requireRole('USER');
+    const list: AuthenticatedHandler = async (req, res) => {
+      const { page = '1' } = req.query as { page?: unknown };
+      if (typeof page !== 'string' || !/^[1-9][0-9]{0,7}$/.test(page)) {
+        throw new AuthError(400, 'INVALID_INPUT', 'Enter a valid page number.');
+      }
+      res.json(await listContactRequests(db, res.locals.auth.userId, Number(page)));
+    };
+    const create: AuthenticatedHandler = async (req, res) => {
+      const input = parseContactMessage(req.body);
+      if (input.source !== 'in-app' && input.source !== 'developer') {
+        throw new AuthError(400, 'INVALID_INPUT', 'Select a valid source for this support request.');
+      }
+      res.status(202).json(await send(input, { db, userId: res.locals.auth.userId }));
+    };
+    router.get('/requests', authenticate, customer, list);
+    router.post('/requests', csrf, authenticate, customer, json, create);
+  }
   return router;
 }
