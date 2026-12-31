@@ -13,7 +13,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isCalendar = pathname === '/calendar' || pathname === '/admin/calendar';
   const isNews = pathname === '/news' || pathname === '/admin/news';
   const isCopilot = /^\/ai-copilot\/?$/.test(pathname);
-  const isAccount = ['/profile', '/settings', '/settings/telegram'].includes(pathname);
+  const isAccount = /^\/(profile|settings|settings\/telegram|notifications|contact)\/?$/i.test(pathname);
   const { entry, targetOne, targetTwo } = useUIStore(state => setupLevelPalette[state.theme]);
   const setupColors = { '--setup-entry': entry, '--setup-target-one': targetOne, '--setup-target-two': targetTwo } as CSSProperties;
   useEffect(() => { document.title = `${isConsultations ? 'Consultations' : title} · Snyprr AI`; }, [isConsultations, title]);
