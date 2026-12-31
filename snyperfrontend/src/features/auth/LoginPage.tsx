@@ -6,12 +6,14 @@ import { Input } from '../../components/ui/Input';
 import { useAuthStore } from '../../state/useAuthStore';
 import SEO from '../../components/seo/SEO';
 import { calendarEventLink } from '../calendar/calendar-link';
+import { postLoginDestination } from '../ai-copilot/onboarding/onboarding-entry';
 
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const notice: string | undefined = location.state?.notice;
-  const calendarEvent = calendarEventLink(new URLSearchParams(location.search).get('event'));
+  const params = new URLSearchParams(location.search);
+  const requestedPage = calendarEventLink(params.get('event')) ?? (params.has('copilot') ? '/ai-copilot' : undefined);
   const { login, isLoading, authError, clearError, currentUser, restoring } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -28,14 +30,14 @@ export default function LoginPage() {
     setLocalError('');
     try {
       const account = await login(email.trim(), password);
-      const destination = calendarEvent ?? (account.adminAccess ? '/admin' : '/dashboard');
+      const destination = postLoginDestination(account, requestedPage);
       navigate(destination, { replace: true });
     } catch { /* The store supplies the error message. */ }
   };
 
   if (restoring) return <p role="status">Checking your session…</p>;
   if (currentUser) {
-    return <Navigate to={calendarEvent ?? (currentUser.adminAccess ? '/admin' : '/dashboard')} replace />;
+    return <Navigate to={postLoginDestination(currentUser, requestedPage)} replace />;
   }
 
   const displayError = localError || authError;
@@ -85,7 +87,7 @@ export default function LoginPage() {
         />
 
         <div className="flex items-center justify-end -mt-2">
-          <Link to="/forgot-password" className="text-xs text-[var(--brand-primary)] hover:underline">
+          <Link to="/login/forgot-password" className="text-xs text-[var(--brand-primary)] hover:underline">
             Forgot password?
           </Link>
         </div>

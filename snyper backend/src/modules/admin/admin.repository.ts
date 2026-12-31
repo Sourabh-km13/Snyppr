@@ -1,4 +1,4 @@
-import { count, desc, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { activityCutoff } from '../activity/activity-retention.service.ts';
 import { activityEvents } from '../../db/schemas/activity-events.schema.ts';
 import type { Database } from '../../db/client.ts';
@@ -25,21 +25,27 @@ export async function adminDashboard(db: Database) {
   return { users: accounts, subscriptions: byPlan };
 }
 
-export async function listAdminUsers(db: Database, page: PageWindow) {
+export async function listAdminUsers(db: Database, page: PageWindow & { search?: string; plan?: string }) {
+  const search = page.search ? `%${page.search.replace(/[\\%_]/g, '\\$&')}%` : undefined;
   const rows = await db.select({
     id: users.id, ...accountContact,
     role: users.roleCode, status: users.status, plan: effectivePlanCode, createdAt: users.createdAt,
   }).from(users).leftJoin(subscriptions, effectiveSubscriptionJoin)
+    .where(and(
+      search ? or(ilike(users.email, search), ilike(users.fullName, search)) : undefined,
+      page.plan ? eq(effectivePlanCode, page.plan) : undefined,
+    ))
     .orderBy(desc(users.createdAt), desc(users.id)).limit(page.limit + 1).offset(page.offset);
   return rows;
 }
 
-export async function listAdminSubscriptions(db: Database, page: PageWindow) {
+export async function listAdminSubscriptions(db: Database, page: PageWindow & { userId?: string }) {
   const rows = await db.select({
     id: subscriptions.id, userId: subscriptions.userId, user: accountContact, plan: subscriptions.planCode,
     startsAt: subscriptions.startsAt, endsAt: subscriptions.endsAt, scheduledEndsAt: subscriptions.scheduledEndsAt,
     terminationReason: subscriptions.terminationReason, createdAt: subscriptions.createdAt,
   }).from(subscriptions).innerJoin(users, eq(subscriptions.userId, users.id))
+    .where(page.userId ? eq(subscriptions.userId, page.userId) : undefined)
     .orderBy(desc(subscriptions.createdAt), desc(subscriptions.id))
     .limit(page.limit + 1).offset(page.offset);
   return rows;
@@ -58,7 +64,7 @@ type ActivityRow = {
   details: Record<string, string>;
 };
 
-export async function listAdminActivity(db: Database, page: PageWindow) {
+export async function listAdminActivity(db: Database, page: PageWindow & { userId?: string }) {
   const cutoff = activityCutoff(new Date());
   const { rows } = await db.execute<ActivityRow>(sql`
     with activity_page as (
@@ -68,12 +74,14 @@ export async function listAdminActivity(db: Database, page: PageWindow) {
         ${activityEvents.occurredAt} as "occurredAt", ${activityEvents.details} as details
       from ${activityEvents}
       where ${activityEvents.occurredAt} > ${cutoff.toISOString()}::timestamptz
+        ${page.userId ? sql`and ${activityEvents.subjectUserId} = ${page.userId}` : sql``}
       union all
       select ${subscriptions.id}, 'PAID_PLAN_EXPIRED', null, null,
         ${subscriptions.userId}, ${subscriptions.id}, ${subscriptions.endsAt},
         jsonb_build_object('plan', ${subscriptions.planCode})
       from ${subscriptions}
       where ${subscriptions.planCode} <> 'FREE' and ${subscriptions.endsAt} = ${subscriptions.scheduledEndsAt}
+        ${page.userId ? sql`and ${subscriptions.userId} = ${page.userId}` : sql``}
         and ${subscriptions.endsAt} > ${cutoff.toISOString()}::timestamptz
         and ${subscriptions.endsAt} <= statement_timestamp()
       order by "occurredAt" desc, id desc, kind

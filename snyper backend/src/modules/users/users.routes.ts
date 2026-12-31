@@ -10,5 +10,6 @@ export function createUsersRouter(db: Database, sessions: SessionService) {
   const controller = createUsersController(db);
   router.use(noStore);
   router.get('/me', requireSession(sessions), controller.me);
+  router.get('/credits', requireSession(sessions), controller.credits);
   return router;
 }

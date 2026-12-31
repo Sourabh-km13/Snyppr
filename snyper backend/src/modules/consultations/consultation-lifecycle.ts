@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, lte, or, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.ts';
 import { consultationEmails } from '../../db/schemas/consultation-emails.schema.ts';
 import { consultations as table } from '../../db/schemas/consultations.schema.ts';
+import { refundCredits } from '../credits/credit.service.ts';
 import type { createConsultationEmail } from './consultation.email.ts';
 import { consultationNow, outcomeDeadline, pendingAutomaticEmails, requestDeadline } from './consultation.repository.ts';
 
@@ -19,10 +20,13 @@ export async function reconcileConsultationDeadlines(tx: Transaction, userId?: s
     expiredAt: sql`CASE WHEN ${expired} THEN ${requestDeadline} END`,
     unverifiedAt: sql`CASE WHEN ${unverified} THEN ${outcomeDeadline} END`,
     updatedAt: consultationNow,
-  }).where(inArray(table.id, candidates)).returning({ consultationId: table.id, event: table.status });
+  }).where(inArray(table.id, candidates)).returning({ consultationId: table.id, userId: table.userId, event: table.status });
   const notifications = changed.flatMap(({ consultationId, event }) =>
     event === 'EXPIRED' || event === 'UNVERIFIED' ? [{ consultationId, event }] : []);
   if (notifications.length) await tx.insert(consultationEmails).values(notifications);
+  for (const row of changed) {
+    if (row.event === 'EXPIRED') await refundCredits(tx, row.userId, `consultation:${row.consultationId}`);
+  }
 }
 
 export async function maintainConsultations(db: Database, deliver: ReturnType<typeof createConsultationEmail>) {

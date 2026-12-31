@@ -74,14 +74,15 @@ export function CopilotProfileView({ profile, questionnaire, onDeleted }: {
     }
   }
 
-  const sections = activeSections(questionnaire.sections, profile.answers).filter(section => section.id !== 'eligibility');
+  const sections = activeSections(questionnaire.sections, profile.answers).filter(section => section.id !== 'eligibility'
+    && section.questions.some(question => profile.answers[question.id]?.length));
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(profile.updatedAt));
 
   return <div className="copilot-profile-grid">
     <aside className="copilot-profile-tools copilot-panel">
       <h2>Your profile controls</h2>
       <p>Updated {date}</p>
-      <Button asChild><Link to="?view=edit"><Pencil aria-hidden="true" /> Edit profile</Link></Button>
+      <Button asChild><Link to="?view=edit"><Pencil aria-hidden="true" /> Edit preferences</Link></Button>
       <Button type="button" variant="outline" loading={exporting} onClick={() => void download()}><Download aria-hidden="true" /> Download data</Button>
       <Button type="button" variant="ghost" className="copilot-delete-button" onClick={() => setDialog(true)}>Delete profile</Button>
       {error && <p className="copilot-error" role="status">{error}</p>}

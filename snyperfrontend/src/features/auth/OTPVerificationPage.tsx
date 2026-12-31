@@ -81,7 +81,7 @@ export default function OTPVerificationPage() {
       setDelivery(response.delivery ?? 'accepted');
       setResendMsg(response.delivery === 'sent'
         ? 'A new verification code was sent. Use the latest code.'
-        : 'Another verification request was received. Use the latest code if an email arrives.');
+        : 'New signup request received. Enter the latest code if one arrives.');
       setOtp(Array(OTP_LEN).fill(''));
       setCooldown(60);
     } catch (error) {
@@ -116,11 +116,11 @@ export default function OTPVerificationPage() {
         <div className="w-16 h-16 rounded-2xl bg-[var(--brand-primary)]/10 border border-[var(--brand-primary)]/30 flex items-center justify-center mb-4">
           <Mail className="w-8 h-8 text-[var(--brand-primary)]" />
         </div>
-        <h1>{delivery === 'sent' ? 'Verification code sent' : delivery === 'failed' ? 'Code could not be sent' : 'Verification request received'}</h1>
+        <h1>{delivery === 'sent' ? 'Verification code sent' : delivery === 'failed' ? 'Code could not be sent' : 'Signup request received'}</h1>
         <p className="text-sm text-[var(--text-muted)] mt-2 max-w-xs leading-relaxed">
           {delivery === 'sent' ? `Enter the six-digit code sent to ${maskedEmail}. It expires in five minutes.`
             : delivery === 'failed' ? 'Request a new code when the resend button is available.'
-            : `If a code arrives at ${maskedEmail}, enter it below. Check your spam folder if you are waiting for the email.`}
+            : `Codes are sent only for new accounts. Enter the code if it arrives at ${maskedEmail}.`}
         </p>
       </div>
 
@@ -195,8 +195,6 @@ export default function OTPVerificationPage() {
       <p className="text-center text-sm text-[var(--text-muted)] mt-3">
         Already have an account?{' '}
         <Link to="/login" className="text-[var(--brand-primary)] hover:underline">Sign in</Link>
-        {' · '}
-        <Link to="/forgot-password" className="text-[var(--brand-primary)] hover:underline">Forgot password</Link>
       </p>
     </div>
   );

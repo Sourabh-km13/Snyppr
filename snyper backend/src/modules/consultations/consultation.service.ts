@@ -1,10 +1,11 @@
-import { and, eq, gt, inArray, lt, lte, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Database } from '../../db/client.ts';
 import { consultationEmails } from '../../db/schemas/consultation-emails.schema.ts';
 import { consultations } from '../../db/schemas/consultations.schema.ts';
 import { AuthError } from '../auth/auth.errors.ts';
-import { consultationNotificationEvents } from './consultation.constants.ts';
+import { consultationCost, lockCreditAccount, refundCredits, spendCredits } from '../credits/credit.service.ts';
+import { consultationMonthlyLimit, consultationNotificationEvents } from './consultation.constants.ts';
 import type { createConsultationEmail } from './consultation.email.ts';
 import { consultationNow, hasMeetingConflict, outcomeDeadline, readAdminConsultation, readOwnedConsultation, requestDeadline } from './consultation.repository.ts';
 import { reconcileConsultationDeadlines } from './consultation-lifecycle.ts';
@@ -26,8 +27,21 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
   async function create(userId: string, userNote?: string) {
     try {
       return await db.transaction(async tx => {
+        await lockCreditAccount(tx, userId);
         await reconcileConsultationDeadlines(tx, userId);
+        const monthStart = sql`date_trunc('month', statement_timestamp(), 'UTC')`;
+        const [usage] = await tx.select({ count: sql<number>`count(*)::int` })
+          .from(consultations)
+          .where(and(
+            eq(consultations.userId, userId),
+            gte(consultations.createdAt, monthStart),
+            inArray(consultations.status, ['REQUESTED', 'SCHEDULED', 'AWAITING_OUTCOME', 'COMPLETED', 'UNVERIFIED']),
+          ));
+        if ((usage?.count ?? 0) >= consultationMonthlyLimit) {
+          throw new AuthError(409, 'CONSULTATION_MONTHLY_LIMIT', `You have reached the limit of ${consultationMonthlyLimit} consultations this month.`);
+        }
         const [created] = await tx.insert(consultations).values({ userId, userNote: userNote || null, createdAt: consultationNow, updatedAt: consultationNow }).returning({ id: consultations.id });
+        await spendCredits(tx, userId, consultationCost, `consultation:${created!.id}`, "You don't have enough credits.");
         return (await readOwnedConsultation(tx, userId, created!.id))!;
       });
     } catch (error) {
@@ -45,7 +59,10 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext('consultation-calendar'), 0)`);
       }
       const target = eq(consultations.id, id);
-      const [current] = await tx.select({ status: consultations.status }).from(consultations).where(target).for('update');
+      const [owner] = await tx.select({ userId: consultations.userId }).from(consultations).where(target);
+      if (!owner) throw notFound();
+      await lockCreditAccount(tx, owner.userId);
+      const [current] = await tx.select({ status: consultations.status, userId: consultations.userId }).from(consultations).where(target).for('update');
       if (!current) throw notFound();
       const changes: ConsultationUpdate = { adminId, updatedAt: consultationNow };
       const requestOpen = and(eq(consultations.status, 'REQUESTED'), gt(requestDeadline, consultationNow));
@@ -86,6 +103,9 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
       }
       const event = consultationNotificationEvents.find(candidate => candidate === updated.status);
       if (event) await tx.insert(consultationEmails).values({ consultationId: id, event });
+      if (updated.status === 'REJECTED' || updated.status === 'CANCELLED' || updated.status === 'DID_NOT_TAKE_PLACE') {
+        await refundCredits(tx, current.userId, `consultation:${id}`);
+      }
       return (await readAdminConsultation(tx, id))!;
     }).catch(error => {
       if (violates(error, 'consultations_no_overlap')) throw conflict();

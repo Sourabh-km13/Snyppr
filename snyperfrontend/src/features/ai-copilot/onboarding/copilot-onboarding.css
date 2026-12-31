@@ -35,25 +35,11 @@
 .copilot-entry { display: grid; justify-items: start; gap: 1rem; max-width: 47rem; padding: clamp(1.25rem, 5vw, 2.5rem); }
 .copilot-entry h2 { font-size: clamp(1.375rem, 3vw, 1.75rem); line-height: 1.25; }
 .copilot-entry h2 + p { margin-top: .625rem; }
-.copilot-entry-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 10px; border: 1px solid var(--desk-border); color: var(--desk-purple); background: var(--desk-purple-bg); }
-.copilot-entry-icon svg { width: 19px; height: 19px; }
-.copilot-entry-time, .copilot-help, .copilot-disclaimer { font-size: .875rem; }
-.copilot-entry-actions, .copilot-action-group, .copilot-dialog-actions { display: flex; flex-wrap: wrap; gap: .625rem; align-items: center; }
+.copilot-help { font-size: .875rem; }
+.copilot-action-group, .copilot-dialog-actions { display: flex; flex-wrap: wrap; gap: .625rem; align-items: center; }
 .copilot-disclaimer { margin-top: 1rem; }
-.copilot-success:not(:empty) { margin-block: -.5rem 1rem; font-size: .875rem; color: var(--desk-up); }
 
-.copilot-setup-grid, .copilot-profile-grid { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); gap: clamp(1.25rem, 3vw, 2.5rem); align-items: start; }
-.copilot-rail { min-width: 0; padding-block: .625rem; }
-.copilot-progress-count { font-size: .875rem; font-variant-numeric: tabular-nums; font-weight: 600; }
-.copilot-rail progress { width: 100%; height: 5px; display: block; overflow: hidden; appearance: none; border: 0; border-radius: 4px; background: var(--desk-subtle); color: var(--desk-purple); margin-block: .75rem 1.25rem; }
-.copilot-rail progress::-webkit-progress-bar { background: var(--desk-subtle); }
-.copilot-rail progress::-webkit-progress-value { background: var(--desk-purple); }
-.copilot-rail progress::-moz-progress-bar { background: var(--desk-purple); }
-.copilot-rail ol { list-style: none; display: grid; gap: .25rem; padding: 0; margin: 0; }
-.copilot-rail li { display: flex; align-items: center; gap: .625rem; padding: .5rem .375rem; color: var(--desk-muted); font-size: .875rem; }
-.copilot-rail li[aria-current='step'] { color: var(--desk-text); font-weight: 600; }
-.copilot-step-marker { display: grid; place-items: center; flex: 0 0 24px; height: 24px; border-radius: 6px; border: 1px solid var(--desk-border); font-variant-numeric: tabular-nums; font-size: .75rem; }
-.copilot-rail li[aria-current='step'] .copilot-step-marker { background: var(--desk-purple); color: var(--copilot-accent-text, var(--desk-panel)); border-color: var(--desk-purple); }
+.copilot-profile-grid { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); gap: clamp(1.25rem, 3vw, 2.5rem); align-items: start; }
 
 .copilot-form-panel { padding: clamp(1.125rem, 4vw, 2rem); }
 .copilot-section-head { padding-bottom: 1.25rem; border-bottom: 1px solid var(--desk-border); margin-bottom: 1.5rem; }
@@ -102,10 +88,7 @@
 }
 
 @media (max-width: 760px) {
-  .copilot-setup-grid, .copilot-profile-grid { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .copilot-rail { padding: 0; }
-  .copilot-rail ol { display: none; }
-  .copilot-rail progress { margin-block: .5rem 0; }
+  .copilot-profile-grid { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .copilot-profile-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .copilot-profile-tools :is(h2, p) { grid-column: 1 / -1; }
   .copilot-profile-tools [data-slot='button'] { white-space: normal; text-align: center; }
@@ -115,4 +98,132 @@
   .copilot-options, .copilot-profile-section dl > div { grid-template-columns: minmax(0, 1fr); gap: .375rem; }
   .copilot-form-actions .copilot-action-group { justify-content: flex-start; }
   .copilot-profile-tools { grid-template-columns: minmax(0, 1fr); }
+}
+
+.copilot-standalone {
+  min-height: 100dvh;
+  background: var(--desk-bg);
+  color: var(--desk-text);
+}
+.copilot-standalone-head {
+  display: flex;
+  align-items: center;
+  min-height: 4.25rem;
+  padding: max(.75rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) .75rem max(1.25rem, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--desk-border);
+}
+.copilot-standalone main {
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+}
+.copilot-standalone .copilot-workspace {
+  padding-block-start: clamp(1.5rem, 5dvh, 3rem);
+}
+.copilot-mentor-layout {
+  display: grid;
+  width: min(100%, 39rem);
+  margin-inline: auto;
+  gap: 1.5rem;
+}
+.copilot-mentor-masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block-end: 1rem;
+  border-bottom: 1px solid var(--desk-border);
+}
+.copilot-mentor-brand {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.copilot-mentor-brand svg {
+  box-sizing: content-box;
+  padding: .625rem;
+  border: 1px solid var(--desk-border);
+  border-radius: 10px;
+  color: var(--desk-purple);
+  background: var(--desk-panel);
+}
+.copilot-mentor-brand small {
+  display: block;
+  margin-top: .2rem;
+  color: var(--desk-muted);
+  font-size: .8125rem;
+  font-weight: 400;
+}
+.copilot-mentor-meta { color: var(--desk-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.copilot-draft-control { justify-self: start; min-height: 44px; margin-inline-start: -.75rem; }
+.copilot-mentor-progress {
+  display: grid;
+  gap: .75rem;
+  margin-bottom: 1.75rem;
+  color: var(--desk-muted);
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.copilot-mentor-track { display: flex; gap: .375rem; }
+.copilot-mentor-track span { flex: 1; height: 4px; border-radius: 4px; background: var(--desk-subtle); }
+.copilot-mentor-track span[data-reached='true'] { background: var(--desk-purple); }
+.copilot-mentor-layout .copilot-form-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.copilot-mentor-layout .copilot-section-head {
+  padding: 0;
+  border: 0;
+  margin-bottom: 1.25rem;
+}
+.copilot-section-head h1 {
+  width: fit-content;
+  font-size: clamp(1.75rem, 4vw, 2.625rem);
+  line-height: 1.12;
+  letter-spacing: -.03em;
+  font-weight: 600;
+}
+.copilot-section-head .copilot-eligibility-note { color: var(--desk-muted); font-size: .875rem; }
+.copilot-section-head h1:focus-visible { outline: 2px solid var(--desk-purple); outline-offset: 3px; }
+.copilot-mentor-layout .copilot-fields { gap: 1.125rem; }
+.copilot-mentor-layout .copilot-option {
+  min-height: 3.375rem;
+  padding-inline: .875rem;
+  background: var(--desk-panel);
+}
+.copilot-mentor-layout .copilot-option:has(input:checked) {
+  background: var(--desk-subtle);
+  border-color: var(--desk-purple);
+}
+@media (hover: hover) {
+  .copilot-mentor-layout .copilot-option:hover { background: var(--desk-subtle); }
+}
+.copilot-mentor-layout .copilot-option:has(:focus-visible) { outline: 2px solid var(--desk-purple); outline-offset: 2px; }
+.copilot-mentor-layout .copilot-option input:focus-visible { outline-offset: 1px; }
+.copilot-mentor-layout .copilot-consent label { font-size: .9375rem; }
+.copilot-mentor-layout .copilot-help { font-size: .875rem; }
+.copilot-first-conversation {
+  margin-top: 1rem;
+  padding: .75rem 1rem;
+  border-inline-start: 2px solid var(--desk-purple);
+  background: var(--desk-panel);
+  color: var(--copilot-secondary, var(--desk-muted));
+  font-size: .875rem;
+}
+.copilot-mentor-layout[data-editing='true'] .copilot-question + .copilot-question {
+  border-top: 1px solid var(--desk-border);
+  padding-top: 1rem;
+}
+@media (max-width: 760px) {
+  .copilot-mentor-layout { gap: 1rem; }
+  .copilot-mentor-masthead { padding-block-end: .75rem; }
+  .copilot-mentor-progress { margin-bottom: 1.25rem; }
+}
+@media (max-width: 520px) {
+  .copilot-mentor-layout .copilot-form-panel:not([data-eligibility='true']) .copilot-options { grid-template-columns: minmax(0, 1fr); }
+  .copilot-mentor-layout [data-eligibility='true'] .copilot-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .copilot-mentor-layout .copilot-form-actions .copilot-action-group { flex-wrap: wrap; }
 }

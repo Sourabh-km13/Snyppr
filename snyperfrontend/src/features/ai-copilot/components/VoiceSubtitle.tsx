@@ -7,7 +7,7 @@ interface VoiceSubtitleProps {
 }
 
 const STATE_LABELS: Record<VoiceState, string> = {
-  idle: 'Say "Hey Snyperr AI" or tap the orb',
+  idle: 'Say "Hey Snyprr AI" or tap the orb',
   listening: 'Listening...',
   thinking: 'Thinking...',
   speaking: 'Speaking...',

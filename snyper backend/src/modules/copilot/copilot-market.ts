@@ -34,6 +34,7 @@ const rsi = /\b(?:RSI|relative strength index)\b/i;
 
 export function asksToCompareIndicators(text: string) {
   return atr.test(text) && rsi.test(text) && /\b(?:difference|compare|versus|vs|farak|antar)\b/i.test(text)
+    && /^\s*(?:(?:please|bhai)\s+)?(?:what|how|explain|compare|ATR|RSI|average true range|relative strength index)\b/iu.test(text)
     && !/\b(?:current|latest|live|today|chart|calculate|settings|strategy|entry|target|signal)\b|\?\s*\p{L}/iu.test(text) && !mentionsMarketIdentity(text);
 }
 

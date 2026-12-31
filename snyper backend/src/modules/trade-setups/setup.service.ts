@@ -18,11 +18,11 @@ import { analysisOverdueBefore, isLegacyScheduledAnalysis, readLastAnalysisFailu
 import { lockSetupPair, notifySetupPair, removeWaitForRelease } from './setup-wait.service.ts';
 import { readSetupStatus } from './setup-status.ts';
 
+import { findSetupCost, lockCreditAccount, readCredits, readCreditsInTx, spendCredits } from '../credits/credit.service.ts';
+
 export const openStates = ['WAITING', 'ACTIVE'] as const;
 export const openSetup = inArray(tradeSetups.state, [...openStates]);
 type Setup = typeof tradeSetups.$inferSelect;
-const startingCredits = 20;
-const priceOfCheck = 3;
 const payloadHash = (value: object) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const releasedSetup = isNotNull(tradeSetups.releasedAt);
 
@@ -40,12 +40,6 @@ async function access(db: Database | Transaction, userId: string, adminAccess: b
   if (!account) throw fail(401, 'INVALID_SESSION', 'Sign in to continue.');
   // Developer fixtures and future verified billing events both create effective subscription terms.
   return adminAccess || account.plan !== 'FREE';
-}
-
-async function availableCredits(db: Database | Transaction, userId: string) {
-  const [result] = await db.select({ spent: sql<number>`coalesce(sum(${setupChecks.debit}), 0)::int` })
-    .from(setupChecks).where(eq(setupChecks.userId, userId));
-  return startingCredits - (result?.spent ?? 0);
 }
 
 const summary = (setup: Setup) => ({
@@ -87,10 +81,15 @@ function priceCheckpoint(terms: Pick<Setup, 'direction' | 'entryLow' | 'entryHig
 export function createSetupService(db: Database, marketTick: (symbol: ReturnType<typeof readPublication>['symbol']) => Promise<string> = async symbol => fixtureTick(symbol),
   marketTrade?: (symbol: string) => Promise<BinanceTrade>, telegramBotId?: number) {
   async function readAccess(userId: string, symbol?: string, adminAccess = false) {
-    const [unlocked] = symbol ? await db.select({ id: setupUnlocks.setupId }).from(setupUnlocks)
-      .innerJoin(tradeSetups, eq(tradeSetups.id, setupUnlocks.setupId))
-      .where(and(eq(setupUnlocks.userId, userId), eq(tradeSetups.symbol, symbol), openSetup, adminAccess ? undefined : releasedSetup)) : [];
-    return { included: await access(db, userId, adminAccess), balance: await availableCredits(db, userId), unlockedSetupId: unlocked?.id };
+    const [unlocked, included, balance] = await Promise.all([
+      symbol ? db.select({ id: setupUnlocks.setupId }).from(setupUnlocks)
+        .innerJoin(tradeSetups, eq(tradeSetups.id, setupUnlocks.setupId))
+        .where(and(eq(setupUnlocks.userId, userId), eq(tradeSetups.symbol, symbol), openSetup, adminAccess ? undefined : releasedSetup))
+        .then(rows => rows[0]) : Promise.resolve(undefined),
+      access(db, userId, adminAccess),
+      readCredits(db, userId).then(result => result.available),
+    ]);
+    return { included, balance, unlockedSetupId: unlocked?.id };
   }
 
   async function hasUnlock(db: Database | Transaction, userId: string, id: string) {
@@ -114,7 +113,7 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
 
   async function check(userId: string, symbol: string, requestId: string, adminAccess = false, expectedSignal?: string | null) {
     return db.transaction(async tx => {
-      await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('no key update');
+      await lockCreditAccount(tx, userId);
       const [receipt] = await tx.select().from(setupChecks).where(and(eq(setupChecks.userId, userId), eq(setupChecks.requestId, requestId)));
       const included = await access(tx, userId, adminAccess);
       if (receipt) {
@@ -139,13 +138,14 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
         throw fail(409, 'SIGNAL_CHANGED', 'The signal changed. Check the latest status before unlocking. No credits were used.');
       }
       if (setup && !adminAccess) requireSharedAnalysis(setup, true);
-      const balance = await availableCredits(tx, userId);
       const unlocked = setupId ? await hasUnlock(tx, userId, setupId) : waitId ? await hasWaitUnlock(tx, userId, waitId) : false;
-      const debit = signalId && !included && !unlocked ? priceOfCheck : 0;
-      if (balance < debit) throw fail(409, 'CREDITS_REQUIRED', 'You need 3 credits to unlock this signal.');
+      const shouldCharge = !adminAccess && !unlocked;
+      const result = shouldCharge
+        ? await spendCredits(tx, userId, findSetupCost, `setup:${requestId}`, `You need ${findSetupCost} credits to run Find Setup.`)
+        : { debit: 0, balance: (await readCreditsInTx(tx, userId)).available };
       if (setupId && !unlocked) await tx.insert(setupUnlocks).values({ userId, setupId }).onConflictDoNothing();
-      await tx.insert(setupChecks).values({ userId, requestId, symbol, setupId, waitId, debit, balance: balance - debit });
-      return { setupId, ...(waitId ? { waitId } : {}), balance: balance - debit, debit };
+      await tx.insert(setupChecks).values({ userId, requestId, symbol, setupId, waitId, debit: result.debit, balance: result.balance });
+      return { setupId, ...(waitId ? { waitId } : {}), balance: result.balance, debit: result.debit };
     });
   }
 

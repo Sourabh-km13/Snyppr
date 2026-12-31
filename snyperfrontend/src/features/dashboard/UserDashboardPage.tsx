@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, Coins, FileSearch, LoaderCircle, ScanSearch } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '@/api/http';
+import { creditsQueryKey } from '@/api/credits';
+import { browserSessionId } from '@/api/session-identity';
 import { Button } from '@/components/workspace-ui/button';
 import { AnimatedContent } from '@/components/motion/AnimatedContent';
 import { useAuthStore } from '@/state/useAuthStore';
@@ -81,6 +83,13 @@ export default function UserDashboardPage() {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  const accessToken = useAuthStore(state => state.accessToken);
+  const adminAccess = !!useAuthStore(state => state.currentUser?.adminAccess);
+  const sessionId = browserSessionId(accessToken, userId);
+  const invalidateCredits = () => {
+    void client.invalidateQueries({ queryKey: accessKey(userId) });
+    if (userId && sessionId) void client.invalidateQueries({ queryKey: creditsQueryKey(userId, sessionId) });
+  };
   const access = useQuery({ queryKey: [...accessKey(userId), market.symbol], queryFn: ({ signal }) => setupRequest<SetupAccess>('/access?symbol=' + market.symbol, undefined, signal) });
   const liveStatus = useQuery({
     queryKey: statusKey(userId, market.symbol), enabled: !!userId,
@@ -218,7 +227,7 @@ export default function UserDashboardPage() {
     try {
       const result = await setupRequest<CheckResult>('/check', { symbol, requestId: id, signalId }, controller.signal);
       try { sessionStorage.removeItem(storageKey); } catch { /* The receipt remains available. */ }
-      void client.invalidateQueries({ queryKey: accessKey(userId) });
+      invalidateCredits();
       const latest = result.waitId ? await refreshSignal(controller.signal) : undefined;
       window.clearTimeout(slowNotice);
       const remaining = minimumSetupSearchMs - (performance.now() - startedAt);
@@ -245,7 +254,7 @@ export default function UserDashboardPage() {
       const message = controller.signal.aborted ? 'The setup request timed out. Try again.'
         : error instanceof Error ? error.message : 'Could not check. Try again.';
       setChecks(state => ({ ...state, [symbol]: { state: 'error', message } }));
-      if (error instanceof ApiError && error.code === 'CREDITS_REQUIRED') void client.invalidateQueries({ queryKey: accessKey(userId) });
+      if (error instanceof ApiError && error.code === 'CREDITS_REQUIRED') invalidateCredits();
       if (error instanceof ApiError && ['SETUP_LOCKED', 'SIGNAL_CHANGED'].includes(error.code)) {
         try { sessionStorage.removeItem(storageKey); } catch { /* Access is still checked by the API. */ }
         if (error.code === 'SIGNAL_CHANGED') {
@@ -336,9 +345,9 @@ export default function UserDashboardPage() {
                   </Button>
             {access.isError ? <Button variant="outline" onClick={() => { void access.refetch(); }}>Retry loading access</Button>
               : fromTelegram && unlocked ? <span>You’ve already unlocked this setup.</span>
-              : access.data?.included ? <span>Signal unlocks included with your plan</span>
+              : adminAccess ? <span>Admin access — Find Setup checks don’t use credits.</span>
               : access.data ? <>
-                <p className="flex items-center justify-between gap-2"><span className="inline-flex items-center gap-1.5"><Coins size={14} aria-hidden="true" /> {access.data.balance} credits available</span><span className="tabular-nums">3 per new unlock</span></p>
+                <p className="flex items-center justify-between gap-2"><span className="inline-flex items-center gap-1.5"><Coins size={14} aria-hidden="true" /> {access.data.balance} credits available</span><span className="tabular-nums">3 per Find Setup check</span></p>
                 {access.data.balance < 3 && <Link to="/profile" className="inline-flex min-h-11 items-center font-semibold text-[var(--desk-purple)] hover:underline">View current plan</Link>}
               </> : <span>Loading access…</span>}
           </footer>}

@@ -12,6 +12,7 @@ import { createSessionService } from '../src/modules/auth/services/session.servi
 import { hashPassword } from '../src/modules/auth/utils/credential.util.ts';
 import { consultationDurations } from '../src/modules/consultations/consultation.constants.ts';
 import { createConsultationRouters } from '../src/modules/consultations/consultation.routes.ts';
+import { readCredits, spendCredits } from '../src/modules/credits/credit.service.ts';
 import type { EmailTransport } from '../src/modules/email/email.transport.ts';
 import { useTestDatabase } from './database-fixture.ts';
 
@@ -141,6 +142,45 @@ test('consultations enforce access, calendar invariants, transitions and post-co
   const sameRace = await Promise.all([action(same, 'reject', { reason: 'No availability' }), action(same, 'reject', { reason: 'No availability' })]);
   assert.deepEqual(sameRace.map(r => r.status).sort(), [200, 409]);
   assert.match(deliveries.find(mail => mail.key.includes(same))!.message.text, /No availability/);
+  const sameOwner = (await db.select({ userId: consultations.userId }).from(consultations).where(eq(consultations.id, same)))[0]!.userId;
+  assert.equal((await readCredits(db, sameOwner)).available, 1500);
+
+  const limited = await account('consultation-limit', 'PREMIUM');
+  const firstLimited = await create(limited.token);
+  assert.equal(firstLimited.status, 201);
+  assert.equal((await readCredits(db, limited.id)).available, 1400);
+  const firstLimitedId = firstLimited.data.consultation.id as string;
+  const firstLimitedStart = new Date(Date.now() + 25 * day);
+  assert.equal((await action(firstLimitedId, 'schedule', booking(firstLimitedStart))).status, 200);
+  const recentlyEndedMeeting = {
+    createdAt: sql`statement_timestamp() - interval '34 minutes'`,
+    scheduledAt: sql`statement_timestamp() - interval '33 minutes'`,
+    startAt: sql`statement_timestamp() - interval '32 minutes'`,
+    endAt: sql`statement_timestamp() - interval '2 minutes'`,
+  };
+  await db.update(consultations).set(recentlyEndedMeeting).where(eq(consultations.id, firstLimitedId));
+  assert.equal((await action(firstLimitedId, 'complete')).status, 200);
+  const secondLimited = await create(limited.token);
+  assert.equal(secondLimited.status, 201);
+  assert.equal((await readCredits(db, limited.id)).available, 1300);
+  const secondLimitedId = secondLimited.data.consultation.id as string;
+  assert.equal((await action(secondLimitedId, 'schedule', booking(new Date(Date.now() + 26 * day)))).status, 200);
+  await db.update(consultations).set(recentlyEndedMeeting).where(eq(consultations.id, secondLimitedId));
+  assert.equal((await action(secondLimitedId, 'complete')).status, 200);
+  const thirdLimited = await create(limited.token);
+  assert.equal(thirdLimited.status, 409);
+  assert.equal(thirdLimited.data.error.code, 'CONSULTATION_MONTHLY_LIMIT');
+  assert.equal((await readCredits(db, limited.id)).available, 1300);
+
+  const broke = await account('consultation-broke', 'PREMIUM');
+  assert.equal((await readCredits(db, broke.id)).available, 1500);
+  await db.transaction(async tx => { await spendCredits(tx, broke.id, 1450, 'fixture:drain'); });
+  assert.equal((await readCredits(db, broke.id)).available, 50);
+  const denied = await create(broke.token);
+  assert.equal(denied.status, 409);
+  assert.equal(denied.data.error.code, 'CREDITS_REQUIRED');
+  assert.equal(denied.data.error.message, "You don't have enough credits.");
+  assert.equal((await readCredits(db, broke.id)).available, 50);
 
   for (const [index, duration] of consultationDurations.entries()) {
     const item = await add(`consultation-duration-${duration}`);
@@ -151,8 +191,12 @@ test('consultations enforce access, calendar invariants, transitions and post-co
     assert.equal(result.data.consultation.endAt, new Date(+midnight + duration * 60_000).toISOString());
   }
 
-  await db.update(consultations).set({ createdAt: new Date(Date.now() - 3 * day), scheduledAt: new Date(Date.now() - 2 * day),
-    startAt: new Date(Date.now() - day), endAt: new Date(Date.now() - day + 30 * 60_000) }).where(eq(consultations.id, id));
+  await db.update(consultations).set({
+    createdAt: sql`statement_timestamp() - interval '3 days'`,
+    scheduledAt: sql`statement_timestamp() - interval '2 days'`,
+    startAt: sql`statement_timestamp() - interval '1 day'`,
+    endAt: sql`statement_timestamp() - interval '1 day' + interval '30 minutes'`,
+  }).where(eq(consultations.id, id));
   assert.deepEqual((await api(`${adminBase}?section=awaiting`, admin.token)).data.items.map((row: { id: string }) => row.id), [id]);
   const pendingReview = (await api(base, premium.token)).data;
   assert.equal(pendingReview.active, null);
@@ -175,6 +219,7 @@ test('consultations enforce access, calendar invariants, transitions and post-co
   assert.equal(failed.status, 200);
   assert.equal(failed.data.consultation.status, 'CANCELLED');
   assert.equal(failed.data.consultation.emailStatus, 'failed');
+  assert.equal((await readCredits(db, adjacentOwner.id)).available, 1500);
   assert.equal(failureCount, 1);
   const cancelFeed = (await api(`${feed}?limit=1`, adjacentOwner.token)).data;
   assert.equal(cancelFeed.unreadCount, 2);

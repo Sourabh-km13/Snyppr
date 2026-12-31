@@ -136,7 +136,7 @@ test('preserves refusal when support and advice appear with a product intent', (
   assert.deepEqual(matchLandingChatbot('Recomend a stock to hold next week').declines, [{ reason: 'financial_advice' }]);
 });
 
-test('never supplies a direct reset action from an unconfirmed or negated code reference', () => {
+test('distinguishes confirmed reset codes and directs recovery to sign-in', () => {
   const recovery = selectChatbotSuggestion('password_reset').context;
   for (const input of [
     'Where do I enter the reset code?',
@@ -148,7 +148,9 @@ test('never supplies a direct reset action from an unconfirmed or negated code r
   }
   assert.equal(matchLandingChatbot('I already have my reset code', recovery).resetCodeConfirmed, true);
   assert.equal(selectChatbotSuggestion('reset_code_entry').resetCodeConfirmed, true);
-  assert.ok(!CHATBOT_KNOWLEDGE.reset_code_entry.links?.includes('password_reset'));
+  for (const intent of ['sign_in_help', 'password_reset', 'reset_code_delivery', 'reset_code_entry'] as const) {
+    assert.deepEqual(replyFor(selectChatbotSuggestion(intent)).links, ['sign_in'], intent);
+  }
 });
 
 test('one acknowledgment preserves context, while repeated acknowledgments and topic changes clear it', () => {
@@ -192,7 +194,7 @@ test('returns deterministic, closed result data across repeated calls', () => {
 test('curated content has approved actions, current source paths, and consistent branding', () => {
   const router = readFileSync(new URL('../src/app/router/Router.tsx', import.meta.url), 'utf8');
   const routes = new Set(Array.from(router.matchAll(/\bpath: '([^']+)'/gu), ([, path]) => path));
-  const approvedPaths = ['/about', '/ai-copilot', '/calendar', '/dashboard', '/forgot-password', '/login', '/news', '/performance', '/profile', '/signup'];
+  const approvedPaths = ['/about', '/ai-copilot', '/calendar', '/dashboard', '/login', '/news', '/performance', '/profile', '/signup'];
   assert.deepEqual(Object.values(CHATBOT_LINKS).map(({ to }) => to).sort(), approvedPaths);
 
   const replies = [CHATBOT_WELCOME, CHATBOT_FALLBACK, ...Object.values(CHATBOT_KNOWLEDGE), ...Object.values(CHATBOT_UNSUPPORTED)];
@@ -202,8 +204,8 @@ test('curated content has approved actions, current source paths, and consistent
     ...Object.values(CHATBOT_LINKS).map(({ label }) => label),
     ...Object.values(CHATBOT_CLARIFICATIONS),
   ];
-  assert.equal(CHATBOT_BRAND, 'Snyperr');
-  for (const copy of publicCopy) assert.doesNotMatch(copy, /\b(?:snyper|snyprr|trade\s*beast)\b/iu);
+  assert.equal(CHATBOT_BRAND, 'Snyprr');
+  for (const copy of publicCopy) assert.doesNotMatch(copy, /\b(?:snyperr?|snyppr|snypper|trade\s*beast)\b/iu);
 
   for (const route of Object.values(CHATBOT_LINKS)) assert.ok(routes.has(route.to), route.to);
   for (const reply of replies) {
@@ -216,7 +218,7 @@ test('curated content has approved actions, current source paths, and consistent
     for (const source of sources) assert.ok(existsSync(new URL('../../' + source.split('#')[0], import.meta.url)), source);
   }
   for (const [action, intent] of Object.entries(CHATBOT_ACCOUNT_GUIDANCE)) {
-    const expectedLink = action === 'subscriptions' ? 'profile' : action;
+    const expectedLink = action === 'password_reset' ? 'sign_in' : 'profile';
     assert.ok(CHATBOT_KNOWLEDGE[intent as ChatbotIntentId].links?.some(link => link === expectedLink), action);
   }
 });

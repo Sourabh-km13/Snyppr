@@ -1,16 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { Link, useBeforeUnload, useBlocker, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 import { useReducedMotion } from '../../../hooks/use-reduced-motion';
-import { ArrowDown, ArrowUp, Calculator, ChevronDown, Copy, Ellipsis, Menu, PanelLeftClose, Plus, Square } from 'lucide-react';
+import { ArrowDown, ArrowUp, Calculator, Copy, Ellipsis, Menu, PanelLeftClose, Plus, SlidersHorizontal, Square } from 'lucide-react';
 import { cancelCopilotTurn, checkCopilotSupport, createCopilotChat, deleteCopilotChat, getCopilotChat, getCopilotChats, previewCopilotCarryover,
-  getCopilotCredits, renameCopilotChat, reportCopilotReply, sendCopilotTurn, watchCopilotTurn, type Carryover, type CopilotTurn } from '../../../api/copilot';
+  renameCopilotChat, reportCopilotReply, sendCopilotTurn, watchCopilotTurn, type Carryover, type CopilotAnswers, type CopilotTurn } from '../../../api/copilot';
+import { creditsQueryKey, getCredits } from '../../../api/credits';
 import { Button } from '../../../components/workspace-ui/button';
 import { DialogHeading, WorkspaceDialog } from '../../../components/workspace-ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../components/workspace-ui/dropdown-menu';
 import { CopilotDeleteDialog } from '../onboarding/CopilotProfileView';
+import { mentorWelcome } from '../onboarding/mentor-welcome';
+import { CreditsDetails } from './CopilotCreditsControl';
 import { CopilotMarkdown } from './CopilotMarkdown';
 import { CopilotReplyBlocks, copyableReply } from './CopilotReplyBlocks';
 import { CopilotAvatar } from './CopilotAvatar';
@@ -22,7 +24,6 @@ import './copilot-chat.css';
 const prompts = ['Help me stick to my stop', 'Analyze BTC on the 4h chart', 'Help me size a trade'];
 const dateLabel = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const messageTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
-const creditsNumber = new Intl.NumberFormat();
 const historyLabels = ['Today', 'Yesterday', 'Previous 7 days', 'Older'];
 type ConversationMessage = Awaited<ReturnType<typeof getCopilotChat>>['messages'][number];
 const statusCopy = {
@@ -30,6 +31,12 @@ const statusCopy = {
   searching: 'Checking my notes…', using: 'Running the numbers…', working: 'Writing your reply…',
   retrying: 'Retrying…', reviewing: 'Reviewing your reply…',
 } satisfies Record<CopilotTurn['phase'], string>;
+
+function failedReplyCopy(reason: string | null | undefined) {
+  if (reason === 'PROVIDER_RATE_LIMIT') return 'Anchor is temporarily busy due to a rate limit. Wait a moment and retry.';
+  if (reason === 'OUTPUT_REVIEW') return 'I couldn’t verify a safe reply for that message. Try rephrasing with more detail or retry.';
+  return 'The reply couldn’t be completed.';
+}
 
 function CurrentReply({ message, reveal, queryKey, disabled, onChoice, onSkip, onRichReplyReady, renderActions }: {
   message: ConversationMessage; reveal: boolean; queryKey: string[]; disabled: boolean; onChoice: (text: string) => void;
@@ -72,29 +79,31 @@ function groupedHistory(chats: Awaited<ReturnType<typeof getCopilotChats>>) {
   return groups.filter(group => group.items.length);
 }
 
-export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
+export function CopilotChatPage({ queryKey, answers, focusHeading }: { queryKey: string[]; answers?: CopilotAnswers; focusHeading?: boolean }) {
   const [params, setParams] = useSearchParams();
   const chatId = params.get('chat');
   const client = useQueryClient();
   const listKey = [...queryKey, 'chats'];
   const list = useQuery({ queryKey: listKey, queryFn: ({ signal }) => getCopilotChats(signal), retry: false, gcTime: 0 });
-  const wallet = useQuery({ queryKey: [...queryKey, 'credits'], queryFn: ({ signal }) => getCopilotCredits(signal), gcTime: 0 });
+  const walletKey = creditsQueryKey(queryKey[1] ?? '', queryKey[2] ?? '');
+  const wallet = useQuery({ queryKey: walletKey, queryFn: ({ signal }) => getCredits(signal), gcTime: 0 });
   const [pendingCarry, setPendingCarry] = useState<{ from: string; revision: string }>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
-  const [walletSlot, setWalletSlot] = useState<HTMLElement | null>(null);
   const [utility, setUtility] = useState<'wallet' | 'calculators'>();
   const [rowAction, setRowAction] = useState<{ id: string; title: string; action: 'rename' | 'delete' }>();
   const [rowBusy, setRowBusy] = useState(false);
   const [rowError, setRowError] = useState('');
   const layout = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusHeading) layout.current?.querySelector('h1')?.focus({ preventScroll: true });
+  }, [focusHeading]);
   const mounted = useRef(false);
   const identity = useRef({ id: chatId, key: 0 });
   if (identity.current.id !== chatId) identity.current = { id: chatId, key: identity.current.key + 1 };
   const pageKey = identity.current.key;
   useEffect(() => {
     mounted.current = true;
-    setWalletSlot(document.getElementById('workspace-copilot-wallet'));
     return () => { mounted.current = false; };
   }, []);
   useEffect(() => {
@@ -122,13 +131,6 @@ export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
     if (chatId) setParams({ view: 'chat' });
   }
 
-  const walletTrigger = <Button variant="ghost" className="copilot-credit-chip" data-low={wallet.data && wallet.data.available <= 10 ? '' : undefined} aria-label={wallet.data
-    ? creditsNumber.format(wallet.data.available) + ' Co-pilot credits. Open wallet' : 'Open Co-pilot wallet'}
-    onClick={() => { setUtility('wallet'); void wallet.refetch(); }}>
-    {wallet.data ? <><strong>{creditsNumber.format(wallet.data.available)}</strong> credits</> : 'Credits'}
-    <ChevronDown aria-hidden="true" />
-  </Button>;
-
   const history = () => <>
       <header><Button variant="ghost" onClick={() => void newChat()}><Plus aria-hidden="true" /> New chat</Button></header>
       <div className="copilot-history-list">
@@ -149,6 +151,7 @@ export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
       </div>
       <div className="copilot-utilities">
         <Button variant="ghost" type="button" onClick={() => { setHistoryOpen(false); setUtility('calculators'); }}><Calculator aria-hidden="true" />Calculators</Button>
+        <Button asChild variant="ghost"><Link to="?view=profile"><SlidersHorizontal aria-hidden="true" />Mentor preferences</Link></Button>
       </div>
   </>;
 
@@ -159,14 +162,12 @@ export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
     </Button>
     <Button variant="ghost" size="icon" className="copilot-drawer-toggle" aria-label="Open conversations"
       aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}><Menu aria-hidden="true" /></Button>
-    {!walletSlot && walletTrigger}
   </>;
 
   return <div className="copilot-chat-layout" data-rail-open={railOpen} ref={layout}>
     <link rel="preload" as="font" type="font/woff2" href="/fonts/copilot/newsreader-latin-normal.woff2" crossOrigin="anonymous" />
-    {walletSlot && createPortal(walletTrigger, walletSlot)}
     {railOpen && <aside className="copilot-history" aria-label="Conversation history">{history()}</aside>}
-    <Conversation key={identity.current.key} chatId={chatId} queryKey={queryKey} newChat={newChat} panelControls={panelControls}
+    <Conversation key={identity.current.key} chatId={chatId} queryKey={queryKey} newChat={newChat} panelControls={panelControls} welcome={mentorWelcome(answers)}
       pendingCarry={chatId ? undefined : pendingCarry} creditRemaining={wallet.data?.available} openWallet={() => { setUtility('wallet'); void wallet.refetch(); }} onStarted={id => {
       if (!mounted.current || identity.current.key !== pageKey) return;
       identity.current.id = id;
@@ -206,13 +207,7 @@ export function CopilotChatPage({ queryKey }: { queryKey: string[] }) {
     </WorkspaceDialog>
     <WorkspaceDialog open={utility !== undefined} onOpenChange={open => { if (!open) setUtility(undefined); }} className="copilot-dialog copilot-utility-dialog">
       {utility === 'calculators' ? <CopilotCalculators />
-        : <><DialogHeading title="Co-pilot credits" description="A completed coaching reply uses one credit." />
-          <div className="copilot-credit-details">
-            {wallet.data && <p><strong>{creditsNumber.format(wallet.data.available)}</strong> credits available</p>}
-            {wallet.data?.includedExpiresAt && <p>Monthly credits reset on {new Date(wallet.data.includedExpiresAt).toLocaleDateString(undefined, { timeZone: 'UTC', dateStyle: 'medium' })} UTC.</p>}
-            <p>Online recharge is currently unavailable. During the pilot, credits can be granted by an administrator.</p>
-            {wallet.isError && <Button variant="outline" onClick={() => void wallet.refetch()}>Reload balance</Button>}
-          </div></>}
+        : <CreditsDetails data={wallet.data} isError={wallet.isError} onReload={() => void wallet.refetch()} />}
     </WorkspaceDialog>
   </div>;
 }
@@ -221,11 +216,12 @@ const emptyConversation: Awaited<ReturnType<typeof getCopilotChat>> = {
   id: '', title: 'New chat', turns: 0, tokens: 0, nearLimit: false, locked: false, activeTurnId: null, messages: [],
 };
 
-function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onDeleted, creditRemaining, openWallet, pendingCarry }: {
+function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onDeleted, creditRemaining, openWallet, pendingCarry, welcome }: {
   chatId: string | null; queryKey: string[]; newChat: (carry?: { from: string; revision: string }) => Promise<void>;
   panelControls: ReactNode; onStarted: (id: string) => void; onDeleted: () => void;
   creditRemaining?: number; openWallet: () => void;
   pendingCarry?: { from: string; revision: string };
+  welcome?: ReturnType<typeof mentorWelcome>;
 }) {
   const client = useQueryClient();
   const detailKey = [...queryKey, 'chat', chatId];
@@ -330,7 +326,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
       setQueued(undefined);
       void client.invalidateQueries({ queryKey: [...queryKey, 'chat', result.chatId] });
       void client.invalidateQueries({ queryKey: [...queryKey, 'chats'] });
-      void client.invalidateQueries({ queryKey: ['copilot', ...queryKey.slice(1), 'credits'] });
+      void client.invalidateQueries({ queryKey: creditsQueryKey(queryKey[1] ?? '', queryKey[2] ?? '') });
     }).catch(cause => {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Reconnect to check your reply.');
     });
@@ -373,7 +369,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
         if (!chatId) onStarted(id);
         void client.invalidateQueries({ queryKey: [...queryKey, 'chat', id] });
         void client.invalidateQueries({ queryKey: [...queryKey, 'chats'] });
-        void client.invalidateQueries({ queryKey: [...queryKey, 'credits'] });
+        void client.invalidateQueries({ queryKey: creditsQueryKey(queryKey[1] ?? '', queryKey[2] ?? '') });
       }
       if (!retryOf && !suggestedPrompt) setDraft('');
     } catch (cause) {
@@ -419,7 +415,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
       <div className="copilot-thread-identity">
         {panelControls}
         <div className="copilot-thread-title">
-          <h1>{chatId && detail.data ? <button type="button" onClick={startRename} title="Rename conversation">{chat.title}</button> : 'Anchor'}</h1>
+          <h1 tabIndex={-1}>{chatId && detail.data ? <button type="button" onClick={startRename} title="Rename conversation">{chat.title}</button> : 'Anchor'}</h1>
         </div>
       </div>
       {chatId && detail.data && <DropdownMenu>
@@ -512,7 +508,8 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
           <motion.div className="copilot-orb-position" layout={!reducedMotion && !replyCue.settling} transition={{ layout: { duration: .35, ease: [.23, 1, .32, 1] } }}>
             <CopilotAvatar phase={orbPhase} size={empty ? 112 : 40} focused={empty && focused} streamingRate={replyCue.settling ? replyCue.rate : 0} />
           </motion.div>
-          {empty ? <h2>What’s on your mind about your trading?</h2> : <div className="copilot-current-content">
+          {empty ? <><h2>{welcome ? 'Let’s work on your trading' : 'What’s on your mind about your trading?'}</h2>
+            {welcome && <p className="copilot-mentor-welcome">{welcome.welcome}</p>}</> : <div className="copilot-current-content">
             {currentReply && <CurrentReply key={currentReply.id} message={currentReply} reveal={latest?.replyId === currentReply.id && latest.state === 'replied'}
               queryKey={queryKey} disabled={working || chat.locked} onChoice={text => void send(undefined, undefined, text)} onSkip={showFullReply}
               onRichReplyReady={showRichReplyFromStart}
@@ -540,7 +537,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
     {creditRemaining === 0 && !careNotice && latest?.state !== 'care' && !working && <div className="copilot-thread-banner copilot-credit-warning">
       <p>No credits remaining. Urgent support is still available.</p><Button variant="outline" onClick={openWallet}>View credits</Button>
     </div>}
-    <div className="copilot-reply-status" role="status">{!working && (latest?.state === 'failed' ? 'The reply couldn’t be completed.'
+    <div className="copilot-reply-status" role="status">{!working && (latest?.state === 'failed' ? failedReplyCopy(latest.reason)
         : latest?.state === 'stopped' ? 'Reply stopped.' : feedback)}</div>
     {error && <div className="copilot-reply-status"><p className="copilot-error" role="status">{error}</p>
       {activeTurn && <Button variant="outline" onClick={() => { setError(''); setReconnect(value => value + 1); }}>Reconnect</Button>}</div>}
@@ -560,7 +557,12 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
         : <Button type="submit" size="icon" loading={sending} aria-label="Send" title="Send · 1 credit per completed reply"><ArrowUp aria-hidden="true" /></Button>}
     </motion.form>}
     {empty && <div className="copilot-starters" aria-label="Suggested prompts">
-      {prompts.map(prompt => <Button variant="outline" key={prompt} onClick={() => { setDraft(prompt); composer.current?.focus(); }}>{prompt}</Button>)}
+      {prompts.map((prompt, index) => {
+        const personalized = index === 0 ? welcome?.prompt : undefined;
+        return <Button variant={personalized ? 'default' : 'outline'} key={prompt} onClick={() => { setDraft(personalized ?? prompt); composer.current?.focus(); }}>
+          {personalized ? welcome?.label : prompt}
+        </Button>;
+      })}
     </div>}
     {!chat.locked && <p className="copilot-composer-note">Anchor is an AI mentor. Trading education, not financial advice.</p>}
     </div>

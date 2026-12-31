@@ -91,7 +91,8 @@ test('HTTP signup creates one FREE account and a usable session from a single Ht
   const { sent, lastCode, move } = state;
   const { http, post } = await listen(t, state);
   const email = 'signup@example.test';
-  const start = await post('signup', { email: ' Signup@Example.Test ' });
+  const headers = { Origin: origin, 'X-Snyper-Request': '1' };
+  const start = await post('signup', { email: ' Signup@Example.Test ' }, headers);
   const acknowledgement = await start.json();
   assert.equal(start.status, 202);
   assert.equal(sent[0]?.email, email);
@@ -100,7 +101,6 @@ test('HTTP signup creates one FREE account and a usable session from a single Ht
   assert.match(challenge?.codeHash ?? '', /^[a-f0-9]{64}$/);
   assert.notEqual(challenge?.codeHash, lastCode());
 
-  const headers = { Origin: origin, 'X-Snyper-Request': '1' };
   const proof = { email, code: lastCode() };
   assert.equal((await post('verify-email', proof, { Origin: origin })).status, 403);
   assert.equal((await post('verify-email', proof, { ...headers, Origin: 'https://different.example.test' })).status, 403);
@@ -164,6 +164,14 @@ test('HTTP signup creates one FREE account and a usable session from a single Ht
   const repeatedSignup = await post('signup', { email: ' SIGNUP@EXAMPLE.TEST ' });
   assert.equal(repeatedSignup.status, 202);
   assert.deepEqual(await repeatedSignup.json(), acknowledgement);
+  move(1);
+  const conflict = await post('signup', { email: ' SIGNUP@EXAMPLE.TEST ' }, headers);
+  assert.equal(conflict.status, 409);
+  assert.deepEqual((await conflict.json()).error, {
+    code: 'ACCOUNT_ALREADY_EXISTS',
+    message: 'An account already exists for this email. Sign in or use Forgot password.',
+  });
+  await expectAuthError(await post('signup', { email }, headers), 429, 'OTP_RATE_LIMIT');
   assert.equal(sent.length, 1);
   const repeatedVerification = await post('verify-email', proof, headers);
   assert.equal(repeatedVerification.status, 400);
@@ -258,7 +266,7 @@ test('two verified grants for the same email cannot create duplicate accounts', 
   assert.equal((await db.select().from(users).where(eq(users.email, email))).length, 1);
 });
 
-test('recovery is generic at request time and requires a single-use grant bound to the existing account', async (t) => {
+test('browser recovery reports unregistered email and requires a single-use grant bound to the existing account', async (t) => {
   const state = setup();
   const { post } = await listen(t, state);
   const email = 'recovery@example.test';
@@ -271,26 +279,34 @@ test('recovery is generic at request time and requires a single-use grant bound 
   await state.auth.requestCode('SIGNUP', otherEmail, ip);
   const otherGrant = await state.auth.verifyEmail(otherEmail, state.lastCode(), ip);
   const other = await state.auth.completeSignup(otherGrant, signupInput);
-  const signin = (password: string) => post('signin', { email, password }, { Origin: origin, 'X-Snyper-Request': '1' });
+  const csrf = { Origin: origin, 'X-Snyper-Request': '1' };
+  const signin = (password: string) => post('signin', { email, password }, csrf);
   assert.equal((await signin(signupInput.password)).status, 200);
-  const unknown = await post('forgot-password', { email: 'unknown@example.test' });
-  const existing = await post('forgot-password', { email: ' RECOVERY@EXAMPLE.TEST ' });
-  assert.equal(unknown.status, 202);
+  const unknownAddress = 'unknown@example.test';
+  const unknown = await post('forgot-password', { email: unknownAddress }, csrf);
+  assert.equal(unknown.status, 404);
+  assert.deepEqual(await unknown.json(), {
+    error: { code: 'ACCOUNT_NOT_FOUND', message: 'No account exists for this email. Check the address or create an account.' },
+  });
+  await expectAuthError(await post('forgot-password', { email: ' UNKNOWN@EXAMPLE.TEST ' }, csrf), 429, 'OTP_RATE_LIMIT');
+  const existing = await post('forgot-password', { email: ' RECOVERY@EXAMPLE.TEST ' }, csrf);
   assert.equal(existing.status, 202);
-  assert.deepEqual(await unknown.json(), await existing.json());
+  const acknowledgement = await existing.json();
+  const withoutHeader = await post('forgot-password', { email: 'missing-header@example.test' }, { Origin: origin });
+  assert.equal(withoutHeader.status, 202);
+  assert.deepEqual(await withoutHeader.json(), acknowledgement);
   assert.equal(state.sent.length, 3);
   assert.equal(state.sent.at(-1)?.purpose, 'PASSWORD_RESET');
   assert.equal(state.sent.at(-1)?.email, email);
-  assert.deepEqual(await db.select().from(otpChallenges).where(eq(otpChallenges.email, 'unknown@example.test')), []);
+  assert.deepEqual(await db.select().from(otpChallenges).where(eq(otpChallenges.email, unknownAddress)), []);
 
   const code = state.lastCode();
   const newPassword = 'New password 21';
   const form = { email, newPassword };
-  const csrf = { Origin: origin, 'X-Snyper-Request': '1' };
   const verify = (address: string) => post('forgot-password/verify', { email: address, code }, csrf);
   assert.equal((await post('reset-password', { ...form, code })).status, 404);
   assert.equal((await post('forgot-password/verify', { email, code })).status, 403);
-  assert.equal((await verify('unknown@example.test')).status, 400);
+  assert.equal((await verify(unknownAddress)).status, 400);
   assert.equal((await verify(otherEmail)).status, 400);
   assert.equal((await post('forgot-password/complete', form, csrf)).status, 401);
   const verifications = await Promise.all([verify(email), verify(email)]);
@@ -314,7 +330,7 @@ test('recovery is generic at request time and requires a single-use grant bound 
     { Origin: origin, 'X-Snyper-Request': '1' })).status, 200);
 });
 
-test('public recovery issues no challenge to suspended accounts or administrators', async (t) => {
+test('browser recovery acknowledges ineligible accounts without issuing a challenge', async (t) => {
   const state = setup();
   const { post } = await listen(t, state);
   const unknown = await post('forgot-password', { email: 'no-recovery@example.test' });
@@ -330,7 +346,7 @@ test('public recovery issues no challenge to suspended accounts or administrator
     await db.update(users).set({ status: account.status, roleCode: account.roleCode }).where(eq(users.id, user.id));
 
     const deliveriesBefore = state.sent.length;
-    const response = await post('forgot-password', { email: account.email });
+    const response = await post('forgot-password', { email: account.email }, { Origin: origin, 'X-Snyper-Request': '1' });
     assert.equal(response.status, 202);
     assert.deepEqual(await response.json(), acknowledgement);
     assert.equal(state.sent.length, deliveriesBefore);

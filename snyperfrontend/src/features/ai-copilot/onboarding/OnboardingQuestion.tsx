@@ -1,10 +1,12 @@
 import type { CopilotQuestion } from '../../../api/copilot';
+import { nextChoices } from './onboarding-flow';
 
-export function OnboardingQuestion({ question, value, error, onChange }: {
+export function OnboardingQuestion({ question, value, error, onChange, headingId }: {
   question: CopilotQuestion;
   value?: string | string[];
   error?: string;
   onChange: (value: string | string[]) => void;
+  headingId?: string;
 }) {
   const id = `copilot-${question.id}`;
   const description = error ? `${id}-error` : undefined;
@@ -30,16 +32,15 @@ export function OnboardingQuestion({ question, value, error, onChange }: {
     {error && <p id={description} className="copilot-error" role="status">{error}</p>}
   </div>;
 
-  return <fieldset className="copilot-question" id={`${id}-field`} aria-describedby={description}>
-    <legend className="copilot-prompt">{label}</legend>
+  return <fieldset className="copilot-question" id={`${id}-field`} aria-describedby={description} aria-labelledby={headingId}>
+    {!headingId && <legend className="copilot-prompt">{label}</legend>}
     <div className="copilot-options">
       {question.options.map(option => {
         const multiple = question.kind === 'multiple';
         const checked = multiple ? selected.includes(option.value) : value === option.value;
         return <label className="copilot-option" key={option.value}>
           <input type={multiple ? 'checkbox' : 'radio'} name={question.id} value={option.value} checked={checked}
-            aria-invalid={Boolean(error)} aria-describedby={description} onChange={() => onChange(!multiple ? option.value
-              : checked ? selected.filter(item => item !== option.value) : [...selected, option.value])} />
+            aria-invalid={Boolean(error)} aria-describedby={description} onChange={() => onChange(multiple ? nextChoices(selected, option.value) : option.value)} />
           <span>{option.label}</span>
         </label>;
       })}

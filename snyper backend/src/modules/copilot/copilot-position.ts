@@ -1,23 +1,43 @@
-import { accountDataRequest, retiredFeatureRequest, tradeBoundary, type ChatMessage, type ReplyLanguage } from './copilot-conversation.ts';
+import { accountDataRequest, languageOf, retiredFeatureRequest, startsNewTopic, tradeBoundary, type ChatMessage, type ReplyLanguage } from './copilot-conversation.ts';
 import { mentionsMarketIdentity, requestedMarket, type MarketRequest, type SpotQuote } from './copilot-market.ts';
 import type { ReplyBlock } from './copilot-reply.ts';
 import { formatMarketPrice, formatPriceMove, readableDigits } from './copilot-format.ts';
 
 type SpotPositionInput = { entry: number; reference?: number };
 
-const numberText = String.raw`([+-]?(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d+)(?:\.\d{1,8})?)\b(?![\d,]|\.\d|\s*%)`;
-const entryBefore = new RegExp(String.raw`\b(?:entry(?:\s+price)?\s*(?:(?:at|is|was|of|li(?:ya)?(?:\s+at)?)\s+|[:=]\s*)?|(?:bought|entered|buy)\b[^.!?]{0,44}?\bat\s+)${numberText}`, 'giu');
-const entryAfter = new RegExp(String.raw`(?<![\w,.\-+])${numberText}(?:\s*USDT)?\s*(?:pe|par|mein|me)\s+(?:entry|liya|li|le liya|kharida)\b`, 'giu');
+const numberText = String.raw`([+-]?(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d+)(?:\.\d{1,8})?)\b(?![.,]\d|\s*%)`;
+const quoteSuffix = String.raw`(?:\s*(USDT|USD|dollars?)\b|\s*\$)?`;
+const entryBefore = new RegExp(String.raw`\b(?:entry(?:\s+price)?\s*(?:(?:at|is|was|of|li(?:ya)?(?:\s+at)?)\s+|[:=]\s*)?|(?:bought|entered|opened|buy|shorted|sold)\b[^!?\n]{0,44}?\bat\s+)\$?\s*${numberText}${quoteSuffix}`, 'giu');
+const entryAfter = new RegExp(String.raw`(?<![\w,.\-+])\$?\s*${numberText}${quoteSuffix}\s*(?:pe|par|mein|me)\s+(?:entry|liya|li|le liya|kharida)\b`, 'giu');
 const referencePrice = new RegExp(String.raw`\b(?:binance\s+(?:spot\s+)?(?:quote|price)|(?:latest|current|spot|reference)\s+(?:quote|price)|price\s+(?:now|abhi)|abhi)\s*(?:(?:is|was|at|of)\s+|[:=]\s*)?${numberText}`, 'giu');
 const incompatibleMarket = /[$₹€£]|\b(?:perps?|perpetuals?|futures?|options?|margin|short|inr|usd|usdc|eur|gbp|rupees?|dollars?|bybit|okx|coinbase|kraken)\b/iu;
-const positionCue = /\b(?:my|mera|meri|i have)\b[^.!?]{0,70}\b(?:long|short|position|trade|entry)\b|\b(?:i(?:'m| am) (?:long|short)|i (?:bought|entered|opened)|(?:trade|position|long|short)\s+(?:is open|chal\w*|ch(l|al)\s*r\w*))\b|\bmaine\b[^!?]{0,70}\b(?:pe|par|se)\s+(?:liya|li|kharida)\b/iu;
-const closedCue = /\b(?:closed|exited|stopped out|(?:sl|stop)\s+(?:got\s+)?hit|booked (?:a |my )?profit|(?:book|exit|close)\s+(?:kar\s+di(?:ya|a)|kiya\s+tha))\b/iu;
+const positionCue = /\b(?:my|mera|meri|i have)\b[^!?\n]{0,70}\b(?:long|short|position|trade|entry)\b|\b(?:i(?:'m| am) (?:long|short)|i (?:bought|entered|opened|shorted)|(?:trade|position|long|short)\s+(?:is open|chal\w*|ch(l|al)\s*r\w*))\b|\bmaine\b[^!?\n]{0,85}\b(?:pe|par|se)\s+(?:liya|li|kharida)\b|\bmaine\b[^!?\n]{0,60}\b(?:long|short)\b[^!?\n]{0,40}\b(?:liya|li|kiya|kara|ki|lagaya|hai|h)\b|(?<![\w,.\-+])\$?\s*\d[\d,.]*\s*(?:USDT|USD|dollars?|\$)?\s+(?:se|pe|par)\s+(?:long|short)\s+(?:liya|li|kiya|kara|ki|lagaya)(?:\s+(?:hai|h|tha|thi))?\b/iu;
+const closedCue = /\b(?:i\s+(?:(?:already|just)\s+)?(?:closed|exited|got stopped out)|(?:position|trade)\s+(?:was\s+)?(?:closed|exited)|(?:sl|stop)\s+(?:got\s+)?hit|booked (?:a |my )?profit|(?:profit|gain)\s+(?:nikal\s+liya|le\s+liya|book\w*\s+kar\s+liya)|(?:book|exit|close)\s+(?:kar\s+di(?:ya|a)|kiya\s+tha))\b/iu;
 const reportedSale = /\bi\s+sold\b[^.!?]{0,40}\b(?:for|at)\s+(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s+(?:profit|gain)\b/iu;
 const followupCue = /^(?:\s|[,!])*(?:bhai\s+)?(?:ab kya karu|what (?:now|should i do now)|and now|same (?:trade|position)|yes\b|haan\b|actually\b|correction\b|nahi\b|(?:(?:answer|explain|continue)\s+in|switch\s+to)\s+(?:English|Hindi|Hinglish))|\b(?:\d+(?:\.\d+)?\s*[x×](?!\w)|(?:futures|spot)\s+(?:(?:trade|position)\s+|me(?:in)?\s+)?hai)\b/iu;
 const futuresCue = /\b(?:futures?|perps?|perpetuals?)\b/iu;
-const unsupportedVenue = /[$₹€£]|\b(?:options?|inr|usd|usdc|eur|gbp|rupees?|dollars?|bybit|okx|coinbase|kraken|kucoin|bitget)\b/iu;
-const entryFrom = new RegExp(String.raw`(?<![\w,.\-+])${numberText}(?:\s*USDT)?\s+se\s+(?:long|short|liya|li|le liya|kharida|entry)\b`, 'giu');
-const trailingEntry = new RegExp(String.raw`\b(?:long|short|trade|position)\s+(?:is\s+open|ch(?:al|l)\s+r(?:aha|ha)(?:\s+hai)?)\s+${numberText}(?:\s*USDT)?\s+se\b`, 'giu');
+const unsupportedVenue = /\b(?:options?|inverse|coin[- ]?m(?:argined)?|quanto|delivery|bybit|okx|coinbase|kraken|kucoin|bitget)\b|\b[a-z0-9]{2,12}\s*[/:-]\s*(?:USDC|USD|INR|EUR|GBP|BTC|ETH)(?!\w)/iu;
+const entryFrom = new RegExp(String.raw`(?<![\w,.\-+])\$?\s*${numberText}${quoteSuffix}\s+se\s+(?:long|short|liya|li|le liya|kharida|entry)\b`, 'giu');
+const trailingEntry = new RegExp(String.raw`\b(?:long|short|trade|position)\s+(?:is\s+open|ch(?:al|l)\s+r(?:aha|ha)(?:\s+hai)?)\s+\$?\s*${numberText}${quoteSuffix}\s+se\b`, 'giu');
+const entryCorrection = new RegExp(String.raw`\bentry(?:\s+price)?\s+\$?\s*${numberText}${quoteSuffix}\s+(?:nahi|nahin|not)\s+\$?\s*${numberText}${quoteSuffix}`, 'iu');
+const compactEntry = new RegExp(String.raw`^\s*([a-z0-9]{2,14})\s+(long|short)\s+(?:at|@)\s*\$?\s*${numberText}${quoteSuffix}[.!\s]*$`, 'iu');
+const hypotheticalPosition = /\b(?:what if|suppose|hypothetical|if i|imagine|agar|karne se kya|karu|karun)\b/iu;
+const practicePosition = /\b(?:paper|practice|sample|hypothetical)\s+(?:trade|position)\b/iu;
+const contractUnits = /\b(?:contract units|\d[\d,.]*\s+contracts?|(?:they(?:['’]re| are)|those are|units?\s+(?:are|mean))\s+contracts?)\b/iu;
+const managementRequest = /\b(?:hold(?:ing)?|exit|close|manage|reduce|book(?:ing)?(?:\s+(?:my\s+)?profit)?|what (?:should i|now)|kar[nu]a?\s+chahiye|kya\s+kar[uo]|scale out|buy back)\b/i;
+const positionContextRequest = /\b(?:market\s+(?:dekh\w*|check)|(?:look at|check) the market|kis situation mein)\b[^!?\n]{0,80}\b(?:my|mera|meri|existing)\b[^!?\n]{0,35}\b(?:trade|position)\b|\b(?:my|mera|meri|existing)\b[^!?\n]{0,35}\b(?:trade|position)\b[^!?\n]{0,55}\b(?:kis situation|look(?:ing)? now|doing now|market)\b/iu;
+const profitRequest = /\b(?:profit|loss|p\s*&\s*l|pnl|return)\b[^!?\n]{0,40}\b(?:calc\w*|kitn[aei]|in (?:inr|usd|usdt)|after fees)|\b(?:calc\w*|how much|kitn[aei]|net|gross|estimate)\b[^!?\n]{0,42}\b(?:profit|loss|p\s*&\s*l|pnl|returns?)\b|\b(?:what(?:['’]s| (?:is|was))|show(?: me)?)\s+(?:my|the)\s+(?:estimated\s+|unrealized\s+)?(?:profit|loss|p\s*&\s*l|pnl|return)\b/iu;
+const referenceFollowup = /\b(?:you (?:already )?know|you have (?:it|the details)|give me (?:the )?details|khud (?:calculate|nikal)|iska (?:answer|result)|just calculate|use (?:it|that|what i gave))\b/iu;
+export const asksForPositionManagement = (text: string) => managementRequest.test(text);
+export const asksForPositionProfit = (text: string) => profitRequest.test(text);
+export const asksForPendingPosition = (text: string) => referenceFollowup.test(text);
+export const updatesPosition = (text: string) => isFollowup(text) &&
+  (instrumentCue.test(text) || reportedHoldingsSale(text) || reportsUnitQuantity(text) || contractUnits.test(text) || /\b(?:entry|quantity|qty|units|fees?|commission|flat|fx|rate|leverage|stop[- ]?loss)\b/i.test(text)
+   || /\b\d+(?:\.\d+)?\s*[x×](?!\w)/iu.test(text));
+const soldHoldings = /\b(?:sold|bech\w*)\b[^!?\n]{0,45}\b(?:my|own|holdings|wallet)|\b(?:own|my|apn[aei]|wallet|holdings)\b[^!?\n]{0,45}\b(?:sold|bech\w*)\b/iu;
+const reportedHoldingsStatement = /\bi (?:already )?sold my (?:[a-z0-9-]+\s+)?holdings\b/giu;
+const instrumentCue = /\b(?:spot|cash|margin|futures?|perps?|perpetuals?|borrow(?:ed|ing)?)\b/iu;
+const negativeInstrument = /\b(?:not|no|nahi|nahin)\s+(?:a\s+)?(?:spot|margin|futures?|perps?)\b|\b(?:spot|margin|futures?|perps?)\s+(?:nahi|nahin)\b/giu;
 const lookbackMs = 2 * 60 * 60_000;
 export const asksWhetherMoveIncludesFees = /^(?:does|did)\s+(?:that|the|this)\s+(?:difference|price (?:move|change)|move|change)\s+(?:include|account for)\s+(?:my\s+|the\s+)?(?:fees|trading costs)[.!?\s]*$/i;
 
@@ -35,19 +55,38 @@ export function leverageClarification(text: string, language: ReplyLanguage) {
   return 'Leverage relates the total position value to the initial margin. To work out the position value, you need the fill price and contract quantity. Liquidation also depends on the exchange’s margin rules and your account details.';
 }
 
-const isFollowup = (text: string) => followupCue.test(text.replace(/^please\s+/i, '')) || asksWhetherMoveIncludesFees.test(text) || Boolean(positionQuestion(text));
+const isFollowup = (text: string) => followupCue.test(text.replace(/^please\s+/i, '')) || asksWhetherMoveIncludesFees.test(text)
+  || Boolean(positionQuestion(text)) || referenceFollowup.test(text) || profitRequest.test(text) || instrumentCue.test(text)
+  || reportedHoldingsSale(text) || reportsUnitQuantity(text) || contractUnits.test(text)
+  || managementRequest.test(text) || positionContextRequest.test(text) || /\b(?:entry|quantity|qty|size|units|fees?|commission|flat|fx|rate|leverage|stop[- ]?loss)\b/i.test(text)
+  || /\b(?:price|quote)\b/i.test(text) && mentionsMarketIdentity(text);
 
 export function reportedTradeClosed(text: string) {
-  return (closedCue.test(text) || reportedSale.test(text)) && !/\b(?:what if|suppose|hypothetical|example|if i|imagine|agar)\b/i.test(text);
+  return (closedCue.test(text) || reportedSale.test(text) || /\bi (?:sold|covered)\b[^!?\n]{0,75}\bat\s+\$?\d/iu.test(text))
+    && !hypotheticalPosition.test(text) && !/\b(?:example|how (?:is|are|should|would|could)|should i)\b/i.test(text);
 }
 
-type ReportedPosition = {
-  market: 'spot' | 'futures' | 'unspecified';
+export type ReportedPosition = {
+  market: 'spot' | 'margin' | 'futures' | 'unspecified';
   direction?: 'long' | 'short';
   entry?: number;
+  entryCurrency?: 'USD' | 'USDT';
+  quantity?: number;
+  quantityInContracts?: boolean;
+  margin?: number;
+  marginCurrency?: 'USD' | 'USDT' | 'INR';
   leverage?: number;
+  fee?: { amount: number; currency?: 'USD' | 'USDT' | 'INR'; basis: 'total' | 'per_side' | 'unspecified' };
+  currency?: 'USD' | 'USDT' | 'INR';
+  fx?: number;
+  stop?: number;
+  exitRule?: string;
   pair: MarketRequest | null;
   continued: boolean;
+  status: 'reported_open' | 'spot_sale';
+  incompatible: boolean;
+  pendingCalculation: boolean;
+  language: ReplyLanguage;
 };
 
 export function positionPriceComparison(position: ReportedPosition, quote: SpotQuote | null, language: ReplyLanguage): ReplyBlock | null {
@@ -100,44 +139,148 @@ function uniqueValue(values: number[], min = 1e-8, max = 1e12) {
 }
 
 function positionPair(text: string) {
-  return unsupportedVenue.test(text) ? null : requestedMarket([{ role: 'user', content: text.replace(futuresCue, ' ') }]);
+  return requestedMarket([{ role: 'user', content: text.replace(/\b(?:futures?|perps?|perpetuals?|options?)\b/gi, ' ') }]);
+}
+
+function reportsUnitQuantity(text: string) {
+  const match = /^\s*[\d,.]+\s+([a-z][a-z0-9]{1,15})[.!\s]*$/i.exec(text);
+  return Boolean(match && positionPair(match[1]!));
+}
+
+const quantityPattern = new RegExp(String.raw`\b(?:quantity|qty|size|units|coins)\s*(?:(?:is|was|of|hai|h)\s+|[:=]\s*)?${numberText}`, 'iu');
+const feeBefore = new RegExp(String.raw`\b(?:fees?|commission|flat(?:\s+(?:fees?|commission))?)\s*(?:(?:is|are|was|of|hai|h)\s+|[:=]\s*)?([\$₹])?\s*${numberText}(?:\s*(USD|USDT|INR|dollars?)\b|\s*([\$₹]))?`, 'iu');
+const feeAfter = new RegExp(String.raw`(?<![\w,.])([\$₹])?\s*${numberText}(?:\s*(USD|USDT|INR|dollars?)\b|\s*([\$₹]))?\s+(?:flat\s+)?(?:fees?|commission)\b`, 'iu');
+const conversionRate = new RegExp(String.raw`\b(?:USD\s*(?:to|/|=)\s*INR|(?:exchange|conversion|fx|USD)\s+rate|rate)\s*(?:is\s+|of\s+|[:=]\s*)?₹?\s*${numberText}|\b${numberText}\s*(?:₹|INR|rupees?)?\s*(?:(?:per|to (?:the )?)\s*(?:USD|dollar)|(?:h|hai|is)\s+(?:(?:aaj\s+ka|today's)\s+)?rate)\b`, 'iu');
+const stopPattern = new RegExp(String.raw`\b(?:stop(?:[- ]?loss)?|sl)\s*(?:(?:at|is|was|of)\s+|[:=]\s*)?\$?\s*${numberText}`, 'iu');
+const marginAmount = new RegExp(String.raw`(?<![\w,.])([\$₹])?\s*${numberText}\s*(USD|USDT|INR|dollars?|rupees?)?\s+(?:margin|collateral)\b|\b(?:margin|collateral)\s*(?:(?:at|is|was|of)\s+|[:=]\s*)?([\$₹])?\s*${numberText}(?:\s*(USD|USDT|INR|dollars?|rupees?)\b)?`, 'iu');
+const nonQuoteEntry = /\b(?:entry(?: price)?|entered|opened|bought)\b[^!?\n]{0,28}(?:[₹€£]\s*\d|\b\d[\d,.]*\s*(?:USDC|INR|EUR|GBP|rupees?)\b)|[₹€£]\s*\d[\d,.]*\s+(?:se|pe|par)\b/iu;
+const compactQuantity = new RegExp(String.raw`^\s*${numberText}\s*[,;]?\s*(?:flat|fees?|commission)\b`, 'iu');
+const explicitCurrency = /\b(?:in|convert\s+to|show\s+in)\s+(INR|USD|USDT|rupees?)\b|\b(INR|USD|USDT)\s+(?:me|mein)\b/iu;
+
+function inputNumber(raw?: string, min = 1e-8, max = 1e12) {
+  return raw ? uniqueValue([Number(raw.replaceAll(',', ''))], min, max) : undefined;
+}
+
+function moneyCurrency(unit?: string): 'USD' | 'USDT' | 'INR' | undefined {
+  if (unit === '₹' || /^(?:inr|rupees?)$/i.test(unit ?? '')) return 'INR';
+  if (unit === '$' || /^(?:usd|dollars?)$/i.test(unit ?? '')) return 'USD';
+  return /^usdt$/i.test(unit ?? '') ? 'USDT' : undefined;
+}
+
+function parsedEntry(text: string) {
+  const correction = entryCorrection.exec(text);
+  const compact = compactEntry.exec(text);
+  const matches = correction ? [correction] : compact ? [compact] : [...text.matchAll(entryBefore), ...text.matchAll(entryAfter),
+    ...text.matchAll(entryFrom), ...text.matchAll(trailingEntry)];
+  if (!matches.length) return undefined;
+  const numberIndex = correction || compact ? 3 : 1;
+  const amount = uniqueValue([...new Set(matches.map(match => Number(match[numberIndex]?.replaceAll(',', ''))))]);
+  const first = matches[0]!;
+  const currency = moneyCurrency(first[numberIndex + 1] ?? (first[0].includes('$') ? '$' : undefined));
+  return { amount, currency: currency === 'USD' || currency === 'USDT' ? currency : undefined };
+}
+
+function parsedFee(text: string): ReportedPosition['fee'] {
+  if (/\b(?:no|zero)\s+(?:trading\s+)?fees?\b/i.test(text)) return { amount: 0, basis: 'total' };
+  const match = feeBefore.exec(text) ?? feeAfter.exec(text);
+  const amount = inputNumber(match?.[2], 0);
+  if (amount === undefined) return undefined;
+  const basis = /\b(?:per (?:side|trade|execution|order|fill)|each (?:side|trade|execution|order|fill)|each)\b/i.test(text) ? 'per_side'
+    : /\b(?:total|round[- ]trip|both sides|combined|all[- ]in)\b/i.test(text) ? 'total' : 'unspecified';
+  return { amount, basis, currency: moneyCurrency(match?.[3] ?? match?.[1] ?? match?.[4]) };
+}
+
+function reportedHoldingsSale(text: string) {
+  return soldHoldings.test(text) && !/\b(?:if|should|would|could|might|hypothetical|agar|karu|karun)\b/i.test(text)
+    && !/\b(?:never|didn['’]t|haven['’]t|not)\s+(?:sell|sold)\b/i.test(text);
+}
+
+export function positionAccountDataRequest(text: string) {
+  // A sale the user reports is evidence. Other account or execution requests keep their usual boundary.
+  return accountDataRequest.test(text.replace(reportedHoldingsStatement, 'I sold holdings'));
+}
+
+function instrument(text: string) {
+  const affirmed = text.replace(negativeInstrument, ' ');
+  if (reportedHoldingsSale(affirmed)) return 'spot';
+  return futuresCue.test(affirmed) ? 'futures' : /\b(?:margin|borrow(?:ed|ing)?)\b/i.test(affirmed) ? 'margin'
+    : /\b(?:spot|cash)\b/i.test(affirmed) ? 'spot' : undefined;
 }
 
 export function resolveReportedPosition(history: ChatMessage[], now = Date.now()): ReportedPosition | null {
   const userTurns = history.filter(message => message.role === 'user');
   const current = userTurns.at(-1);
-  if (!current || reportedTradeClosed(current.content) || tradeBoundary(current.content)
-    || accountDataRequest.test(current.content) || retiredFeatureRequest.test(current.content)) return null;
+  if (!current || practicePosition.test(current.content) || reportedTradeClosed(current.content) || tradeBoundary(current.content)
+    || positionAccountDataRequest(current.content) || retiredFeatureRequest.test(current.content)) return null;
   const text = current.content;
-  const followup = isFollowup(text);
-  if (!positionCue.test(text) && !followup) return null;
+  const followup = !startsNewTopic.test(text) && isFollowup(text);
+  const anchor = (value: string) => {
+    const scenario = hypotheticalPosition.exec(value);
+    const base = scenario ? value.slice(0, scenario.index).trim() : value;
+    return (positionCue.test(base) || Boolean(compactEntry.test(base) && positionPair(base)))
+      && !practicePosition.test(value) && !/\b(?:pretend|hypothetical|example position|if i (?:open|start)|should i (?:open|enter)|new (?:setup|trade))\b/i.test(value);
+  };
+  if (!anchor(text) && !followup) return null;
   const currentPair = positionPair(text);
-  const previous = followup ? userTurns.slice(-7, -1).reverse().find(message => {
+  const previous = followup ? userTurns.slice(0, -1).reverse().find(message => {
     const age = (current.createdAt?.getTime() ?? now) - (message.createdAt?.getTime() ?? now);
-    return age >= 0 && age <= lookbackMs && positionCue.test(message.content) && (!isFollowup(message.content) || Boolean(positionPair(message.content)));
+    return age >= 0 && age <= lookbackMs && anchor(message.content) && Boolean(positionPair(message.content));
   }) : undefined;
+  const previousPair = previous ? positionPair(previous.content) : null;
   const followsPrevious = previous && !userTurns.slice(userTurns.indexOf(previous) + 1, -1).some(message =>
-    reportedTradeClosed(message.content) || !!tradeBoundary(message.content) ||
-    (!isFollowup(message.content) && !positionCue.test(message.content)));
-  const previousPair = followsPrevious ? positionPair(previous.content) : null;
-  const sameMarket = currentPair ? currentPair.asset === previousPair?.asset : !mentionsMarketIdentity(text) && !unsupportedVenue.test(text);
-  const priorTurns = followsPrevious && sameMarket
+    reportedTradeClosed(message.content) || !!tradeBoundary(message.content) || startsNewTopic.test(message.content) || practicePosition.test(message.content) ||
+    (!isFollowup(message.content) && !anchor(message.content)) ||
+    (mentionsMarketIdentity(message.content) && positionPair(message.content)?.asset !== previousPair?.asset));
+  const sameMarket = currentPair ? currentPair.asset === previousPair?.asset : !mentionsMarketIdentity(text);
+  const newPosition = /\b(?:new|another|second|separate)\s+(?:long|short|position|trade)|\b(?:reopened|opened a new)\b/iu.test(text);
+  const priorTurns = followsPrevious && sameMarket && !newPosition
     ? userTurns.slice(userTurns.indexOf(previous), -1).reverse().map(message => message.content) : [];
   const prior = priorTurns.at(-1) ?? '';
-  if (!prior && !positionCue.test(text)) return null;
-  const market = (value: string) => futuresCue.test(value) ? 'futures' : /\bspot\b/i.test(value) ? 'spot' : undefined;
-  const direction = (value: string) => /\bshort\b/i.test(value) ? 'short' : /\b(?:long|upside|bought)\b/i.test(value) ? 'long' : undefined;
-  const entry = (value: string) => suppliedValues([...value.matchAll(entryBefore), ...value.matchAll(entryAfter), ...value.matchAll(entryFrom), ...value.matchAll(trailingEntry)]);
-  const leverage = (value: string) => suppliedValues(value.matchAll(/\b(\d+(?:\.\d+)?)\s*[x×](?!\w)/gi));
-  const turns = [text, ...priorTurns];
-  const entries = turns.map(entry).find(values => values.length) ?? [];
-  const leverages = turns.map(leverage).find(values => values.length) ?? [];
-  const pair = unsupportedVenue.test(text) || /\b[A-Z0-9]{2,12}[/:-](?:USDC|USD|INR|EUR|GBP)\b/i.test(text) ? null
-    : currentPair ?? (prior ? previousPair : null);
-  return { market: turns.map(market).find(Boolean) ?? 'unspecified',
-    direction: turns.filter(turn => !positionQuestion(turn)).map(direction).find(Boolean),
-    entry: uniqueValue(entries), leverage: uniqueValue(leverages, 1, 200),
-    pair, continued: Boolean(prior) };
+  if (!prior && !anchor(text)) return null;
+  const turns = [text, ...priorTurns].flatMap(turn => {
+    const scenario = hypotheticalPosition.exec(turn);
+    if (!scenario) return [turn];
+    const reported = turn.slice(0, scenario.index).trim();
+    return anchor(reported) ? [reported] : [];
+  });
+  const pair = currentPair ?? (prior ? previousPair : null);
+  const entries = turns.map(parsedEntry).filter(entry => entry !== undefined);
+  const firstNumber = (read: (turn: string) => number | undefined) => turns.map(read).find(value => value !== undefined);
+  const quantityWithAsset = pair ? new RegExp(String.raw`(?<![\w,.\$])${numberText}\s+${pair.asset}\b`, 'iu') : null;
+  const pendingCalculation = [text, ...priorTurns].some(turn => profitRequest.test(turn));
+  const market = turns.map(instrument).find(Boolean) ?? 'unspecified';
+  const marginMatch = turns.map(turn => marginAmount.exec(turn)).find(Boolean);
+  const margin = inputNumber(marginMatch?.[2] ?? marginMatch?.[5]);
+  const marginCurrency = moneyCurrency(marginMatch?.[3] ?? marginMatch?.[1] ?? marginMatch?.[6] ?? marginMatch?.[4]);
+  const direction = turns.map(turn => {
+    if (!anchor(turn) && !/\b(?:direction|actually|correction|i meant|nahi)\b/i.test(turn)) return undefined;
+    const withoutNegatives = turn.replace(/\b(?:not|nahi)\s+(?:a\s+)?(?:long|short)\b|\b(?:long|short)\s+nahi\b/giu, ' ');
+    return /\bshort(?:ed)?\b/i.test(withoutNegatives) ? 'short' : /\b(?:long|bought|kharida)\b/i.test(withoutNegatives) ? 'long' : undefined;
+  }).find(Boolean) ?? (market === 'spot' ? 'long' : undefined);
+  const entryCurrency = entries.find(entry => entry.currency)?.currency ?? (marginCurrency === 'USD' && compactEntry.test(prior || text) ? 'USD' : undefined);
+  const quantity = firstNumber(turn => inputNumber(quantityPattern.exec(turn)?.[1] ?? quantityWithAsset?.exec(turn)?.[1]
+    ?? (pendingCalculation ? compactQuantity.exec(turn)?.[1] : undefined)));
+  const namedUnits = turns.find(turn => contractUnits.test(turn) || Boolean(quantityWithAsset?.test(turn)));
+  const quantityInContracts = Boolean(namedUnits && contractUnits.test(namedUnits));
+  return { market, direction, entry: entries[0]?.amount, entryCurrency,
+    leverage: firstNumber(turn => inputNumber(/\b(\d+(?:\.\d+)?)\s*[x×](?!\w)/i.exec(turn)?.[1], 1, 200)),
+    quantity: quantityInContracts ? undefined : quantity,
+    quantityInContracts,
+    margin, marginCurrency,
+    fee: turns.map(parsedFee).find(Boolean),
+    currency: turns.map(turn => {
+      const match = explicitCurrency.exec(turn);
+      return moneyCurrency(match?.[1] ?? match?.[2]);
+    }).find(Boolean),
+    fx: firstNumber(turn => {
+      const match = conversionRate.exec(turn);
+      return inputNumber(match?.[1] ?? match?.[2]);
+    }),
+    stop: firstNumber(turn => inputNumber(stopPattern.exec(turn)?.[1])),
+    exitRule: turns.map(turn => /\b(?:my |original )?(?:exit (?:rule|plan)|planned exit)\s*(?:is|was|:|=)\s*([^!?\n]{1,180})/i.exec(turn)?.[1]?.trim()).find(Boolean),
+    pair, continued: Boolean(prior), status: reportedHoldingsSale(turns.find(turn => instrument(turn)) ?? '') ? 'spot_sale' : 'reported_open',
+    incompatible: turns.some(turn => unsupportedVenue.test(turn) || nonQuoteEntry.test(turn)), pendingCalculation,
+    language: turns.map(turn => languageOf(turn)).find(language => language === 'hinglish' || language === 'hi') ?? 'en' };
 }
 
 export function positionEvidence(position: ReportedPosition, quote: SpotQuote | null, language: ReplyLanguage): ReplyBlock | null {
@@ -180,31 +323,6 @@ export function positionApproaches(language: ReplyLanguage): ReplyBlock {
       ['Review your original exit rule', 'Check whether the reason you bought still holds.', 'An order can fill at a different price than you expected.']] };
 }
 
-export function positionReviewFallback(language: ReplyLanguage, market: ReportedPosition['market'], depth?: 'beginner' | 'intermediate' | 'advanced') {
-  const question = {
-    en: market === 'unspecified' ? 'Is this a Spot or Futures position?' : 'If the position is still open, what exit condition did you set before entry?',
-    hi: market === 'unspecified' ? 'यह Spot पोज़िशन है या Futures?' : 'अगर पोज़िशन अभी खुली है, तो आपने एंट्री से पहले कौन-सी एग्ज़िट शर्त तय की थी?',
-    hinglish: market === 'unspecified' ? 'Yeh Spot position hai ya Futures?' : 'Agar position abhi open hai, toh entry se pehle kaunsa exit rule tay kiya tha?',
-  };
-  const opening = market === 'futures' ? {
-    en: 'For a leveraged futures position, a small price move can have a larger effect on collateral. Check the contract’s mark price and margin rules on the exchange.',
-    hi: 'लीवरेज वाले Futures में भाव का छोटा बदलाव भी मार्जिन पर बड़ा असर डाल सकता है। एक्सचेंज पर कॉन्ट्रैक्ट का मार्क प्राइस और मार्जिन नियम देखें।',
-    hinglish: 'Leveraged Futures mein chhota price move bhi margin par bada asar daal sakta hai. Exchange par contract ka mark price aur margin rules dekho.',
-  } : {
-    en: 'Start with the original trade thesis and your planned risk budget.',
-    hi: 'ट्रेड का मूल कारण और पहले से तय जोखिम बजट देखें।',
-    hinglish: 'Trade lene ka original reason aur tay risk budget pehle check karo.',
-  };
-  if (language === 'hi') return `${opening.hi} ${question.hi}\n\n*यह शैक्षिक विश्लेषण है, ट्रेड कॉल या निवेश सलाह नहीं।*`;
-  if (language === 'hinglish') return `${opening.hinglish} ${question.hinglish}\n\n*Yeh educational analysis hai. Ise trade call ya investment recommendation mat samjho.*`;
-  const spotOpening = {
-    beginner: 'Start with why you bought. If that reason changes, estimate what a worse fill or extra fees could cost on the amount you still own.',
-    intermediate: 'Review the original exit condition and the loss you planned for. Leave room for spread, fees, and an exit fill worse than the quote.',
-    advanced: 'Separate thesis invalidation from execution risk. Compare a full and partial exit under the same liquidity and fee assumptions, including the exposure left after a partial fill.',
-  };
-  return `${depth && market === 'spot' ? spotOpening[depth] : opening.en} ${question.en}\n\n*Educational analysis.*`;
-}
-
 export function previousTradeReflection(language: ReplyLanguage) {
   if (language === 'hi') return 'बाद की बढ़त से अकेले यह तय नहीं होता कि आपका एग्ज़िट सही था। देखें कि एग्ज़िट ने उस समय के लिखे नियम का पालन किया या वह दबाव में लिया गया फैसला था। अगर नियम ही साफ़ नहीं था, अगली समीक्षा में लिखें कि एंट्री के समय एग्ज़िट की कौन-सी शर्त तय थी।';
   if (language === 'hinglish') return 'Baad ka pump akela prove nahi karta ki tum jaldi nikle. Check karo ki exit tumhare original plan ke hisaab se tha ya us waqt ke pressure mein hua. Agar plan clear nahi tha, us din entry lete waqt exit ki kya condition sochi thi?';
@@ -213,7 +331,7 @@ export function previousTradeReflection(language: ReplyLanguage) {
 
 export function previousTradeEvidence(text: string, language: ReplyLanguage): ReplyBlock | null {
   if (!reportedTradeClosed(text)) return null;
-  const exit = /\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s+(?:profit|gain)\b[^.!?]{0,24}\bbook|\bbooked\s+(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s+(?:profit|gain)\b/i.exec(text);
+  const exit = /\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s+(?:profit|gain)\b[^.!?]{0,24}\b(?:book\w*|nikal\s+liya|le\s+liya)|\bbooked\s+(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s+(?:profit|gain)\b/i.exec(text);
   const later = /\b(?:baad mein|baad me|(?:uske|iske) baad|later|after my exit)\b[^.!?]{0,36}?\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:pump|rally|up|upar|rose|gain)\b|\b(?:later|after my exit)\b[^.!?]{0,36}?\b(?:rose|rallied|gained)\s+(\d+(?:\.\d+)?)\s*(?:%|percent)/i.exec(text);
   const sold = reportedSale.exec(text);
   const afterward = /\b(?:went|moved|rose|rallied)\s+(?:another\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)(?:\s+up)?\s+after\s+i\s+(?:sold|exited|closed)\b/i.exec(text);
@@ -231,58 +349,42 @@ export function previousTradeEvidence(text: string, language: ReplyLanguage): Re
       : language === 'hinglish' ? 'Exit ko us waqt ke plan aur information se judge karo.' : 'Assess the exit against the plan and information available at the time.' };
 }
 
+function reportedLaterMove(text: string) {
+  const described = /\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(up|down)\s+after\s+(?:i|the trade)\s+(?:sold|exited|closed|covered)\b/iu.exec(text)
+    ?? /\b(?:baad mein|baad me|(?:uske|iske) baad|later|after my exit)\b[^!?\n]{0,36}?\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(up|down|upar|neeche|pump|rally)\b/iu.exec(text);
+  const amount = inputNumber(described?.[1], 0, 10_000);
+  return amount === undefined ? undefined : (/down|neeche/i.test(described?.[2] ?? '') ? -amount : amount);
+}
+
 export function previousTradeTimeline(text: string, language: ReplyLanguage): ReplyBlock | null {
   const evidence = previousTradeEvidence(text, language);
-  if (evidence?.kind !== 'metrics' || evidence.metrics.length !== 2) return null;
+  if (!reportedTradeClosed(text)) return null;
   const roman = language === 'hinglish';
   const hindi = language === 'hi';
-  return { kind: 'sequence', purpose: 'review', title: hindi ? 'एग्ज़िट और उसके बाद' : 'Exit and what followed', items: [
-    { label: evidence.metrics[0]!.label, value: evidence.metrics[0]!.value,
-      detail: hindi ? 'यह आपके बंद किए गए ट्रेड का बताया हुआ लाभ है।' : roman ? 'Yeh tumne exit par book kiya tha.' : 'The gain you reported when you closed the trade.' },
-    { label: evidence.metrics[1]!.label, value: evidence.metrics[1]!.value,
-      detail: hindi ? 'यह एग्ज़िट के बाद की अलग कीमत चाल है।' : roman ? 'Yeh exit ke baad ki price move thi.' : 'The separate move you noticed after the exit.' },
-    { label: hindi ? 'फैसले की समीक्षा' : 'Review the decision',
-      detail: hindi ? 'एग्ज़िट के समय कौन-सा नियम और जानकारी थी?' : roman ? 'Exit ke waqt kaunsa rule aur information tumhare paas thi?' : 'What rule and evidence were available when you exited?' },
-  ] };
-}
-
-export function exitHabitProcess(history: ChatMessage[], language: ReplyLanguage): ReplyBlock | null {
-  const turns = history.filter(message => message.role === 'user').slice(-4).map(message => message.content);
-  const current = turns.at(-1) ?? '';
-  if (!/\b(?:process|routine|framework|practice|checklist)\b/i.test(current)) return null;
-  if (!turns.some(text => /\b(?:profit|winners?)\b/i.test(text) && /\b(?:jaldi|early)\b/i.test(text)
-    && /\b(?:loss\w*|losers?)\b/i.test(text) && /\bhold\w*\b/i.test(text))) return null;
-  if (language === 'hinglish') return { kind: 'sequence', purpose: 'practice', title: 'Exit plan ki practice', items: [
-    { label: 'Trade se pehle', detail: 'Likho trade kyun le rahe ho aur kis baat par bahar nikloge.' },
-    { label: 'Darr lage toh', detail: 'Dekho jo rule pehle banaya tha, woh poora hua ya sirf profit kam dikh raha hai.' },
-    { label: 'Trade ke baad', detail: 'Rule follow hua ya nahi, yeh note karo. Profit ya loss ko alag column mein rakho.' },
-  ] };
-  if (language === 'hi') return { kind: 'sequence', purpose: 'practice', title: 'एग्ज़िट की अभ्यास प्रक्रिया', items: [
-    { label: 'ट्रेड से पहले', detail: 'ट्रेड का कारण और उसे गलत साबित करने वाली शर्त लिखें।' },
-    { label: 'डर महसूस हो तो', detail: 'देखें कि तय नियम पूरा हुआ है या केवल खुला लाभ घटता दिख रहा है।' },
-    { label: 'ट्रेड के बाद', detail: 'नियम का पालन और वित्तीय परिणाम अलग-अलग दर्ज करें।' },
-  ] };
-  return { kind: 'sequence', purpose: 'practice', title: 'A repeatable exit routine', items: [
-    { label: 'Before the trade', detail: 'Write down why you are entering and what would tell you that reason no longer holds.' },
-    { label: 'When a gain feels at risk', detail: 'Check whether the exit condition occurred or the open profit simply got smaller.' },
-    { label: 'After the trade', detail: 'Record whether you followed the rule separately from whether the trade won or lost.' },
-  ] };
-}
-
-export function exitHabitReply(history: ChatMessage[], language: ReplyLanguage): { text: string; blocks: ReplyBlock[] } | null {
-  const turns = history.filter(message => message.role === 'user').slice(-4).map(message => message.content.trim());
-  const latest = turns.at(-1) ?? '';
-  const pattern = /^(?:bhai\s+)?(?:har baar\s+)?main\s+jaldi\s+profit\s+book\s+(?:kr|kar)\s+det[ai]\s+h(?:u|oon)\s+aur\s+loss(?:es)?\s+hold\s+(?:kr|kar)t[ai]\s+reht[ai]\s+h(?:u|oon)[.!?\s]*$/i;
-  const fear = /^mujhe\s+darr?\s+lagta\s+hai\s+ki\s+profit\s+wapas\s+chala\s+jayega[.!?\s]*$/i;
-  const solution = /^iska\s+solution\s+kya\s+hai(?:\s+realistically)?[.!?\s]*$/i;
-  const routine = /^mere liye (?:koi )?process bana do jo main follow kar saku[.!?\s]*$/i;
-  if (pattern.test(latest)) return { text: 'Lagta hai winners ko jaldi band karne se turant relief milta hai, aur losses mein exit karna mushkil lagta hai. Ek recent winner aur loser compare karo. Dono mein exit ka faisla plan se hua tha ya us waqt ki feeling se?', blocks: [] };
-  if (!turns.slice(0, -1).some(turn => pattern.test(turn))) return null;
-  if (fear.test(latest)) return { text: 'Green P&L kam hota dikhe toh jo profit abhi screen par hai, woh bhi apna lagne lagta hai. Agli baar exit se pehle ek baat likho: meri trade ki wajah badli hai, ya sirf open profit kam hua hai?', blocks: [] };
-  if (solution.test(latest)) return { text: 'Ek practice trade mein winner aur loser dono ke liye pehle se exit ka reason likho. Beech mein plan badalne ka mann ho, toh change ka reason order se pehle note karo. Review mein sirf dekho ki tumne apna rule follow kiya ya nahi.', blocks: [] };
-  if (!routine.test(latest)) return null;
-  const process = exitHabitProcess(history, language);
-  return { text: 'Ek practice trade se shuru karo. Is process ka kaam yeh dikhana hai ki exit ka faisla rule se hua ya profit khone ke darr se.', blocks: process ? [process] : [] };
+  const items: Extract<ReplyBlock, { kind: 'trade_review' }>['items'] = [];
+  const format = (amount: number, currency?: string) => {
+    const value = new Intl.NumberFormat(roman || hindi ? 'en-IN' : 'en-US', { maximumSignificantDigits: 9 }).format(amount);
+    return currency ? `${value} ${currency}` : value;
+  };
+  const reportedEntry = parsedEntry(text.split(/\b(?:exit(?:ed)?|closed|sold|covered)\b/i)[0] ?? '');
+  const exit = new RegExp(String.raw`\b(?:exit(?:ed)?|closed|sold|covered)\b[^!?\n]{0,35}?(?:\bat|\bwas|[:=])\s*\$?\s*${numberText}${quoteSuffix}`, 'iu').exec(text);
+  const exitValue = inputNumber(exit?.[1]);
+  if (reportedEntry?.amount !== undefined) items.push({ label: 'Reported entry', value: format(reportedEntry.amount, reportedEntry.currency), detail: 'The starting price you shared.' });
+  if (exitValue !== undefined) items.push({ label: 'Reported exit', value: format(exitValue, moneyCurrency(exit?.[2] ?? (exit?.[0].includes('$') ? '$' : undefined))),
+    detail: 'The closing price you shared.' });
+  if (evidence?.kind === 'metrics' && evidence.metrics.length === 2) {
+    items.push({ label: 'Gain at exit', value: evidence.metrics[0]!.value, detail: 'The gain you reported on the closed trade.' },
+      { label: 'Move after exit', value: evidence.metrics[1]!.value, detail: 'The separate price move you saw once the trade was closed.' });
+  } else {
+    const later = reportedLaterMove(text);
+    if (later !== undefined) items.push({ label: 'Move after exit', value: formatPriceMove(later / 100, roman || hindi ? 'en-IN' : 'en-US'),
+      detail: 'The price move you described after closing the trade.' });
+  }
+  if (items.length === 0) return null;
+  items.push({ label: 'Decision review',
+    detail: hindi ? 'एग्ज़िट के समय कौन-सा नियम और जानकारी थी?' : roman ? 'Exit ke time tumhare paas kya information thi, aur kya woh tumhare plan se match karti thi?'
+      : 'Compare your exit with the rule and evidence you had at the time.' });
+  return { kind: 'trade_review', title: 'Previous trade review', items };
 }
 
 function suppliedValues(matches: Iterable<RegExpMatchArray>) {

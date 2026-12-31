@@ -14,6 +14,7 @@ import { createCopilotOnboarding } from './copilot-onboarding.service.ts';
 import { draftInput, invalidProfile, profileInput, revisionInput } from './copilot-onboarding.validation.ts';
 import { registerCopilotChatRoutes } from './copilot-chat.routes.ts';
 import { grantCredits, readCredits } from './copilot-credits.ts';
+import { includedMonthlyCredits } from '../credits/credit.service.ts';
 import { createCopilotCheckpointer } from './copilot-checkpoint.ts';
 import { getLearning } from './copilot-habits.ts';
 import { copilotChats } from '../../db/schemas/copilot-chats.schema.ts';
@@ -40,13 +41,17 @@ export function createCopilotRouter(db: Database, sessions: SessionService, conf
     if (!account) throw invalidSession();
     res.json({
       plan: account.plan,
-      monthlyIncludedCredits: config.paidPlanCodes.has(account.plan) ? config.monthlyPaidCredits : 0,
+      monthlyIncludedCredits: includedMonthlyCredits(account.plan),
       onboardingStatus,
       chatEnabled: config.chatEnabled,
       chatAccess: onboardingStatus === 'complete' ? config.chatEnabled ? 'available' : 'unavailable' : 'onboarding_required',
     });
   };
-  const readDraft: AuthenticatedHandler = async (_req, res) => { res.json(await onboarding.getDraft(res.locals.auth.userId)); };
+  const readDraft: AuthenticatedHandler = async (req, res) => {
+    const query = req.query;
+    const mentor = Boolean(query && typeof query === 'object' && 'flow' in query && query.flow === 'mentor');
+    res.json(await onboarding.getDraft(res.locals.auth.userId, mentor));
+  };
   const saveDraft: AuthenticatedHandler = async (req, res) => {
     res.json(await onboarding.saveDraft(res.locals.auth.userId, parseInput(draftInput, req.body)));
   };

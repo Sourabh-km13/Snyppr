@@ -21,6 +21,7 @@ import { pendingCareActive } from './copilot.safety.ts';
 import { publicContext, type PublicDataFeeds } from './copilot-public-context.ts';
 import { lockCreditAccount } from './copilot-credits.ts';
 import { createKnowledgeRetriever, readLocalEmbeddings } from './copilot-semantic-knowledge.ts';
+import { resolveReportedPosition } from './copilot-position.ts';
 
 const contextBytes = 20_000;
 const verbatimMessages = 12;
@@ -29,16 +30,18 @@ async function loadChatContext(db: Database, userId: string, chatId: string, pro
   onPhase: (phase: TurnPhase) => Promise<void>) {
   const [chat] = await db.select().from(copilotChats).where(and(eq(copilotChats.userId, userId), eq(copilotChats.id, chatId)));
   if (!chat) return;
-  const messages = (await db.select({ sequence: copilotMessages.sequence, role: copilotMessages.role,
+  const recentMessages = (await db.select({ sequence: copilotMessages.sequence, role: copilotMessages.role,
     content: copilotMessages.content, createdAt: copilotMessages.createdAt })
     .from(copilotMessages).where(and(eq(copilotMessages.chatId, chatId), eq(copilotMessages.userId, userId), notCareMessage(db)))
     .orderBy(desc(copilotMessages.sequence)).limit(140))
-    .reverse().filter(message => message.sequence > chat.summarizedThrough);
+    .reverse();
+  const messages = recentMessages.filter(message => message.sequence > chat.summarizedThrough);
   if (pendingCareActive(chat.carePendingUntil)) {
-    return { history: messages.slice(-1), summary: '', carriedFrom: chat.carriedFrom, carePending: true };
+    return { history: messages.slice(-1), summary: '', carriedFrom: chat.carriedFrom, carePending: true, reportedPosition: null };
   }
   const [lastMeasured] = await db.select({ tokens: copilotTurns.inputTokens }).from(copilotTurns)
-    .where(and(eq(copilotTurns.chatId, chatId), isNotNull(copilotTurns.inputTokens))).orderBy(desc(copilotTurns.createdAt)).limit(1);
+    .where(and(eq(copilotTurns.chatId, chatId), eq(copilotTurns.userId, userId), isNotNull(copilotTurns.inputTokens)))
+    .orderBy(desc(copilotTurns.createdAt)).limit(1);
   const bytes = Buffer.byteLength(JSON.stringify(messages), 'utf8');
   let summary = chat.summary ?? '';
   let history = messages;
@@ -55,13 +58,13 @@ async function loadChatContext(db: Database, userId: string, chatId: string, pro
     }
     summary = await provider.summarize(compacted, summary, signal);
     const summarizedThrough = compacted.at(-1)!.sequence;
-    await db.update(copilotChats).set({ summary, summarizedThrough }).where(and(eq(copilotChats.id, chatId),
+    await db.update(copilotChats).set({ summary, summarizedThrough }).where(and(eq(copilotChats.id, chatId), eq(copilotChats.userId, userId),
       eq(copilotChats.summarizedThrough, chat.summarizedThrough), sql`${copilotChats.carriedFrom} IS NOT DISTINCT FROM ${chat.carriedFrom}::uuid`));
     history = messages.filter(message => message.sequence > summarizedThrough);
   }
   if (Buffer.byteLength(JSON.stringify(history), 'utf8') > 36_000) throw new Error('Co-pilot context requires a new conversation');
-  const combined = [chat.carriedContext, summary].filter(Boolean).join('\n\n');
-  return { history, summary: combined, carriedFrom: chat.carriedFrom, carePending: false };
+  return { history, summary, carriedSummary: chat.carriedContext ?? undefined, carriedFrom: chat.carriedFrom, carePending: false,
+    reportedPosition: resolveReportedPosition(recentMessages) };
 }
 
 export function startCopilotChatWorker(db: Database, pool: Pool, config: EnabledCopilotConfig, logger: Logger,
@@ -70,6 +73,7 @@ export function startCopilotChatWorker(db: Database, pool: Pool, config: Enabled
   const readMarket = createSnapshotReader();
   const readFutures = createFuturesReader();
   const retrieve = createKnowledgeRetriever(db, readLocalEmbeddings(process.env), () => logger.warn('Co-pilot local knowledge index unavailable'));
+  const traceEnabled = process.env.NODE_ENV === 'development' && process.env.COPILOT_TRACE === 'true';
   let running: Promise<unknown> | undefined;
   const timer = setInterval(() => {
     if (running) return;
@@ -107,8 +111,10 @@ export function startCopilotChatWorker(db: Database, pool: Pool, config: Enabled
           carriedFrom = context.carriedFrom;
           const learning = config.learningEnabled ? await getLearning(db, job.userId) : null;
           result = await moderateChatTurn({ turnId: turn.id, chatId: job.chatId, provider, checkpointer, signal: activeSignal, retrieve, readQuote, readMarket, readFutures,
+            reportedPosition: context.reportedPosition,
+            onTrace: traceEnabled ? trace => logger.info({ trace }, 'Co-pilot graph trace') : undefined,
             readPublicData: (tool, text, asset) => publicContext(db, job.userId, feeds, tool, text, { asset }),
-            context: { profile: profile.answers, history: context.history, summary: context.summary, carePending: context.carePending,
+            context: { profile: profile.answers, history: context.history, summary: context.summary, carriedSummary: context.carriedSummary, carePending: context.carePending,
               learningEnabled: config.learningEnabled, preferences: learning?.preferences ?? [], onPhase },
           });
         } finally { clearInterval(probe); }
@@ -117,8 +123,13 @@ export function startCopilotChatWorker(db: Database, pool: Pool, config: Enabled
           model: result.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens, execution: result.execution }, 'Co-pilot turn processed');
         const [activeChat] = await db.select({ id: copilotChats.id }).from(copilotChats).where(eq(copilotChats.id, job.chatId));
         if (!activeChat) await checkpointer.deleteThread(job.chatId);
-      } catch {
-        await finalizeTurn(db, job, turn.id, { state: 'failed', reason: 'TEMPORARILY_UNAVAILABLE' });
+      } catch (error) {
+        const cause = error instanceof Error ? error.cause : undefined;
+        const status = error && typeof error === 'object' && 'status' in error ? error.status
+          : cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined;
+        const reason = status === 429 ? 'PROVIDER_RATE_LIMIT' : 'TEMPORARILY_UNAVAILABLE';
+        logger.warn({ turnId: turn.id, status, errorName: error instanceof Error ? error.name : typeof error, reason }, 'Co-pilot turn failed unexpectedly');
+        await finalizeTurn(db, job, turn.id, { state: 'failed', reason });
       }
     }).catch(() => logger.warn('Co-pilot worker iteration failed')).finally(() => { running = undefined; });
   }, 500);

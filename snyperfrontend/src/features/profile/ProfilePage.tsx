@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../state/useAuthStore';
 
 const plans = {
-  FREE: { name: 'Free', note: 'Starter access with 20 setup credits.' },
-  STANDARD: { name: 'Standard', note: 'Full details for published setups, with no credits spent on checks.' },
-  PREMIUM: { name: 'Premium', note: 'Everything in Standard, plus private consultations.' },
+  FREE: { name: 'Free', note: 'Starter access with 20 credits valid for 7 days.' },
+  STANDARD: { name: 'Standard', note: '500 credits monthly for Find Setup checks and Co-pilot replies.' },
+  PREMIUM: { name: 'Premium', note: '1,500 credits monthly plus private consultations (100 credits each, up to 2/month).' },
 } as const;
 
 // Signup only accepts 10-digit Indian mobile numbers; anything else is shown as stored.
@@ -46,6 +46,6 @@ export default function ProfilePage() {
       </aside>
     </div>
 
-    <p className="profile-help">Need to correct a detail? <Link to="/contact">Contact support</Link>.</p>
+    {!admin && <p className="profile-help">Need to correct a detail? <Link to="/contact">Contact support</Link>.</p>}
   </section>;
 }

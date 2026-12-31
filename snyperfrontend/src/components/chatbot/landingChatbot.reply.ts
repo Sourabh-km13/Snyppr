@@ -13,7 +13,6 @@ export function replyFor(match: ChatbotMatch) {
   const text = [...new Set(replies.flatMap(reply => [reply.text, ...reply.details ?? []]))];
   if (match.clarification) text.push(CHATBOT_CLARIFICATIONS[match.clarification.prompt]);
   const links = new Set<ChatbotLinkId>(replies.flatMap(reply => reply.links ?? []));
-  if (match.resetCodeConfirmed && match.intents?.includes('reset_code_entry')) links.add('password_reset');
 
   const suggestions = match.clarification
     ? match.clarification.options ?? []

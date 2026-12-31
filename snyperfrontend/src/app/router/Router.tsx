@@ -7,7 +7,8 @@ import { calendarEventLink } from '../../features/calendar/calendar-link';
 import { AccountLayout } from '../../features/account/AccountLayout';
 import { isTelegramChartLink } from '../../features/settings/telegram-model';
 import { ChartsPageSkeleton } from '../../features/charts/ChartLoading';
-import { Button } from '@/components/workspace-ui/button';
+import { copilotSetupPath, setupReturnKey } from '../../features/ai-copilot/onboarding/onboarding-entry';
+import { RouteErrorBoundary } from '../errors/RouteErrorBoundary';
 
 // Lazy-loaded pages
 const AuthLayout = lazy(() => import('../../layouts/AuthLayout').then(module => ({ default: module.AuthLayout })));
@@ -72,16 +73,6 @@ const WorkspacePageLoader = () => (
   <div className="workspace-page-loading" role="status"><span className="chart-loading-spinner" aria-hidden="true" /> Loading workspace</div>
 );
 
-function WorkspaceRouteError({ title }: { title: string }) {
-  return <section className="mx-auto max-w-[776px] space-y-4 py-6" aria-labelledby="consultation-route-error">
-    <div role="alert" className="space-y-2">
-      <h1 id="consultation-route-error" className="text-2xl font-semibold tracking-tight">{title}</h1>
-      <p className="text-sm text-muted-foreground">Reload this page to try again.</p>
-    </div>
-    <Button className="min-h-11" onClick={() => window.location.reload()}>Reload page</Button>
-  </section>;
-}
-
 // Root Layout with scroll restoration on route change
 const RootLayout = () => (
   <>
@@ -90,8 +81,6 @@ const RootLayout = () => (
     <Outlet />
   </>
 );
-
-const setupReturnKey = 'snypper:setup-return';
 
 function SetupLoginRedirect({ returnTo }: { returnTo: string }) {
   const navigate = useNavigate();
@@ -124,6 +113,7 @@ const AppLayout = () => {
       const returnTo = sessionStorage.getItem(setupReturnKey);
       if (!returnTo) return;
       sessionStorage.removeItem(setupReturnKey);
+      if (currentUser.adminAccess) return;
       const url = new URL(returnTo, window.location.origin);
       if (url.origin === window.location.origin && url.pathname === '/dashboard'
         && (url.searchParams.has('alert') || url.searchParams.has('setup') || isTelegramChartLink(url.searchParams))) {
@@ -138,11 +128,13 @@ const AppLayout = () => {
     if (location.pathname === '/calendar' && calendarEventLink(params.get('event'))) {
       return <Navigate to={'/login?event=' + params.get('event')} replace />;
     }
+    if (location.pathname === '/ai-copilot' && !params.has('welcome')) return <Navigate to="/login?copilot=1" replace />;
     if (location.pathname === '/dashboard' && (params.has('alert') || params.has('setup') || isTelegramChartLink(params))) {
       return <SetupLoginRedirect returnTo={location.pathname + location.search} />;
     }
     return <Navigate to="/login" replace />;
   }
+  if (location.pathname === copilotSetupPath) return <Suspense fallback={<WorkspacePageLoader />}><Outlet /></Suspense>;
   return (
   <AppShell>
     <Suspense fallback={charts ? <ChartsPageSkeleton admin={adminCharts} /> : <WorkspacePageLoader />}>
@@ -155,6 +147,14 @@ const AppLayout = () => {
 const TelegramSetupPage = React.lazy(() => import('../../features/settings/TelegramSetupPage'));
 const SetupAdminPage = React.lazy(() => import('../../features/admin/SetupAdminPage'));
 const AdminRoute = () => useAuthStore(state => state.currentUser?.adminAccess) ? <Outlet /> : <Navigate to="/dashboard" replace />;
+const CustomerRoute = () => useAuthStore(state => state.currentUser?.adminAccess) ? <Navigate to="/admin" replace /> : <Outlet />;
+
+function MarketRoute({ adminPath, children }: { adminPath: string; children: React.ReactNode }) {
+  const admin = useAuthStore(state => state.currentUser?.adminAccess);
+  const { search, hash } = useLocation();
+  return admin ? <Navigate to={{ pathname: adminPath, search, hash }} replace /> : children;
+}
+
 function ChartsRoute() {
   const admin = useAuthStore(state => state.currentUser?.adminAccess);
   const { search } = useLocation();
@@ -167,6 +167,7 @@ function ChartsRoute() {
 const router = createBrowserRouter([
   {
     element: <RootLayout />,
+    errorElement: <RouteErrorBoundary />,
     children: [
       // Public Routes
       {
@@ -179,7 +180,8 @@ const router = createBrowserRouter([
           { path: '/login', element: <LoginPage /> },
           { path: '/signup', element: <SignupEmailPage /> },
           { path: '/complete-signup', element: <SignupPage /> },
-          { path: '/forgot-password', element: <ForgotPasswordPage /> },
+          { path: '/login/forgot-password', element: <ForgotPasswordPage /> },
+          { path: '/forgot-password', element: <Navigate to="/login" replace /> },
           { path: '/verify-otp', element: <OTPVerificationPage /> },
         ],
       },
@@ -210,25 +212,28 @@ const router = createBrowserRouter([
         children: [
           { path: '/dashboard', element: <ChartsRoute /> },
           { path: '/admin', element: <AdminRoute />, children: [
-            { index: true, element: <AdminPage />, errorElement: <WorkspaceRouteError title="Administration could not load" /> },
+            { index: true, element: <AdminPage /> },
             { path: 'charts', element: <SetupAdminPage /> },
             { path: 'news', element: <NewsPage /> },
             { path: 'calendar', element: <CalendarPage /> },
             { path: 'performance', element: <PerformancePage /> },
           ] },
-          { path: '/notifications', element: <NotificationsPage /> },
-          { path: '/performance', element: <PerformancePage /> },
-          { path: '/calendar', element: <CalendarPage /> },
-          { path: '/consultations', element: <ConsultationsPage />, errorElement: <WorkspaceRouteError title="Consultations could not load" /> },
+          { element: <CustomerRoute />, children: [
+            { path: '/consultations', element: <ConsultationsPage /> },
+            { path: '/notifications', element: <NotificationsPage /> },
+            { path: '/contact', element: <ContactPage /> },
+          ] },
+          { path: '/performance', element: <MarketRoute adminPath="/admin/performance"><PerformancePage /></MarketRoute> },
+          { path: '/calendar', element: <MarketRoute adminPath="/admin/calendar"><CalendarPage /></MarketRoute> },
           { path: '/subscriptions', element: <Navigate to="/profile" replace /> },
           { element: <AccountLayout />, children: [
             { path: '/profile', element: <ProfilePage /> },
             { path: '/settings/telegram', element: <TelegramSetupPage /> },
             { path: '/settings', element: <SettingsPage /> },
           ] },
-          { path: '/contact', element: <ContactPage /> },
-          { path: '/news', element: <NewsPage /> },
+          { path: '/news', element: <MarketRoute adminPath="/admin/news"><NewsPage /></MarketRoute> },
           { path: '/ai-copilot', element: <CopilotOnboardingPage /> },
+          { path: copilotSetupPath, element: <CopilotOnboardingPage standalone /> },
         ],
       },
       {
@@ -253,4 +258,6 @@ const router = createBrowserRouter([
   },
 ]);
 
-export const Router: React.FC = () => <RouterProvider router={router} />;
+export const Router: React.FC = () => <RouterProvider router={router} onError={import.meta.env.PROD ? () => {
+  console.error('[Snyppr] A route could not render.');
+} : undefined} />;

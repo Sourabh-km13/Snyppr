@@ -4,6 +4,8 @@ import { ArrowUpRight, CalendarDays, Clock3, MessageSquare, Video } from 'lucide
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/state/useAuthStore';
 import { ApiError } from '@/api/http';
+import { creditsQueryKey } from '@/api/credits';
+import { browserSessionId } from '@/api/session-identity';
 import { Button } from '@/components/workspace-ui/button';
 import { SuccessIndicator } from '@/components/motion/SuccessIndicator';
 import { consultationKey, getConsultations, requestConsultation, type Consultation, type ConsultationHistory } from './consultation-api';
@@ -32,7 +34,12 @@ function ActiveConsultation({ record, zone }: { record: Consultation; zone: stri
 
 export default function ConsultationsPage() {
   const account = useAuthStore(state => state.currentUser?.id);
+  const accessToken = useAuthStore(state => state.accessToken);
+  const sessionId = browserSessionId(accessToken, account);
   const client = useQueryClient();
+  const invalidateCredits = () => {
+    if (account && sessionId) void client.invalidateQueries({ queryKey: creditsQueryKey(account, sessionId) });
+  };
   const [page, setPage] = useState(1);
   const [note, setNote] = useState('');
   const [notice, setNotice] = useState('');
@@ -54,10 +61,14 @@ export default function ConsultationsPage() {
       client.setQueriesData<ConsultationHistory>({ queryKey: key }, previous => previous && { ...previous, active: consultation });
       setNote('');
       setNotice('Consultation request submitted.');
+      invalidateCredits();
       await client.invalidateQueries({ queryKey: key });
     },
     onError: error => {
-      if (error instanceof ApiError && (error.status === 403 || error.status === 409)) void client.invalidateQueries({ queryKey: key });
+      if (error instanceof ApiError && (error.status === 403 || error.status === 409)) {
+        invalidateCredits();
+        void client.invalidateQueries({ queryKey: key });
+      }
     },
   });
   useEffect(() => {
@@ -75,7 +86,7 @@ export default function ConsultationsPage() {
   const readError = query.isError && <ConsultationError error={query.error} retrying={query.isFetching} retry={() => { void query.refetch(); }} />;
   return <div className="consult-page consult-customer">
     <header className="consult-page-heading"><h1 id="consult-page-heading" tabIndex={-1}>One-on-one consultations</h1>
-      <p>Bring your questions to a private conversation with the Snyppr team.</p>
+      <p>Bring your questions to a private conversation with the Snyprr team.</p>
     </header>
     <div className="consult-request-feedback"><SuccessIndicator visible={Boolean(notice)} label={notice} /></div>
     {query.isPending && page === 1 && <ConsultationSkeleton />}
@@ -88,11 +99,12 @@ export default function ConsultationsPage() {
           <h2 id="consult-invitation">Make time for your questions</h2>
           <p className="consult-secondary">{data.eligible
             ? 'Talk through your questions about the platform, market research, or your trading workflow in a private Google Meet. The team will review your request, choose a time, and email you the details.'
-            : 'Premium includes private consultations about the platform, market research, and your trading workflow. Plan changes are managed by Snyper support.'}</p>
+            : 'Premium includes private consultations about the platform, market research, and your trading workflow. Plan changes are managed by Snyprr support.'}</p>
           {data.eligible ? <form className="consult-form" onSubmit={submit} aria-busy={request.isPending}>
             <label htmlFor="consult-topic">What would you like to discuss? <span>Optional</span></label>
             <textarea id="consult-topic" maxLength={1000} rows={3} value={note} onChange={event => setNote(event.target.value)} placeholder="Share a topic to help the team prepare." />
             {request.isError && <ConsultationError error={request.error} />}
+            <p className="consult-secondary">Uses 100 credits per request (refunded if rejected or cancelled). Limited to 2 consultations per month.</p>
             <div><Button className="consult-button" type="submit" loading={request.isPending} loadingText="Submitting…">Request consultation</Button></div>
           </form> : <div className="flex flex-wrap gap-2">
             <Button asChild className="consult-button"><Link to="/profile">View current plan <ArrowUpRight aria-hidden="true" /></Link></Button>

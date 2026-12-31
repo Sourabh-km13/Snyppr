@@ -25,7 +25,7 @@ export function formatExactCopilotNumber(value: number) {
 }
 
 const numericToken = '[+−-]?(?:\\d{1,3}(?:,\\d{2,3})+|\\d+)(?:\\.\\d+)?';
-const marketValue = new RegExp(`^(${numericToken})(?:[–](${numericToken}))?( ?(?:%|×|[A-Z]{2,6}|quote currency|base units))?( \([^\n]+ UTC\))?$`, 'u');
+const marketValue = new RegExp(String.raw`^(${numericToken})(?:[–](${numericToken}))?( ?(?:%|×|[A-Z]{2,6}|quote currency|base units))?( \([^\n]+ UTC\))?$`, 'u');
 
 export function formatCopilotMetric(value: string, label = '', priceDigits?: number) {
   const parts = marketValue.exec(value);

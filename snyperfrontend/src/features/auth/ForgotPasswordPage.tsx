@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Mail } from 'lucide-react';
 import { ApiError, post } from '../../api/http';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
-import { clearSessionAfterPasswordReset } from '../../state/useAuthStore';
+import { clearSessionAfterPasswordReset, useAuthStore } from '../../state/useAuthStore';
 import { meetsPasswordPolicy, passwordMaxLength, passwordRequirements } from './passwordPolicy';
 import { requestOtp } from './requestOtp';
 
@@ -16,6 +16,8 @@ type RecoveryStep =
 export default function ForgotPasswordPage() {
     const location = useLocation();
     const navigate = useNavigate();
+    const restoring = useAuthStore(state => state.restoring);
+    const currentUser = useAuthStore(state => state.currentUser);
     const [email, setEmail] = useState<string>(() => typeof location.state?.email === 'string' ? location.state.email : '');
     const [step, setStep] = useState<RecoveryStep>({ kind: 'email' });
     const [code, setCode] = useState('');
@@ -116,6 +118,9 @@ export default function ForgotPasswordPage() {
             setPending(null);
         }
     }
+
+    if (restoring) return <p role="status">Checking your session…</p>;
+    if (currentUser) return <Navigate to="/login" replace />;
 
     return (
         <div className="w-full space-y-6">

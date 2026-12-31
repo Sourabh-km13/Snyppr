@@ -106,6 +106,12 @@ test('consultation constraints and post-commit delivery hold on PostgreSQL', asy
     fixtureUser('consultation-second-owner@example.test'),
   ]).returning();
   assert.ok(operator && owner && secondOwner);
+  const subStart = new Date(Date.now() - 60_000);
+  const subEnd = new Date(Date.now() + 24 * 60 * 60_000);
+  await db.insert(subscriptions).values([
+    { userId: owner.id, planCode: 'PREMIUM', startsAt: subStart, endsAt: subEnd, scheduledEndsAt: subEnd },
+    { userId: secondOwner.id, planCode: 'PREMIUM', startsAt: subStart, endsAt: subEnd, scheduledEndsAt: subEnd },
+  ]);
   let shouldFail = true;
   let sends = 0;
   const deliver = createConsultationEmail(db, { send: async () => {
@@ -203,6 +209,11 @@ test('a busy consultation calendar accepts adjacent slots, rejects competing wri
     ...Array.from({ length: slotCount + racers + 3 }, (_, index) => fixtureUser(`consultation-busy-${index}@example.test`)),
   ]).returning({ id: users.id, email: users.email });
   assert.ok(operator);
+  const subStart = new Date(Date.now() - 60_000);
+  const subEnd = new Date(Date.now() + 24 * 60 * 60_000);
+  await db.insert(subscriptions).values(customers.map(customer => ({
+    userId: customer.id, planCode: 'PREMIUM' as const, startsAt: subStart, endsAt: subEnd, scheduledEndsAt: subEnd,
+  })));
   const sent: string[] = [];
   const attempts: string[] = [];
   const failedAddress = customers.at(-1)!.email;

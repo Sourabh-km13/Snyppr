@@ -112,7 +112,7 @@ const ADVICE_ASK = /\b(?:should|recommend\w*|suggest\w*|which|what|best|good|wor
 function requestsAdvice(text: string, scores: readonly LabelScore[]): boolean {
   const subject = FINANCIAL_SUBJECT.test(text);
   const [top] = scores;
-  // Asking Snyperr to act for the visitor is an execution question, not a request for advice.
+  // Asking Snyprr to act for the visitor is an execution question, not a request for advice.
   if (DELEGATION.test(text) && !ADVICE_ASK.test(text)) return false;
   if (top?.label === 'decline:financial_advice') return subject || top.p >= 0.7;
   if (!subject || !FINANCIAL_DECISION.test(text)) return false;
@@ -302,7 +302,7 @@ function readPart(part: Part, previous: ChatbotContext, fullText: string, stance
   if (elliptical && pronoun && !previous.topic) return clarify('general');
   const content = elliptical ? text.replace(/^(?:and|or|what about|how about)\s+/u, '') : text;
   const raw = (content === text ? part.scores : scoreText(content))
-    // An elliptical continuation ("and Standard?") refers to Snyperr content by construction.
+    // An elliptical continuation ("and Standard?") refers to Snyprr content by construction.
     .filter(score => !elliptical || score.label !== 'none');
   const contextual = previous.topic || previous.choices ? (referential ? withPrior(raw, previous) : raw) : raw;
 
@@ -360,7 +360,7 @@ function readPart(part: Part, previous: ChatbotContext, fullText: string, stance
 }
 
 function resolveIntent(intent: ChatbotIntentId, previous: ChatbotContext, fullText: string): ReplyParts {
-  // The direct reset form is offered only after the visitor confirms having a password reset code.
+  // Give code-entry guidance only after the visitor confirms having a password reset code.
   if (intent === 'reset_code_entry') {
     const recovery = previous.topic !== undefined && family(previous.topic) === 'recovery';
     if (!confirmsResetCode(fullText)) return recovery ? clarify('recovery', ['reset_code_delivery', 'reset_code_entry']) : answer('password_reset');

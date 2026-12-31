@@ -123,6 +123,20 @@ test('admin reads enforce the live ADMIN role, paginate, and minimize account fi
   assert.equal(grants.length, 1);
   assert.equal(grants[0].userId, paid.id);
   assert.deepEqual(grants[0].user, { fullName: 'admin-reads-paid', email: paid.email, phone: '+919876543210' });
+  const nameMatches = await (await get('/admin/users?search=ADMIN-READS&plan=STANDARD', access)).json();
+  assert.deepEqual(nameMatches.items.map((item: { id: string }) => item.id), [paid.id]);
+  const emailMatches = await (await get(`/admin/users?search=${encodeURIComponent(paid.email.toUpperCase())}`, access)).json();
+  assert.deepEqual(emailMatches.items.map((item: { id: string }) => item.id), [paid.id]);
+  const freeMatches = await (await get('/admin/users?search=admin-reads&plan=FREE', access)).json();
+  assert.deepEqual(freeMatches.items.map((item: { id: string }) => item.id), [suspended.id]);
+  const literal = await (await get('/admin/users?search=admin%25reads', access)).json();
+  assert.deepEqual(literal.items, []);
+  const scopedGrants = await (await get(`/admin/subscriptions?userId=${paid.id}`, access)).json();
+  assert.deepEqual(scopedGrants.items.map((item: { userId: string }) => item.userId), [paid.id]);
+  assert.equal((await get('/admin/users?plan=ADMIN', access)).status, 400);
+  assert.equal((await get('/admin/users?search=a&search=b', access)).status, 400);
+  assert.equal((await get('/admin/subscriptions?userId=invalid', access)).status, 400);
+  assert.equal((await get(`/admin/activity?userId=${paid.id}`, paidAccess)).status, 403);
   assert.equal((await get('/admin/activity?limit=101', access)).status, 400);
   assert.equal((await get('/admin/users?page=1&page=2', access)).status, 400);
   await assert.rejects(db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.id, paid.id)),
@@ -211,6 +225,8 @@ test('activity records account, reset and direct database changes and retains on
     databaseActor: string | null; actor: unknown; subject: unknown }>).filter(
     (item) => item.subjectUserId === subject.id,
   );
+  const scoped = await (await get(`/admin/activity?userId=${subject.id}&limit=100`, access)).json();
+  assert.deepEqual(scoped.items, events);
   const found = new Set(events.map((item) => item.kind));
   assert.deepEqual(found, new Set(['ACCOUNT_CREATED', 'PASSWORD_RESET', 'ADMIN_ROLE_CHANGED', 'PAID_PLAN_ASSIGNED', 'PAID_PLAN_EXPIRED']));
   assert.ok(events.find((item) => item.kind === 'ADMIN_ROLE_CHANGED')?.databaseActor);

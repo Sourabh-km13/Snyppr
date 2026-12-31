@@ -1,4 +1,4 @@
-import express, { Router, type Request } from 'express';
+import express, { Router } from 'express';
 import { noStore } from '../../shared/http/no-store.middleware.ts';
 import { requireSession } from './auth.middleware.ts';
 import { createRecoveryController } from './controllers/recovery.controller.ts';
@@ -7,6 +7,7 @@ import { createSignupController } from './controllers/signup.controller.ts';
 import { hasAllowedOrigin, requireOrigin } from './csrf.middleware.ts';
 import type { AuthService } from './services/auth.service.ts';
 import type { SessionService } from './services/session.service.ts';
+import type { GetOtpFeedback } from './utils/auth-http.util.ts';
 
 export function createAuthRouter(auth: AuthService, sessions: SessionService, config: {
   allowedOrigins: readonly string[]; secureCookies: boolean; localOtpDetails?: boolean;
@@ -15,9 +16,13 @@ export function createAuthRouter(auth: AuthService, sessions: SessionService, co
   const json = express.json({ limit: '16kb' });
   const csrf = requireOrigin(config.allowedOrigins);
   const authenticate = requireSession(sessions);
-  const showOtpDetails = (req: Request) => config.localOtpDetails === true && hasAllowedOrigin(req, config.allowedOrigins);
-  const signup = createSignupController(auth, config.secureCookies, showOtpDetails);
-  const recovery = createRecoveryController(auth, config.secureCookies, showOtpDetails);
+  const getOtpFeedback: GetOtpFeedback = (req) => {
+    if (!hasAllowedOrigin(req, config.allowedOrigins)) return 'generic';
+    if (config.localOtpDetails) return 'detailed';
+    return 'account-existence';
+  };
+  const signup = createSignupController(auth, config.secureCookies, getOtpFeedback);
+  const recovery = createRecoveryController(auth, config.secureCookies, getOtpFeedback);
   const session = createSessionController(sessions, config.secureCookies);
 
   router.use(noStore);

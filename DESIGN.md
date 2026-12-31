@@ -1,5 +1,5 @@
 ---
-name: Snyppr.ai
+name: Snyprr.ai
 description: Elegant, expressive AI SaaS design system for a subscription-based crypto trade-setup and market-analysis experience.
 colors:
   brand-purple-dark: "#B17CFE"
@@ -138,13 +138,13 @@ components:
     padding: "20px"
 ---
 
-# Design System: Snyppr.ai
+# Design System: Snyprr.ai
 
 **Status:** Direction refined 12 December 2026 from the approved system and the supplied deeper.ai reference images. This is the target design contract for future authorized UI changes, not a claim that every token or component is implemented today. No runtime changes are made by this document. Existing `neo-dark` / `neo-light` theme names and persisted preferences remain intact; adopt the target tokens incrementally when assigned to a relevant surface.
 
 ## Overview
 
-**Creative North Star: The Precision Signal Desk — an elegant AI analysis studio.** Snyppr.ai is a subscription-based market intelligence and trade-setup analysis product. A user comes to discover, evaluate and understand a setup, not to execute an order. The experience should feel clear, confident, inviting and quietly alive: the polish of a premium modern AI SaaS, the accuracy of a financial tool, and the approachability of a consumer product. Never add trading execution functionality or imply a trade was executed without a separate requirement.
+**Creative North Star: The Precision Signal Desk — an elegant AI analysis studio.** Snyprr.ai is a subscription-based market intelligence and trade-setup analysis product. A user comes to discover, evaluate and understand a setup, not to execute an order. The experience should feel clear, confident, inviting and quietly alive: the polish of a premium modern AI SaaS, the accuracy of a financial tool, and the approachability of a consumer product. Never add trading execution functionality or imply a trade was executed without a separate requirement.
 
 Maintain one recognizable brand across public pages, authentication and the product itself. Product screens may be editorial and expressive when it helps users explore, understand or discover value; the chart and dense data controls remain dependable and distraction-free. The signature visual is a **signal level**: distinctly labeled entry, targets and invalidation on the chart, with the identical meaning and order in the analysis panel. Thoughtfully composed charts, precise figures, concise conclusions and real setup evidence are the visual story. Communicate live, stale and archive state honestly; no claims of certainty or guaranteed outcomes.
 
@@ -152,7 +152,7 @@ Maintain one recognizable brand across public pages, authentication and the prod
 - Near-black `#010101` foundations, `#0A0A0A` rounded cards, soft hairlines, confident white typography, restrained purple brand actions and signal green `#38D39F`. Modern, elegant contrast rather than a gray terminal.
 - Strong editorial hierarchy: generous section spacing, confident titles, comfortable reading, and genuinely useful data-dense regions only where warranted. Vary visual weight by importance rather than wrapping everything in another card.
 - Elegant micro-interactions: considered hover, press, panel, tab and state feedback. Make interactive elements feel alive without ornamental motion on charts or heavy 3D effects.
-- **Primary visual inspiration:** supplied deeper.ai product screenshots — near-black canvas, generously rounded cards, distinct type hierarchy, meaningful live green chart accents, tasteful actions, and welcoming content. Take the underlying principles, not its blue banner, exact composition, typography, decorative motifs, or proprietary assets. [Linear](https://linear.app/) remains a secondary reference for craft and polish; [TradingView Supercharts](https://www.tradingview.com/chart/) is a functional reference for chart affordances only, not the project's visual direction. Snyppr must have its own identity.
+- **Primary visual inspiration:** supplied deeper.ai product screenshots — near-black canvas, generously rounded cards, distinct type hierarchy, meaningful live green chart accents, tasteful actions, and welcoming content. Take the underlying principles, not its blue banner, exact composition, typography, decorative motifs, or proprietary assets. [Linear](https://linear.app/) remains a secondary reference for craft and polish; [TradingView Supercharts](https://www.tradingview.com/chart/) is a functional reference for chart affordances only, not the project's visual direction. Snyprr must have its own identity.
 
 ## Colors
 
@@ -233,7 +233,7 @@ Use a warm, modern rounded geometry: 4px for tiny tags/keycaps, 10px controls, 1
 
 ### Motion grammar
 
-Motion should make Snyppr feel responsive, alive and elegant, not animated for its own sake. A deliberate hover, crisp button press, smoothly anchored menu, gentle tab indicator, or subtle AI state transition can express craftsmanship without distracting from analysis. Prefer CSS for simple feedback and existing `motion/react` only for truly dynamic or gesture-driven interactions. Animate named properties; favor transform and opacity, not layout. Color and border transitions may be used for small controls. Default ease-out `cubic-bezier(0.23, 1, 0.32, 1)`; spatial deliberate movement `cubic-bezier(0.77, 0, 0.175, 1)`; drawer `cubic-bezier(0.32, 0.72, 0, 1)` only when appropriate. No `transition: all`, bouncy springs, 3D tilt or heavy visual effects.
+Motion should make Snyprr feel responsive, alive and elegant, not animated for its own sake. A deliberate hover, crisp button press, smoothly anchored menu, gentle tab indicator, or subtle AI state transition can express craftsmanship without distracting from analysis. Prefer CSS for simple feedback and existing `motion/react` only for truly dynamic or gesture-driven interactions. Animate named properties; favor transform and opacity, not layout. Color and border transitions may be used for small controls. Default ease-out `cubic-bezier(0.23, 1, 0.32, 1)`; spatial deliberate movement `cubic-bezier(0.77, 0, 0.175, 1)`; drawer `cubic-bezier(0.32, 0.72, 0, 1)` only when appropriate. No `transition: all`, bouncy springs, 3D tilt or heavy visual effects.
 
 | Interaction | Target duration / treatment |
 |---|---|

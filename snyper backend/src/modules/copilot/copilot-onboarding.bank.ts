@@ -2,7 +2,7 @@ export const bankVersion = 1;
 export const consentVersion = 1;
 
 export type Answers = Record<string, string | string[]>;
-type Condition = { question: string; value: string };
+type Condition = { question: string; value: string; not?: boolean };
 type Option = { value: string; label: string };
 type Question = { id: string; label: string; when?: Condition; optional?: boolean } & (
   { kind: 'single' | 'multiple' | 'select'; options: Option[] } |
@@ -117,14 +117,46 @@ export const sections: Section[] = [
   },
 ];
 
+const legacyQuestions = new Map(sections.flatMap(section => section.questions.map(question => [question.id, question] as const)));
+
+export const mentorSections: Section[] = [
+  sections[0]!,
+  { id: 'goal', title: 'Goals', description: 'This gives Anchor a starting point for your first conversation.', questions: [
+    choice('goal', 'What would feel like progress?', [['basics', 'Understand the basics'], ['discipline', 'Follow my trading plan'], ['risk', 'Manage risk more consistently'], ['journal', 'Learn from my past trades'], ['routine', 'Build a healthier routine'], ['unsure', 'I’m still figuring it out']]),
+  ] },
+  { id: 'experience', title: 'Experience', description: 'Anchor will match the depth of its explanations to where you are.', questions: [
+    choice('experience', 'Where are you in your crypto trading journey?', [['new', 'I’m just getting started'], ['under1', 'I’ve traded for less than a year'], ['1to3', 'I’ve traded for 1–3 years'], ['over3', 'I’ve traded for more than 3 years']]),
+  ] },
+  { id: 'markets', title: 'Markets', description: 'Choose the markets you trade or want to learn about.', questions: [
+    choice('instruments', 'Which markets are you interested in?', [['spot', 'Spot crypto'], ['perps', 'Perpetual futures'], ['options', 'Options'], ['memes', 'Memecoins or small caps'], ['defi', 'DeFi'], ['unsure', 'I’m still exploring']], 'multiple'),
+  ] },
+  { id: 'challenge', title: 'Challenges', description: 'Choose any situations you’d like to work through with Anchor.', questions: [
+    choice('challenges', 'What tends to get in your way?', [['fomo', 'Rushing in for fear of missing out'], ['revenge', 'Trying to make back losses'], ['noPlan', 'Trading without a clear plan'], ['overtrading', 'Trading more often than I intend'], ['averaging', 'Adding to losing trades'], ['earlyExit', 'Exiting too early'], ['movingStops', 'Changing my exit rules mid-trade'], ['unsure', 'I’m not sure yet']], 'multiple'),
+  ] },
+  { id: 'approach', title: 'Approach', questions: [
+    { ...choice('learningStyle', 'How do you like to learn something new?', [['example', 'With a simple example'], ['walkthrough', 'One step at a time'], ['practice', 'With a short practice question'], ['unsure', 'I’m open to any approach']]), when: { question: 'experience', value: 'new' } },
+    { ...choice('riskProcess', 'How do you usually plan for risk?', [['learning', 'I’m still building a routine'], ['fixed', 'I follow a fixed rule'], ['setup', 'I adapt to each trade']]), when: { question: 'experience', value: 'new', not: true } },
+  ] },
+  { id: 'coaching', title: 'Feedback', questions: [
+    choice('coachStyle', 'How should Anchor give you feedback?', [['gentle', 'Gentle and encouraging'], ['direct', 'Direct and practical'], ['unsure', 'Use what fits the conversation']]),
+  ] },
+  { id: 'language', title: 'Language', description: 'You can switch languages anytime by asking in chat.', questions: [
+    choice('chatLanguage', 'Which language feels most natural in chat?', [['english', 'English'], ['hindi', 'Hindi'], ['hinglish', 'Hinglish'], ['unsure', 'Follow the language I use']]),
+  ] },
+];
+
+export const mentorQuestionIds = new Set(mentorSections.flatMap(section => section.questions.map(question => question.id)));
+export const allQuestions = [...legacyQuestions.values(), ...mentorSections.flatMap(section => section.questions)];
+
 export function matches(answers: Answers, condition?: Condition) {
   if (!condition) return true;
   const value = answers[condition.question];
-  return Array.isArray(value) ? value.includes(condition.value) : value === condition.value;
+  const matched = Array.isArray(value) ? value.includes(condition.value) : value === condition.value;
+  return condition.not ? Boolean(value) && !matched : matched;
 }
 
-export function reachableSections(answers: Answers) {
-  return sections.filter(section => matches(answers, section.when)).map(section => ({
+export function reachableSections(answers: Answers, bank = sections) {
+  return bank.filter(section => matches(answers, section.when)).map(section => ({
     ...section, questions: section.questions.filter(question => matches(answers, question.when)),
   })).filter(section => section.questions.length > 0);
 }

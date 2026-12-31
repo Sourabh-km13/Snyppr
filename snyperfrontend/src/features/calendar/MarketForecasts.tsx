@@ -8,12 +8,26 @@ type Props = {
   todayJump: number;
   embedded?: boolean;
   weekly?: boolean;
+  showMissingPublisher?: boolean;
   pending: boolean; error: string | null; filtersActive: boolean; reset?: () => void; retry: () => void;
 };
 
 const missing = <span aria-label="Not available">—</span>;
 
-export function MarketForecasts({ data, events, zone, today, now, todayJump, embedded = false, weekly = false, pending, error, filtersActive, reset, retry }: Props) {
+function MarketPublisher({ event, showMissingPublisher }: { event: MarketEvent; showMissingPublisher: boolean }) {
+  const verifiedLink = event.sourceLink?.kind === 'publisher' ? event.sourceLink : undefined;
+  const officialSource = event.enrichment?.source;
+  const publisher = verifiedLink ?? (officialSource && { label: officialSource.institution, url: officialSource.url });
+
+  if (!publisher && !showMissingPublisher) return null;
+
+  return <small className="mc-market-source">
+    {publisher ? <a href={publisher.url} target="_blank" rel="noreferrer">{publisher.label}</a> : 'Publisher unavailable'}
+  </small>;
+}
+
+export function MarketForecasts({ data, events, zone, today, now, todayJump, embedded = false, weekly = false,
+  showMissingPublisher = false, pending, error, filtersActive, reset, retry }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const jumpRow = useRef<HTMLTableRowElement>(null);
   const handledJump = useRef(todayJump);
@@ -83,8 +97,7 @@ export function MarketForecasts({ data, events, zone, today, now, todayJump, emb
             <td>{event.currency}</td>
             <td><ImpactMark value={event.impact} market /></td>
             <td>{event.title}{event.id === nextId && <small>Next</small>}
-              <small className="mc-market-source"><a href={event.sourceLink?.url ?? event.enrichment?.source?.url ?? source.url} target="_blank" rel="noreferrer">
-                {event.sourceLink?.label ?? event.enrichment?.source?.institution ?? `${source.institution} calendar`}</a></small></td>
+              <MarketPublisher event={event} showMissingPublisher={showMissingPublisher} /></td>
             <td className="mc-num">
               {event.enrichment?.actual != null ? <>
                 <a className="mc-market-actual" href={event.enrichment.figureUrl ?? event.enrichment.source?.url} target="_blank" rel="noreferrer"

@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, AlertCircle, CheckCircle2, Lock, User, Phone } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { ApiError } from '../../api/http';
-import { getCopilotBootstrap } from '../../api/copilot';
+import { copilotSetupPath } from '../ai-copilot/onboarding/onboarding-entry';
 import { completeSignup } from '../../state/useAuthStore';
 import SEO from '../../components/seo/SEO';
 import { meetsPasswordPolicy, passwordGroupCount, passwordMaxLength, passwordMinLength, passwordRequirements } from './passwordPolicy';
@@ -78,8 +78,7 @@ function SignupDetailsForm() {
     setSubmitting(true);
     try {
       await completeSignup({ fullName: name.trim(), phone, password });
-      const copilot = await getCopilotBootstrap(AbortSignal.timeout(2_000)).catch(() => null);
-      navigate(copilot?.onboardingStatus === 'required' ? '/ai-copilot?welcome=1' : '/dashboard', { replace: true });
+      navigate(copilotSetupPath, { replace: true });
     } catch (error) {
       if (error instanceof ApiError && error.code === 'INVALID_SIGNUP_GRANT') {
         navigate('/signup', { replace: true, state: { notice: 'Verify your email again to finish signup.' } });
@@ -93,7 +92,7 @@ function SignupDetailsForm() {
 
   return (
     <div className="w-full flex flex-col items-stretch">
-      <SEO title="Create Account" description="Finish creating your Snyper account." noindex />
+      <SEO title="Create Account" description="Finish creating your Snyprr account." noindex />
       <div className="mb-6 space-y-2">
         <h1>Create your account</h1>
         <p className="text-sm text-[var(--text-muted)]">Your email is verified. Enter your account details.</p>
