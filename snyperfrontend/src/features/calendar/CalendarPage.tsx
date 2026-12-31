@@ -19,9 +19,9 @@ import './calendar.css';
 
 const compactRange = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const currencies = ['AUD', 'CAD', 'CHF', 'CNY', 'EUR', 'GBP', 'JPY', 'NZD', 'USD'];
-const impactOptions = { low: 'Low (all impacts)', medium: 'Medium and high', high: 'High only' } as const;
-const impacts = ['low', 'medium', 'high'] as const;
-type FilterDraft = Pick<CalendarPreferences, 'minimum' | 'currencies'>;
+const impactOptions = { all: 'All impacts', low: 'Low', medium: 'Medium', high: 'High' } as const;
+const impacts = ['all', 'low', 'medium', 'high'] as const;
+type FilterDraft = Pick<CalendarPreferences, 'impact' | 'currencies'>;
 
 export default function CalendarPage() {
   const userId = useAuthStore(state => state.currentUser?.id);
@@ -57,7 +57,7 @@ function CalendarWorkspace({ userId }: { userId: string }) {
   const marketData = calendarDenied(market.error) ? undefined : market.data;
   const showingMarket = Boolean(marketData?.events.length);
   const filters = { ...preferences, categories: [], statuses: [] };
-  const filtersActive = Boolean(search.trim() || filters.currencies.length || filters.minimum !== defaultFilters.minimum);
+  const filtersActive = Boolean(search.trim() || filters.currencies.length || filters.impact !== defaultFilters.impact);
   const officialEvents = (officialData?.events ?? []).filter(event => matches(event, filters, search));
   const marketEvents = (marketData?.events ?? []).filter(isMarketRelease).filter(event => matchesMarket(event, filters, search));
   const currencyOptions = [...new Set([...currencies, ...filters.currencies,
@@ -159,20 +159,20 @@ function CalendarWorkspace({ userId }: { userId: string }) {
           }}>
             <button className="mc-control" type="button" ref={filterTrigger} aria-expanded={filtersOpen} aria-controls="mc-calendar-filters"
               onClick={() => setFilterDraft(current => current ? null : {
-                minimum: preferences.minimum,
+                impact: preferences.impact,
                 currencies: preferences.currencies,
               })}><SlidersHorizontal size={16} aria-hidden /> Filter</button>
-            {filterDraft && <form id="mc-calendar-filters" className="mc-filter-panel" aria-label="Calendar filters" onSubmit={event => {
+            {filterDraft && <form id="mc-calendar-filters" className="mc-filter-panel" aria-label="Calendar filters" tabIndex={-1} onSubmit={event => {
               event.preventDefault();
               setPreferences(current => ({ ...current, ...filterDraft }));
               setFilterDraft(null);
               filterTrigger.current?.focus();
             }}>
-              <fieldset className="mc-filter-impact"><legend>Minimum impact</legend>
+              <fieldset className="mc-filter-impact"><legend>Impact</legend>
                 {impacts.map(value => <label key={value} htmlFor={`calendar-impact-${value}`}>
-                  <input id={`calendar-impact-${value}`} type="radio" name="calendar-impact" checked={filterDraft.minimum === value}
-                    onChange={() => setFilterDraft({ ...filterDraft, minimum: value })} />
-                  <span className="mc-filter-impact-icon" aria-hidden="true"><ImpactMark value={value} /></span>
+                  <input id={`calendar-impact-${value}`} type="radio" name="calendar-impact" checked={filterDraft.impact === value}
+                    onChange={() => setFilterDraft({ ...filterDraft, impact: value })} />
+                  <span className="mc-filter-impact-icon" aria-hidden="true">{value !== 'all' && <ImpactMark value={value} />}</span>
                   <span>{impactOptions[value]}</span>
                 </label>)}
               </fieldset>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   calendarOutlook, canCountDown, countdown, referenceLabel, statusText, coverageOf, defaultFilters, eventSchema, formatTime, localDay, matches, monthRange, plusDays, shiftMonth, weekStart,
-  figureChange, firstUpcoming, forecastJumpDay, isMarketRelease, isTrackingMarketRelease, marketListSchema, matchesMarket, scheduleWeek, type CalendarEvent, type CalendarMeta, type CalendarPreferences,
+  figureChange, firstUpcoming, forecastJumpDay, isMarketRelease, isTrackingMarketRelease, marketListSchema, matchesMarket, preferencesSchema, scheduleWeek, type CalendarEvent, type CalendarMeta, type CalendarPreferences,
 } from '../src/features/calendar/calendar-model.ts';
 import { fxOpen, sessionDay, weekendReopen } from '../src/features/calendar/sessions.ts';
 
@@ -175,15 +175,31 @@ test('market forecasts parse strictly and use the shared importance and currency
   assert.equal(parsed.events[0]?.enrichment?.actual, '4.25%');
   assert.equal(marketListSchema.safeParse({ events: [{ ...enriched, enrichment: { ...enriched.enrichment, figureUrl: 'http://example.test' } }], meta }).success, false);
   assert.equal(marketListSchema.safeParse({ events: [{ ...row, impact: 'extreme' }], meta }).success, false);
-  const filters: CalendarPreferences = { ...defaultFilters, minimum: 'medium', mode: 'simple', view: 'forecasts', zone: null };
+  const filters: CalendarPreferences = { ...defaultFilters, impact: 'high', mode: 'simple', view: 'forecasts', zone: null };
   assert.equal(matchesMarket(row, filters, ''), true);
-  assert.equal(matchesMarket({ ...row, impact: 'low' }, { ...filters, minimum: defaultFilters.minimum }, ''), true);
+  assert.equal(matchesMarket({ ...row, impact: 'low' }, { ...filters, impact: defaultFilters.impact }, ''), true);
   assert.equal(matchesMarket({ ...row, impact: 'low' }, filters, ''), false);
-  assert.equal(matchesMarket({ ...row, impact: 'holiday' }, filters, ''), true);
+  assert.equal(matchesMarket({ ...row, impact: 'holiday' }, filters, ''), false);
   assert.deepEqual([row, { ...row, impact: 'holiday' as const }].filter(isMarketRelease), [row]);
   assert.equal(matchesMarket(row, { ...filters, currencies: ['USD'] }, ''), false);
   assert.equal(matchesMarket(row, filters, 'bank gbp'), true);
   assert.equal(matchesMarket(row, filters, 'cpi'), false);
+  for (const impact of ['all', 'low', 'medium', 'high'] as const) {
+    for (const level of ['low', 'medium', 'high'] as const) {
+      const selected = { ...filters, impact };
+      const expected = impact === 'all' || impact === level;
+      assert.equal(matches({ ...event, importance: level }, selected, ''), expected);
+      assert.equal(matchesMarket({ ...row, impact: level }, selected, ''), expected);
+    }
+  }
+});
+
+test('saved threshold preferences migrate without discarding currencies or time zone', () => {
+  const saved = { currencies: ['GBP'], categories: [], statuses: [], mode: 'simple', view: 'forecasts', zone: 'UTC' };
+  for (const [minimum, impact] of [['low', 'all'], ['medium', 'medium'], ['high', 'high']]) {
+    assert.deepEqual(preferencesSchema.parse({ ...saved, minimum }), { ...saved, impact });
+  }
+  assert.deepEqual(preferencesSchema.parse({ ...saved, impact: 'low' }), { ...saved, impact: 'low' });
 });
 
 test('forecast jump selects today or the next available day in the filtered range', () => {

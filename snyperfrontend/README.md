@@ -91,6 +91,8 @@ The Forecasts table shows linked publishers for recognized events and latest ava
 
 Run `npm run test:calendar` with Node 24 for date, filter, status and session calculations.
 
+Choose **All impacts** to show every impact level, or choose **Low**, **Medium**, or **High** and click **Apply filters** to show only that level. With the local frontend running, `playwright-cli run-code --filename test/calendar-filters.browser.js` checks both schedule sources using browser-local fixtures.
+
 ## Market news
 
 The signed-in Market news page uses the [market news API](../snyper%20backend/docs/NEWS.md) for the configured official economic and central-bank feeds. It features a recent policy release when available, with the remaining headlines grouped by day in the calendar's display time zone. The header counts today's loaded headlines for the selected filters. Headlines link to the original publisher, and readers can expand the latest 100 in groups of 40. Source and type filters persist for each account on this device. The page refreshes every minute while open and holds newly fetched headlines until the reader chooses to show them. Today's releases shows all impact levels from the opted-in Forex Factory forecast feed and linked official actuals when available, falling back to the official calendar when the forecast feed is unavailable.
