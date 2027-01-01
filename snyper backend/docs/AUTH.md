@@ -75,6 +75,8 @@ After verification, the page shows the new-password fields. At completion, the A
 
 Signed-in customers can start **Reset password** from the **Security** tab. The server resolves the email and account ID from the live session. The form starts at code verification after the provider accepts the email. Both entry points share the recovery challenge, grant, and rate limits. Completing the signed-in reset clears the recovery and refresh cookies, and the frontend returns to sign-in. Operator-managed administrator passwords use the provisioning flow described below.
 
+Signup and password-reset codes are sent in HTML and plain text. The HTML version uses the Snyprr logo from `APP_ORIGIN`, and both versions include the expiry and sign off as The Snyprr team.
+
 ## Schema and proposed extensions
 
 | Phase | Records and constraints |

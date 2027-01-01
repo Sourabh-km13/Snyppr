@@ -3,49 +3,72 @@ import type { Database } from '../../db/client.ts';
 import { consultationEmails } from '../../db/schemas/consultation-emails.schema.ts';
 import { consultations } from '../../db/schemas/consultations.schema.ts';
 import { AuthError } from '../auth/auth.errors.ts';
+import { emailBrandHeader, escapeEmailHtml as escape } from '../email/email-branding.ts';
 import type { EmailTransport } from '../email/email.transport.ts';
 import { consultationNotificationEvents, consultationTimeZone } from './consultation.constants.ts';
 import type { readAdminConsultation } from './consultation.repository.ts';
 
 type RecordWithUser = NonNullable<Awaited<ReturnType<typeof readAdminConsultation>>>;
+type EmailEvent = typeof consultationEmails.$inferSelect.event;
+export type ConsultationEmailOptions = { from: string; origin: string };
 const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeZone: consultationTimeZone });
 const time = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: consultationTimeZone });
-const escape = (value: string) => value.replace(/[&<>"']/g, character => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-})[character]!);
 
-function message(from: string, record: RecordWithUser, event: typeof consultationEmails.$inferSelect.event) {
-  const subjects = {
-    SCHEDULED: 'Your Snyppr consultation is scheduled',
-    REJECTED: 'An update on your Snyppr consultation request',
-    CANCELLED: 'Your Snyppr consultation was cancelled',
-    EXPIRED: 'Your Snyppr consultation request expired',
-    COMPLETED: 'Your Snyppr consultation was completed',
-    DID_NOT_TAKE_PLACE: 'An outcome for your Snyppr consultation',
-    UNVERIFIED: 'Your Snyppr consultation was closed as unverified',
+export function consultationMessage({ from, origin }: ConsultationEmailOptions, record: RecordWithUser, event: EmailEvent) {
+  const consultationsUrl = new URL('/consultations', origin).href;
+  const content: Record<EmailEvent, { title: string; description: string; reason?: string | null }> = {
+    SCHEDULED: { title: 'Your consultation is confirmed', description: 'Your one-on-one consultation with Snyppr is booked. Join a few minutes early to check your microphone.' },
+    REJECTED: { title: 'We couldn’t schedule your consultation', description: 'We’ve closed this request. You can submit a new request when you’re eligible.', reason: record.rejectionReason },
+    CANCELLED: { title: 'Your consultation was cancelled', description: 'Your scheduled Snyppr meeting has been cancelled. You can check your history or request another session in Consultations.', reason: record.cancellationReason },
+    EXPIRED: { title: 'Your consultation request expired', description: 'Your request was open for 48 hours without a confirmed meeting. You can submit a new request when you’re eligible.' },
+    COMPLETED: { title: 'Your consultation is complete', description: 'The Snyppr team confirmed that your consultation took place. Thanks for meeting with us.' },
+    DID_NOT_TAKE_PLACE: { title: 'Your consultation didn’t take place', description: 'The Snyppr team reviewed the booking and closed it as a missed meeting.', reason: record.didNotTakePlaceReason },
+    UNVERIFIED: { title: 'Your consultation review window closed', description: 'The Snyppr team could not confirm whether your meeting took place within the review window. You can see the outcome in your consultation history.' },
   };
-  const subject = subjects[event];
-  let schedule = '';
+  const { title, description, reason } = content[event];
+  const subject = `Snyppr | ${title}`;
+  const details: Array<[string, string]> = [];
   if (record.startAt && record.endAt) {
     const startDate = date.format(record.startAt);
     const endDate = date.format(record.endAt);
-    const endTime = startDate === endDate ? time.format(record.endAt) : `${endDate} at ${time.format(record.endAt)}`;
-    schedule = `${startDate} · ${time.format(record.startAt)} to ${endTime} · ${record.durationMinutes} minutes · India Standard Time (${consultationTimeZone})`;
+    const starts = time.format(record.startAt);
+    const ends = time.format(record.endAt);
+    if (startDate === endDate) details.push(['Date', startDate], ['Time', `${starts} to ${ends}`]);
+    else details.push(['Starts', `${startDate} at ${starts}`], ['Ends', `${endDate} at ${ends}`]);
+    details.push(['Time zone', 'India Standard Time (IST)']);
+    if (record.durationMinutes) details.push(['Duration', `${record.durationMinutes} minutes`]);
   }
-  const paragraphs = [`Hi ${record.user.name},`];
-  if (event === 'SCHEDULED') paragraphs.push('Your one-on-one consultation is confirmed.', schedule, 'Open Google Meet a few minutes before your consultation and check your microphone.');
-  if (event === 'REJECTED') paragraphs.push('We were unable to schedule your consultation.', record.rejectionReason!);
-  if (event === 'CANCELLED') paragraphs.push('Your scheduled consultation has been cancelled.', schedule, record.cancellationReason!);
-  if (event === 'EXPIRED') paragraphs.push('Your request expired after 48 hours. You can submit a new request from Consultations if your plan includes consultations.');
-  if (event === 'COMPLETED') paragraphs.push('The Snyppr team confirmed that your consultation took place.', schedule);
-  if (event === 'DID_NOT_TAKE_PLACE') paragraphs.push('The Snyppr team recorded that your consultation did not take place.', schedule, record.didNotTakePlaceReason!);
-  if (event === 'UNVERIFIED') paragraphs.push('The team was unable to verify the outcome of your consultation within the review window.', schedule);
   const link = event === 'SCHEDULED' ? record.meetingUrl : null;
-  const html = `<div style="background:#f6f4fb;padding:24px 12px;font:16px/1.55 Arial,sans-serif;color:#181423"><div style="max-width:560px;margin:auto;background:#fff;border:1px solid #e9e3f2;border-radius:16px;padding:24px"><p style="margin:0;color:#5b2cb3;font-weight:bold">Snyppr</p><h1 style="font-size:24px;line-height:1.2">${subject}</h1>${paragraphs.map(paragraph => `<p style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(paragraph)}</p>`).join('')}${link ? `<p><a href="${escape(link)}" style="display:inline-block;background:#5b2cb3;color:white;padding:11px 16px;border-radius:8px;text-decoration:none">Join on Google Meet</a></p>` : ''}</div></div>`;
-  return { from, to: record.user.email, subject, text: [...paragraphs, ...(link ? [link] : []), 'Snyppr'].join('\n\n'), html };
+  const greeting = `Hi ${record.user.name},`;
+  const text = [title, greeting, description,
+    ...(details.length ? [details.map(([label, value]) => `${label}: ${value}`).join('\n')] : []),
+    ...(reason ? [`Reason: ${reason}`] : []),
+    ...(link ? [`Join on Google Meet: ${link}`] : []),
+    `View consultations: ${consultationsUrl}`, 'The Snyppr team',
+  ].join('\n\n');
+  const html = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f5f3;color:#212322;font:16px/1.55 Arial,sans-serif">
+  <tr><td align="center" style="padding:24px 12px">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#fff;border:1px solid #d8d9d6;border-radius:16px">
+      <tr><td style="padding:24px;font:16px/1.55 Arial,sans-serif;color:#212322">
+        ${emailBrandHeader(origin, 'Snyppr')}
+        <h1 style="margin:0 0 16px;font-size:26px;line-height:1.2">${escape(title)}</h1>
+        <p style="margin:0 0 12px;overflow-wrap:anywhere">${escape(greeting)}</p>
+        <p style="margin:0 0 20px">${escape(description)}</p>
+        ${details.length ? `<div style="background:#f5f5f3;border:1px solid #d8d9d6;border-radius:10px;padding:12px 16px;margin:0 0 20px">
+          ${details.map(([label, value]) => `<p style="margin:4px 0"><strong>${label}</strong><br>${escape(value)}</p>`).join('')}
+        </div>` : ''}
+        ${reason ? `<p style="margin:0 0 20px;overflow-wrap:anywhere"><strong>Reason</strong><br>${escape(reason).replace(/\r?\n/g, '<br>')}</p>` : ''}
+        ${link ? `<p style="margin:0 0 16px"><a href="${escape(link)}" style="display:inline-block;background:#6936bc;color:#fff;border:1px solid #6936bc;padding:10px 16px;border-radius:8px;font-weight:bold;text-decoration:none">Join on Google Meet</a></p>` : ''}
+        <p style="margin:0 0 24px"><a href="${escape(consultationsUrl)}" style="color:#6936bc;font-weight:bold;text-decoration:underline">View consultations</a></p>
+        <p style="margin:0;padding-top:16px;border-top:1px solid #d8d9d6;color:#5c605e;font-size:14px">The Snyppr team</p>
+      </td></tr>
+    </table>
+  </td></tr>
+</table>`;
+  return { from, to: record.user.email, subject, text, html };
 }
 
-export function createConsultationEmail(db: Database, transport: EmailTransport, from: string, reportFailure: () => void) {
+export function createConsultationEmail(db: Database, transport: EmailTransport, email: ConsultationEmailOptions, reportFailure: () => void) {
   return async function deliver(record: RecordWithUser, retry = false) {
     const event = consultationNotificationEvents.find(candidate => candidate === record.status);
     if (!event) {
@@ -65,7 +88,7 @@ export function createConsultationEmail(db: Database, transport: EmailTransport,
     }
     const claimedAttempt = and(key, eq(consultationEmails.attempts, claim.attempt));
     try {
-      await transport.send(message(from, record, event), `consultation/${record.id}/${event}`);
+      await transport.send(consultationMessage(email, record, event), `consultation/${record.id}/${event}`);
     } catch {
       reportFailure();
       await db.update(consultationEmails).set({ failedAt: sql`statement_timestamp()` }).where(claimedAttempt);

@@ -61,6 +61,8 @@ Pagination is one-based, defaults to 25 results per page, and accepts a maximum 
 
 ## Notification delivery
 
+Consultation emails include a branded HTML layout and a plain-text version. The logo and Consultations link use the configured frontend `APP_ORIGIN`. The written Snyppr name remains visible if the reader blocks images. Confirmations show the meeting date, time in IST, duration, and a Google Meet button. Cancellations and other decisions include the recorded reason when available.
+
 The in-app Notifications page derives events from committed consultation updates, including existing consultation history. Read receipts are stored separately from email delivery. Unread counts and reads are scoped to the signed-in owner. The page refreshes on focus and every 30 seconds while visible.
 
 Scheduling, decline, cancellation, expiry, and outcome decisions write notification intent to `consultation_emails` in the same transaction as the status update. The provider call takes place after commit. The row records attempt count, last attempted timestamp, and the latest failure or provider acceptance. A failed send leaves the consultation decision committed. The admin can retry delivery from the consultation view. A claim prevents simultaneous retry calls. An interrupted claim becomes eligible for another attempt after two minutes. Retries use the same Resend idempotency key per consultation event, limited by the provider's retention window. Acceptance by the provider is recorded as `sent` and the app does not track inbox placement. Maintenance sends pending expiry and unverified notifications, including interrupted attempts. The admin can retry a failed email for the current status. In-app events remain available even if email delivery fails.

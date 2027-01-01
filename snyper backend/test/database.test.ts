@@ -120,7 +120,7 @@ test('consultation constraints and post-commit delivery hold on PostgreSQL', asy
     const [stored] = await db.select().from(consultations).where(eq(consultations.userId, owner.id));
     assert.equal(stored?.status, 'SCHEDULED');
     if (shouldFail) throw new Error('Transport unavailable');
-  } }, 'snyppr@example.test', () => {});
+  } }, { from: 'snyppr@example.test', origin: 'https://app.example.test' }, () => {});
   const service = createConsultationService(db, deliver, () => {});
   const first = await service.create(owner.id);
   const second = await service.create(secondOwner.id);
@@ -223,7 +223,7 @@ test('a busy consultation calendar accepts adjacent slots, rejects competing wri
     attempts.push(key);
     if (fail && message.to === failedAddress) throw new Error('Fixture transport rejection');
     sent.push(key);
-  } }, 'snyppr@example.test', () => {});
+  } }, { from: 'snyppr@example.test', origin: 'https://app.example.test' }, () => {});
   const service = createConsultationService(db, deliver, () => {});
   const requests = await Promise.all(customers.map(customer => service.create(customer.id)));
   const meetingUrl = 'https://meet.google.com/abc-defg-hij';

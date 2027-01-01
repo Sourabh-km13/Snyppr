@@ -8,13 +8,13 @@ import type { EmailTransport } from '../email/email.transport.ts';
 import { requireFeature } from '../entitlements/entitlement.middleware.ts';
 import { consultationFeature } from './consultation.constants.ts';
 import { createConsultationController } from './consultation.controller.ts';
-import { createConsultationEmail } from './consultation.email.ts';
+import { createConsultationEmail, type ConsultationEmailOptions } from './consultation.email.ts';
 import { createConsultationNotificationController } from './consultation-notification.controller.ts';
 import { maintainConsultations } from './consultation-lifecycle.ts';
 import { createConsultationService } from './consultation.service.ts';
 
-export function createConsultationRouters(db: Database, sessions: SessionService, transport: EmailTransport, from: string, reportFailure: () => void) {
-  const deliver = createConsultationEmail(db, transport, from, reportFailure);
+export function createConsultationRouters(db: Database, sessions: SessionService, transport: EmailTransport, email: ConsultationEmailOptions, reportFailure: () => void) {
+  const deliver = createConsultationEmail(db, transport, email, reportFailure);
   const controller = createConsultationController(db, createConsultationService(db, deliver, reportFailure));
   const notifications = createConsultationNotificationController(db);
   const limit = (count: number) => limitUserRequests(count, 'CONSULTATION_RATE_LIMIT', 'Too many consultation requests. Try again shortly.');

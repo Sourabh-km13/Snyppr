@@ -60,7 +60,7 @@ async function start() {
   if (contactEmailTo && !contactTransport) {
     logger.warn('Contact email is disabled because RESEND_API_KEY is the local setup placeholder');
   }
-  const mailer = createOtpMailer(transport, authConfig.emailFrom);
+  const mailer = createOtpMailer(transport, { from: authConfig.emailFrom, origin: authConfig.origin });
   const developmentAdmin = allowsDevelopmentAdmin(process.env.NODE_ENV, config.host, authConfig.origin, config.databaseUrl);
   const adminPolicy = readAdminPolicy(process.env, authConfig.origin, developmentAdmin);
   const sessions = createSessionService({
@@ -79,7 +79,7 @@ async function start() {
   const calendarRouter = calendar.enabled ? createCalendarRouter(db, sessions, calendar.sources, calendar.marketEvents) : undefined;
   const newsRouter = news.enabled ? createNewsRouter(db, sessions, news.feeds) : undefined;
   const copilotRouter = copilot.enabled ? copilotModules?.[0].createCopilotRouter(db, sessions, copilot, pool) : undefined;
-  const consultationRouters = createConsultationRouters(db, sessions, transport, authConfig.emailFrom,
+  const consultationRouters = createConsultationRouters(db, sessions, transport, { from: authConfig.emailFrom, origin: authConfig.origin },
     () => logger.warn('Consultation email delivery could not be confirmed'));
   const statusFeed = createSetupStatusFeed(db, () => logger.warn('Setup status listener disconnected. Reconnecting.'));
   const app = createApp({ logger, authRouter, usersRouter, adminRouter, calendarRouter, consultationRouters, newsRouter, copilotRouter, contactRouter,

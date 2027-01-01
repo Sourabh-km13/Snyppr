@@ -37,7 +37,9 @@ test('consultations enforce access, calendar invariants, transitions and post-co
     if (failMail) throw new Error('Test mail failure');
   } };
   async function startApi() {
-    const consultationRouters = createConsultationRouters(db, sessions, transport, 'snyppr@example.test', () => { failureCount++; });
+    const consultationRouters = createConsultationRouters(db, sessions, transport, {
+      from: 'snyppr@example.test', origin: 'https://app.example.test',
+    }, () => { failureCount++; });
     const app = createApp({ logger: pino({ level: 'silent' }), checkDatabase: () => pool.query('SELECT 1'), consultationRouters });
     const server = app.listen(0, '127.0.0.1');
     t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
@@ -108,6 +110,10 @@ test('consultations enforce access, calendar invariants, transitions and post-co
   assert.equal(firstBooking.data.consultation.emailStatus, 'sent');
   assert.match(deliveries[0]!.message.html!, /&lt;consultation-premium&gt;/);
   assert.match(deliveries[0]!.message.text, /India Standard Time/);
+  assert.match(deliveries[0]!.message.html!, /<img src="https:\/\/app\.example\.test\/tab%20bar%20logo\.png"/);
+  assert.match(deliveries[0]!.message.html!, /<strong>Time zone<\/strong><br>India Standard Time \(IST\)/);
+  assert.match(deliveries[0]!.message.html!, /href="https:\/\/meet\.google\.com\/abc-defg-hij"[^>]*>Join on Google Meet/);
+  assert.match(deliveries[0]!.message.text, /Join on Google Meet: https:\/\/meet\.google\.com\/abc-defg-hij/);
   const scheduledFeed = (await api(`${feed}?unread=true`, premium.token)).data;
   assert.equal(scheduledFeed.unreadCount, 1);
   assert.deepEqual(scheduledFeed.items.map((item: { consultationId: string; event: string; read: boolean }) =>
@@ -215,7 +221,8 @@ test('consultations enforce access, calendar invariants, transitions and post-co
   assert.equal(ownerHistory.items[0].meetingUrl, null);
 
   failMail = true;
-  const failed = await action(adjacent, 'cancel', { reason: 'Consultant unavailable' });
+  const cancelReason = 'Consultant unavailable\nPlease try <another date>.';
+  const failed = await action(adjacent, 'cancel', { reason: cancelReason });
   assert.equal(failed.status, 200);
   assert.equal(failed.data.consultation.status, 'CANCELLED');
   assert.equal(failed.data.consultation.emailStatus, 'failed');
@@ -225,7 +232,13 @@ test('consultations enforce access, calendar invariants, transitions and post-co
   assert.equal(cancelFeed.unreadCount, 2);
   assert.equal(cancelFeed.hasMore, true);
   assert.equal(cancelFeed.items[0].event, 'CANCELLED');
-  assert.equal(cancelFeed.items[0].reason, 'Consultant unavailable');
+  assert.equal(cancelFeed.items[0].reason, cancelReason);
+  const cancellation = deliveries.find(mail => mail.key === `consultation/${adjacent}/CANCELLED`)!.message;
+  assert.match(cancellation.html!, /<strong>Reason<\/strong><br>Consultant unavailable<br>Please try &lt;another date&gt;\./);
+  assert.match(cancellation.html!, /href="https:\/\/app\.example\.test\/consultations"/);
+  assert.ok(cancellation.text.includes('View consultations: https://app.example.test/consultations'));
+  assert.doesNotMatch(cancellation.html!, /meet\.google\.com/);
+  assert.ok(cancellation.text.includes(cancelReason));
   assert.equal((await api(`${feed}?limit=1&page=2`, adjacentOwner.token)).data.items[0].event, 'SCHEDULED');
   assert.equal((await api(`${feed}/read-all`, adjacentOwner.token, 'POST')).status, 204);
   assert.deepEqual((await api(`${feed}?unread=true`, adjacentOwner.token)).data, { items: [], unreadCount: 0, hasMore: false });
