@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import type { Database, Transaction } from '../../../db/client.ts';
 import type { OtpPurpose } from '../../../db/schemas/otp-challenges.schema.ts';
-import { AuthError, invalidCode } from '../auth.errors.ts';
+import { AuthError, invalidCode, invalidSession } from '../auth.errors.ts';
 import { findAccountByEmail } from '../repositories/credential.repository.ts';
 import { endChallenge, endPreviousChallenge, insertChallenge, invalidateUndeliveredChallenge, lockCurrentChallenge, updateChallengeAttempts } from '../repositories/otp.repository.ts';
 import type { OtpChallenge } from '../repositories/otp.repository.ts';
@@ -42,7 +42,7 @@ export function createOtpService(db: Database, secret: Buffer, mailer: OtpMailer
     }
   }
 
-  async function requestCode(purpose: OtpPurpose, email: string, ip: string, feedback: OtpRequestFeedback = 'generic') {
+  async function requestCode(purpose: OtpPurpose, email: string, ip: string, feedback: OtpRequestFeedback = 'generic', userId?: string) {
     const outcome = await db.transaction(async (tx) => {
       const scope = await lockOtpScope(tx, secret, purpose, email, ip);
       const now = clock();
@@ -50,6 +50,7 @@ export function createOtpService(db: Database, secret: Buffer, mailer: OtpMailer
       await recordRateEvent(tx, scope, 'SEND', now);
 
       const user = await findAccountByEmail(tx, email);
+      if (userId !== undefined && user?.id !== userId) throw invalidSession();
       const accountError = otpAccountError(purpose, user);
       if (accountError) return accountError;
 

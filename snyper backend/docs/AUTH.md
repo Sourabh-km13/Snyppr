@@ -73,6 +73,8 @@ Forgot Password creates a password recovery challenge only for an existing activ
 
 After verification, the page shows the new-password fields. At completion, the API checks the grant against the submitted address and confirms the same eligible account still exists. It consumes the recovery grant, replaces the password hash, and revokes all sessions in a single PostgreSQL transaction. If the current browser was signed in as that account, it clears the in-memory session before opening sign-in. Sign-in confirms the verified password hash again under the account row lock before creating a session.
 
+Signed-in customers can start **Reset password** from the **Security** tab. The server resolves the email and account ID from the live session. The form starts at code verification after the provider accepts the email. Both entry points share the recovery challenge, grant, and rate limits. Completing the signed-in reset clears the recovery and refresh cookies, and the frontend returns to sign-in. Operator-managed administrator passwords use the provisioning flow described below.
+
 ## Schema and proposed extensions
 
 | Phase | Records and constraints |
@@ -103,6 +105,9 @@ Loopback development with the local Docker database gives additional outcomes to
 | `POST /auth/forgot-password` | Public, `{ email }` | `202` with a generic acknowledgement |
 | `POST /auth/forgot-password/verify` | CSRF checks and `{ email, code }` | `204` and an HttpOnly recovery grant cookie |
 | `POST /auth/forgot-password/complete` | Recovery grant cookie, CSRF checks, and `{ email, newPassword }` | `204` after consuming the grant and revoking all sessions |
+| `POST /auth/reset-password` | Active customer Bearer session and CSRF checks. No request body. Also used for resends. | `204` after the provider accepts the code email to the account address |
+| `POST /auth/reset-password/verify` | Active customer Bearer session, CSRF checks, and `{ code }` | `204` and an HttpOnly recovery grant cookie |
+| `POST /auth/reset-password/complete` | Active customer Bearer session, CSRF checks, recovery grant cookie, and `{ newPassword }` | `204` after consuming the grant, revoking all sessions, and clearing the recovery and refresh cookies |
 | `POST /auth/signin` | CSRF checks and `{ email, password }` | `200` with `{ accessToken, expiresIn: 900 }` and a refresh cookie |
 | `POST /auth/refresh` | Refresh cookie and CSRF checks | `200` with `{ accessToken, expiresIn: 900 }` and a replacement refresh cookie |
 | `POST /auth/logout` | Access Bearer token and CSRF checks | `204` after revoking the session identified by the JWT and clearing the cookie |

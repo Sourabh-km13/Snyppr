@@ -24,7 +24,7 @@ On wide screens, sign-in and sign-up give equal space to the portraits on the le
 
 Each account has a unique phone number. When signup rejects a number already in use, the form shows the error beside Contact Number and lets the user enter another number with the same email verification.
 
-Start password recovery by choosing **Forgot password?** on the sign-in page. The Security settings page manages signed-in devices. Older `/forgot-password` bookmarks lead to sign-in.
+Start password recovery by choosing **Forgot password?** on the sign-in page. Signed-in customers can choose **Reset password** in the Security tab to receive a code at their account email and go straight to code verification. Updating the password signs the account out on every device and returns the current browser to sign-in. Older `/forgot-password` bookmarks lead to sign-in.
 
 Run `playwright-cli run-code --filename test/auth-recovery.browser.js` to check signup, the account menu, Security settings, and the complete sign-in recovery flow with browser-local API fixtures.
 

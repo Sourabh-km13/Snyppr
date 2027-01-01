@@ -4,6 +4,8 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
   const accountNotFound = 'No account exists for this email. Check the address or create an account.';
   let signedIn = false;
   let verified = false;
+  let resetCodeRequests = 0;
+  let resetVerified = false;
   let account = { role: 'USER', plan: 'FREE', adminAccess: false };
   const apiPattern = origin + '/api/v1/**';
 
@@ -40,6 +42,29 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
       verified = true;
       await route.fulfill({ status: 204 });
     } else if (path === '/api/v1/auth/forgot-password/complete' && verified) {
+      signedIn = false;
+      await route.fulfill({ status: 204 });
+    } else if (path === '/api/v1/auth/reset-password' && signedIn) {
+      if (route.request().postData() || route.request().headers().authorization !== 'Bearer browser-test-session') {
+        throw new Error('Signed-in reset must use the session and omit the email body.');
+      }
+      resetCodeRequests++;
+      resetVerified = false;
+      await route.fulfill(resetCodeRequests === 2
+        ? { status: 429, json: { error: { message: 'Wait before requesting another code.' } } }
+        : { status: 204 });
+    } else if (path === '/api/v1/auth/reset-password/verify' && signedIn) {
+      const payload = route.request().postDataJSON();
+      if (Object.keys(payload).length !== 1) throw new Error('Verification should submit only the code.');
+      resetVerified = payload.code === '654321';
+      await route.fulfill(resetVerified
+        ? { status: 204 }
+        : { status: 400, json: { error: { code: 'OTP_INVALID', message: 'This code is invalid.' } } });
+    } else if (path === '/api/v1/auth/reset-password/complete' && signedIn && resetVerified) {
+      const payload = route.request().postDataJSON();
+      if (Object.keys(payload).length !== 1 || payload.newPassword !== 'Settings Browser Password 3') {
+        throw new Error('Completion should submit only the chosen password.');
+      }
       signedIn = false;
       await route.fulfill({ status: 204 });
     } else {
@@ -128,6 +153,35 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
     await page.getByRole('link', { name: 'Security', exact: true }).click();
     await page.getByRole('heading', { name: 'Security' }).waitFor();
     await verifyNoRecoveryLink();
+    const resetButton = page.getByRole('button', { name: 'Reset password', exact: true });
+    await resetButton.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Reset password' });
+    await dialog.getByText(email, { exact: true }).waitFor();
+    const code = dialog.getByLabel('Verification code');
+    await code.waitFor();
+    if (await dialog.getByLabel('Email address').count() || resetCodeRequests !== 1) {
+      throw new Error('The reset should start with a code sent to the signed-in email.');
+    }
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await page.waitForFunction(button => button === document.activeElement, await resetButton.elementHandle());
+    await resetButton.press('Enter');
+    await dialog.getByRole('alert').filter({ hasText: 'Wait before requesting another code.' }).waitFor();
+    await dialog.getByRole('button', { name: 'Request another code' }).click();
+    await dialog.getByRole('status').filter({ hasText: 'A new code was sent.' }).waitFor();
+    await code.fill('000000');
+    await dialog.getByRole('button', { name: 'Verify code' }).click();
+    await dialog.getByRole('alert').filter({ hasText: 'This code is invalid.' }).waitFor();
+    await code.fill('654321');
+    await code.press('Enter');
+    await dialog.getByLabel('New password', { exact: true }).fill('Settings Browser Password 3');
+    await dialog.getByLabel('Confirm new password').fill('Settings Browser Password 3');
+    await dialog.getByRole('button', { name: 'Update password' }).click();
+    await page.waitForURL('**/login');
+    await page.getByText('Password updated. Sign in with your new password.', { exact: true }).first().waitFor();
+    await page.goto(origin + '/settings');
+    await page.waitForURL('**/login');
+    await signIn();
 
     for (account of [
       { role: 'USER', plan: 'STANDARD', adminAccess: false },
@@ -138,6 +192,8 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
       await page.getByRole('heading', { name: 'Security' }).waitFor();
       await verifyNoRecoveryLink();
       await page.getByRole('button', { name: 'Sign out all devices' }).waitFor();
+      if (account.role === 'USER') await resetButton.waitFor();
+      else if (await resetButton.count()) throw new Error('Managed administrators cannot use email password reset.');
     }
     await page.goto(origin + '/login/forgot-password');
     await page.waitForURL('**/admin');

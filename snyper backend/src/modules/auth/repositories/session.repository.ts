@@ -16,7 +16,7 @@ function matchingSession(identity: SessionIdentity) {
 
 export async function findLiveSession(db: Database | Transaction, identity: SessionIdentity, now: Date) {
   const [session] = await db.select({
-    role: users.roleCode, adminVerifiedAt: sessions.adminVerifiedAt, adminActivityAt: sessions.adminActivityAt,
+    email: users.email, role: users.roleCode, adminVerifiedAt: sessions.adminVerifiedAt, adminActivityAt: sessions.adminActivityAt,
   }).from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(matchingSession(identity), liveSession(now), eq(users.status, 'ACTIVE')));

@@ -345,7 +345,7 @@ test('browser recovery reports unregistered email and requires a single-use gran
   const newPassword = 'New password 21';
   const form = { email, newPassword };
   const verify = (address: string) => post('forgot-password/verify', { email: address, code }, csrf);
-  assert.equal((await post('reset-password', { ...form, code })).status, 404);
+  assert.equal((await post('reset-password', { ...form, code }, csrf)).status, 401);
   assert.equal((await post('forgot-password/verify', { email, code })).status, 403);
   assert.equal((await verify(unknownAddress)).status, 400);
   assert.equal((await verify(otherEmail)).status, 400);

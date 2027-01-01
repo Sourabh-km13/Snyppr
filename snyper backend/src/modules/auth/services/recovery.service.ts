@@ -10,9 +10,9 @@ import type { createOtpService } from './otp.service.ts';
 export const recoveryGrantLifetimeMs = 10 * 60_000;
 
 export function createRecoveryService(db: Database, otp: ReturnType<typeof createOtpService>, clock: () => Date) {
-  function verifyRecoveryCode(email: string, code: string, ip: string, showDetails = false) {
+  function verifyRecoveryCode(email: string, code: string, ip: string, showDetails = false, userId?: string) {
     return otp.useCode('PASSWORD_RESET', email, code, ip, async (tx, challenge, now) => {
-      if (!challenge.userId) return null;
+      if (!challenge.userId || (userId !== undefined && challenge.userId !== userId)) return null;
       const user = await lockRecoveryAccount(tx, challenge.userId, challenge.email);
       if (!user || user.role === 'ADMIN') return null;
 
@@ -22,12 +22,12 @@ export function createRecoveryService(db: Database, otp: ReturnType<typeof creat
     }, showDetails);
   }
 
-  async function completeRecovery(token: string | undefined, email: string, password: string) {
+  async function completeRecovery(token: string | undefined, email: string, password: string, userId?: string) {
     if (!isOpaqueToken(token)) throw invalidRecoveryGrant();
     const completed = await db.transaction(async (tx) => {
       const now = clock();
       const grant = await consumeRecoveryGrant(tx, opaqueTokenHash(token), email, now);
-      if (!grant?.userId) throw invalidRecoveryGrant();
+      if (!grant?.userId || (userId !== undefined && grant.userId !== userId)) throw invalidRecoveryGrant();
       const user = await lockRecoveryAccount(tx, grant.userId, grant.email);
       if (!user || user.role === 'ADMIN') return false;
 

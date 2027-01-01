@@ -128,7 +128,7 @@ export function createSessionService({ db, accessSecret, rateSecret, issuer, adm
     if (deliberateAction && privileged && session.adminActivityAt && +now - +session.adminActivityAt >= 60_000) {
       await touchAdminActivity(db, identity, session.adminActivityAt, now);
     }
-    return { ...identity, role: session.role, adminAccess: privileged, developmentAdmin: privileged && !!adminPolicy && 'development' in adminPolicy };
+    return { ...identity, email: session.email, role: session.role, adminAccess: privileged, developmentAdmin: privileged && !!adminPolicy && 'development' in adminPolicy };
   }
 
   async function logout(identity: SessionIdentity) {

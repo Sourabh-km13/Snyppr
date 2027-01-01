@@ -30,11 +30,13 @@ const replacement = 'New password 13';
 
 async function setup(t: TestContext) {
   const sent: string[] = [];
+  const recipients: string[] = [];
   let time = Date.now();
   const clock = () => new Date(time);
   const sessionService = createSessionService({ db, accessSecret, rateSecret, issuer: origin, clock, adminPolicy: { development: true } });
   const auth = createAuthService({
-    db, logger, secret: rateSecret, clock, sessions: sessionService, mailer: { async send({ code }) { sent.push(code); } },
+    db, logger, secret: rateSecret, clock, sessions: sessionService,
+    mailer: { async send({ code, email }) { sent.push(code); recipients.push(email); } },
   });
   const app = createApp({
     logger, checkDatabase: () => pool.query('SELECT 1'),
@@ -54,7 +56,7 @@ async function setup(t: TestContext) {
   });
   const refresh = (cookie: string) => post('refresh', undefined, { ...csrf, Cookie: cookie });
   const signIn = async (email: string, value = password) => sessionResponse(await post('signin', { email, password: value }));
-  return { http, post, refresh, signIn, sent, clock, move(minutes: number) { time += minutes * 60_000; } };
+  return { http, post, refresh, signIn, sent, recipients, clock, move(minutes: number) { time += minutes * 60_000; } };
 }
 
 async function createUser(label: string) {
@@ -118,6 +120,7 @@ test('signin enforces CSRF, returns generic credential errors and protects the l
   assert.deepEqual(await me.json(), { ...user, fullName: 'Session Test', role: 'USER', plan: 'FREE' });
   await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.id, user.id));
   assert.equal((await (await http('/users/me', { headers: bearer(access) })).json()).role, 'ADMIN');
+  assert.equal((await post('reset-password', undefined, { ...csrf, ...bearer(access) })).status, 403);
   const end = new Date(Date.now() + 60_000);
   await db.insert(subscriptions).values({ userId: user.id, planCode: 'PREMIUM', startsAt: new Date(+end - 120_000), endsAt: end, scheduledEndsAt: end });
   assert.equal((await (await http('/users/me', { headers: bearer(access) })).json()).plan, 'PREMIUM');
@@ -269,6 +272,65 @@ async function waitForUserRowWaits(expected: number) {
   }
   assert.fail(`Expected ${expected} blocked account writes`);
 }
+
+test('signed-in password reset uses the current account and revokes all of its sessions', async (t) => {
+  const { post, http, signIn, refresh, recipients, sent, move } = await setup(t);
+  const user = await createUser('settings-reset');
+  const other = await createUser('other-settings-reset');
+  const first = await signIn(user.email);
+  const second = await signIn(user.email);
+  const otherSession = await signIn(other.email);
+  const headers = { ...csrf, ...bearer(first.access), Cookie: first.cookie };
+  const otherHeaders = { ...csrf, ...bearer(otherSession.access), Cookie: otherSession.cookie };
+
+  assert.equal((await post('reset-password')).status, 401);
+  assert.equal((await post('reset-password', undefined, bearer(first.access))).status, 403);
+  assert.equal((await post('reset-password/verify', { code: '123456' })).status, 401);
+  assert.equal((await post('reset-password/complete', { newPassword: replacement })).status, 401);
+  assert.deepEqual(recipients, []);
+
+  assert.equal((await post('reset-password', { email: other.email }, headers)).status, 204);
+  assert.deepEqual(recipients, [user.email]);
+  assert.equal((await post('forgot-password', { email: user.email })).status, 429);
+  const code = sent.at(-1)!;
+  assert.equal((await post('reset-password/verify', { email: user.email, code }, headers)).status, 400);
+  assert.equal((await post('reset-password/verify', { code }, otherHeaders)).status, 400);
+  assert.equal((await post('reset-password/complete', { newPassword: replacement }, headers)).status, 401);
+  move(6);
+  const expired = await post('reset-password/verify', { code }, headers);
+  assert.equal(expired.status, 400);
+  assert.equal((await expired.json()).error.code, 'OTP_EXPIRED');
+
+  assert.equal((await post('reset-password', undefined, headers)).status, 204);
+  const latest = sent.at(-1)!;
+  const verified = await post('reset-password/verify', { code: latest }, headers);
+  assert.equal(verified.status, 204);
+  const recovery = verified.headers.getSetCookie()[0]?.split(';')[0];
+  assert.ok(recovery);
+  assert.match(recovery, /^__Host-snyper_recovery=/);
+  assert.equal((await post('reset-password/verify', { code: latest }, headers)).status, 400);
+  assert.equal((await post('reset-password/complete', { newPassword: replacement }, {
+    ...otherHeaders, Cookie: recovery,
+  })).status, 401);
+
+  const complete = await post('reset-password/complete', { newPassword: replacement }, {
+    ...headers, Cookie: first.cookie + '; ' + recovery,
+  });
+  assert.equal(complete.status, 204);
+  assert.deepEqual(complete.headers.getSetCookie().map(cookie => cookie.split(';')[0]), [
+    '__Host-snyper_recovery=', '__Host-snyper_refresh=',
+  ]);
+  for (const session of [first, second]) {
+    assert.equal((await http('/users/me', { headers: bearer(session.access) })).status, 401);
+    assert.equal((await refresh(session.cookie)).status, 401);
+  }
+  assert.equal((await http('/users/me', { headers: bearer(otherSession.access) })).status, 200);
+  assert.equal((await post('signin', { email: user.email, password })).status, 401);
+  await signIn(user.email, replacement);
+
+  await db.update(users).set({ status: 'SUSPENDED' }).where(eq(users.id, other.id));
+  assert.equal((await post('reset-password', undefined, otherHeaders)).status, 401);
+});
 
 test('password reset revokes every session and a racing signin with the old password cannot create one', async (t) => {
   const { http, post, refresh, signIn, sent } = await setup(t);

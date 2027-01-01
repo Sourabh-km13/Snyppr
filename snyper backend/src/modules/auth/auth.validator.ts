@@ -63,3 +63,11 @@ export function readRecoveryPassword(body: unknown) {
     password: newPassword(input.newPassword),
   };
 }
+
+export function readResetCode(body: unknown) {
+  return verificationCode(fields(body, ['code']).code);
+}
+
+export function readResetPassword(body: unknown) {
+  return newPassword(fields(body, ['newPassword']).newPassword);
+}

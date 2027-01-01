@@ -7,7 +7,7 @@ import type { OtpRequestFeedback } from '../services/otp.service.ts';
 import type { SessionService } from '../services/session.service.ts';
 import { accessLifetimeSeconds } from './access-token.util.ts';
 
-export function clientIp(req: Request) {
+export function clientIp(req: Pick<Request, 'ip' | 'socket'>) {
   return req.ip ?? req.socket.remoteAddress ?? 'unknown';
 }
 

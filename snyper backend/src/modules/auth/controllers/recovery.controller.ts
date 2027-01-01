@@ -1,6 +1,7 @@
 import { parseCookie } from 'cookie';
-import type { RequestHandler } from 'express';
-import { readOtp, readRecoveryPassword } from '../auth.validator.ts';
+import type { Request, RequestHandler, Response } from 'express';
+import type { AuthenticatedHandler } from '../auth.middleware.ts';
+import { readOtp, readRecoveryPassword, readResetCode, readResetPassword } from '../auth.validator.ts';
 import type { AuthService } from '../services/auth.service.ts';
 import { recoveryGrantLifetimeMs } from '../services/recovery.service.ts';
 import { authCookie, clientIp, requestCode } from '../utils/auth-http.util.ts';
@@ -8,18 +9,49 @@ import type { GetOtpFeedback } from '../utils/auth-http.util.ts';
 
 export function createRecoveryController(auth: AuthService, secureCookies: boolean, getOtpFeedback: GetOtpFeedback) {
   const { name, options } = authCookie('recovery', secureCookies);
+  const refresh = authCookie('refresh', secureCookies);
+
+  async function verify(ip: string, res: Response, email: string, code: string, detailed: boolean, userId?: string) {
+    const token = await auth.verifyRecoveryCode(email, code, ip, detailed, userId);
+    res.cookie(name, token, { ...options, maxAge: recoveryGrantLifetimeMs });
+  }
+
+  async function complete(req: Pick<Request, 'headers'>, res: Response, email: string, password: string, userId?: string) {
+    const cookies = parseCookie(req.headers.cookie ?? '');
+    await auth.completeRecovery(cookies[name], email, password, userId);
+    res.clearCookie(name, options);
+  }
+
   const verifyRecovery: RequestHandler = async (req, res) => {
     const { email, code } = readOtp(req.body);
-    const token = await auth.verifyRecoveryCode(email, code, clientIp(req), getOtpFeedback(req) === 'detailed');
-    res.cookie(name, token, { ...options, maxAge: recoveryGrantLifetimeMs });
+    await verify(clientIp(req), res, email, code, getOtpFeedback(req) === 'detailed');
     res.status(204).end();
   };
   const completeRecovery: RequestHandler = async (req, res) => {
-    const cookies = parseCookie(req.headers.cookie ?? '');
     const { email, password } = readRecoveryPassword(req.body);
-    await auth.completeRecovery(cookies[name], email, password);
+    await complete(req, res, email, password);
+    res.status(204).end();
+  };
+
+  const requestReset: AuthenticatedHandler = async (req, res) => {
+    const { email, userId } = res.locals.auth;
+    await auth.requestCode('PASSWORD_RESET', email, clientIp(req), 'detailed', userId);
     res.clearCookie(name, options);
     res.status(204).end();
   };
-  return { requestRecovery: requestCode(auth, 'PASSWORD_RESET', getOtpFeedback), verifyRecovery, completeRecovery };
+  const verifyReset: AuthenticatedHandler = async (req, res) => {
+    const { email, userId } = res.locals.auth;
+    await verify(clientIp(req), res, email, readResetCode(req.body), true, userId);
+    res.status(204).end();
+  };
+  const completeReset: AuthenticatedHandler = async (req, res) => {
+    const { email, userId } = res.locals.auth;
+    await complete(req, res, email, readResetPassword(req.body), userId);
+    res.clearCookie(refresh.name, refresh.options);
+    res.status(204).end();
+  };
+  return {
+    requestRecovery: requestCode(auth, 'PASSWORD_RESET', getOtpFeedback), verifyRecovery, completeRecovery,
+    requestReset, verifyReset, completeReset,
+  };
 }
