@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { and, eq } from 'drizzle-orm';
+import { decodeJwt } from 'jose';
 import { pino } from 'pino';
 import { purgeActivity } from '../src/modules/activity/activity-retention.service.ts';
 import { activityEvents } from '../src/db/schemas/activity-events.schema.ts';
@@ -31,7 +32,7 @@ async function listen(t: TestContext, enableAdmin = true) {
   const app = createApp({
     logger, checkDatabase: () => pool.query('select 1'),
     authRouter: createAuthRouter(auth, sessions, { allowedOrigins: [origin], secureCookies: false }),
-    usersRouter: createUsersRouter(db, sessions), adminRouter: enableAdmin ? createAdminRouter(db, sessions) : undefined,
+    usersRouter: createUsersRouter(db, sessions), adminRouter: enableAdmin ? createAdminRouter(db, sessions, [origin]) : undefined,
   });
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
@@ -143,9 +144,11 @@ test('admin reads enforce the live ADMIN role, paginate, and minimize account fi
     (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === '23505');
   await db.update(users).set({ roleCode: 'USER' }).where(eq(users.email, developmentAdmin.email));
   await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.id, paid.id));
-  assert.equal((await get('/admin/users', paidAccess)).status, 200);
+  assert.equal((await get('/admin/users', paidAccess)).status, 401);
+  const promoted = await signIn(paid.email, userPassword);
+  assert.equal((await get('/admin/users', promoted)).status, 200);
   await db.update(users).set({ roleCode: 'USER' }).where(eq(users.id, paid.id));
-  assert.equal((await get('/admin/users', paidAccess)).status, 403);
+  assert.equal((await get('/admin/users', promoted)).status, 401);
   await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.email, developmentAdmin.email));
 });
 
@@ -193,6 +196,43 @@ test('concurrent paid revocations commit one audit event and remove access immed
   assert.equal((await post('/admin/subscriptions/16c836d8-0013-4ee8-b865-168cfc858bc4/revoke', { reason }, access)).status, 404);
 });
 
+test('admin session controls identify the caller, require origin, and revoke only the selected admin sessions', async t => {
+  const { get, post, signIn } = await listen(t);
+  const acting = await signIn();
+  const other = await signIn();
+  const last = await signIn();
+  const customer = await fixtureUser('session-admin-customer');
+  const customerAccess = await signIn(customer.email, userPassword);
+  const selectedId = String(decodeJwt(other).sid);
+  const actorId = String(decodeJwt(acting).sid);
+  const foreignId = String(decodeJwt(customerAccess).sid);
+  assert.equal((await get('/admin/sessions', customerAccess)).status, 403);
+  const list = await get('/admin/sessions?limit=2', acting);
+  assert.equal(list.headers.get('cache-control'), 'no-store');
+  const rows = await list.json();
+  assert.equal(rows.hasMore, true);
+  assert.equal(rows.items[0].id, actorId);
+  assert.equal(rows.items[0].current, true);
+  assert.equal(rows.items[1].current, false);
+  assert.equal(rows.items[0].country, null);
+  assert.ok(rows.items[0].lastActiveAt);
+  assert.equal((await fetch(new URL('/api/v1/admin/sessions/revoke-others', list.url), {
+    method: 'POST', headers: { Authorization: 'Bearer ' + acting },
+  })).status, 403);
+  assert.equal((await post('/admin/sessions/' + foreignId + '/revoke', {}, acting)).status, 404);
+  assert.equal((await post('/admin/sessions/' + actorId + '/revoke', {}, acting)).status, 409);
+  for (let retry = 0; retry < 2; retry++) {
+    assert.equal((await post('/admin/sessions/' + selectedId + '/revoke', {}, acting)).status, 204);
+  }
+  assert.equal((await get('/admin/sessions', other)).status, 401);
+  assert.equal((await post('/admin/sessions/revoke-others', {}, acting)).status, 204);
+  assert.equal((await get('/admin/sessions', last)).status, 401);
+  assert.equal((await (await get('/admin/sessions', acting)).json()).items.length, 1);
+  assert.equal((await get('/users/me', customerAccess)).status, 200);
+  const events = await db.select().from(activityEvents).where(eq(activityEvents.kind, 'ADMIN_SESSION_REVOKED'));
+  assert.equal(events.length, 1);
+});
+
 test('activity records account, reset and direct database changes and retains only 90 days', async (t) => {
   const { get, post, signIn, sent } = await listen(t);
   const subject = await fixtureUser('activity-audit');
@@ -217,7 +257,9 @@ test('activity records account, reset and direct database changes and retains on
     subjectUserId: subject.id, kind: 'PASSWORD_RESET', occurredAt: new Date(now - 91 * 86_400_000),
   }).returning({ id: activityEvents.id });
   assert.ok(old);
-  const response = await get('/admin/activity?limit=100', access);
+  assert.equal((await get('/admin/activity', access)).status, 401);
+  const newAccess = await signIn();
+  const response = await get('/admin/activity?limit=100', newAccess);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const { items } = await response.json();
@@ -225,7 +267,7 @@ test('activity records account, reset and direct database changes and retains on
     databaseActor: string | null; actor: unknown; subject: unknown }>).filter(
     (item) => item.subjectUserId === subject.id,
   );
-  const scoped = await (await get(`/admin/activity?userId=${subject.id}&limit=100`, access)).json();
+  const scoped = await (await get(`/admin/activity?userId=${subject.id}&limit=100`, newAccess)).json();
   assert.deepEqual(scoped.items, events);
   const found = new Set(events.map((item) => item.kind));
   assert.deepEqual(found, new Set(['ACCOUNT_CREATED', 'PASSWORD_RESET', 'ADMIN_ROLE_CHANGED', 'PAID_PLAN_ASSIGNED', 'PAID_PLAN_EXPIRED']));

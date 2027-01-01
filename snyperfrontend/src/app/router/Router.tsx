@@ -2,13 +2,14 @@ import React, { lazy, Suspense } from 'react';
 import { createBrowserRouter, Link, Navigate, RouterProvider, Outlet, ScrollRestoration, useLocation, useNavigate, useNavigation } from 'react-router-dom';
 import { AppShell } from '../../layouts/AppShell';
 import { restoreSession, useAuthStore } from '../../state/useAuthStore';
-import { useQueryClient } from '@tanstack/react-query';
 import { calendarEventLink } from '../../features/calendar/calendar-link';
 import { AccountLayout } from '../../features/account/AccountLayout';
 import { isTelegramChartLink } from '../../features/settings/telegram-model';
 import { ChartsPageSkeleton } from '../../features/charts/ChartLoading';
 import { copilotSetupPath, setupReturnKey } from '../../features/ai-copilot/onboarding/onboarding-entry';
 import { RouteErrorBoundary } from '../errors/RouteErrorBoundary';
+import { AppErrorScreen } from '../errors/AppErrorScreen';
+import { PageLoader } from '@/components/ui/PageLoader';
 
 // Lazy-loaded pages
 const AuthLayout = lazy(() => import('../../layouts/AuthLayout').then(module => ({ default: module.AuthLayout })));
@@ -34,15 +35,6 @@ const TermsPage = lazy(() => import('../../features/landing/TermsPage'));
 const PrivacyPage = lazy(() => import('../../features/landing/PrivacyPage'));
 const NewsPage = lazy(() => import('../../features/news/NewsPage'));
 const CopilotOnboardingPage = lazy(() => import('../../features/ai-copilot/onboarding/CopilotOnboardingPage'));
-
-const PageLoader = () => (
-  <div role="status" className="fixed inset-0 z-[9998] flex items-center justify-center bg-[var(--bg-base)]/60 backdrop-blur-sm">
-    <div className="flex flex-col items-center gap-4">
-      <div aria-hidden="true" className="w-12 h-12 rounded-full border-[3px] border-[var(--brand-primary)]/20 border-t-[var(--brand-primary)] motion-safe:animate-spin shadow-[0_0_20px_var(--brand-primary)]" />
-      <p className="text-xs font-semibold text-[var(--text-muted)] tracking-widest uppercase motion-safe:animate-pulse">Loading...</p>
-    </div>
-  </div>
-);
 
 // Keep fast route changes immediate. A quiet progress line appears only for
 // genuinely pending pathname changes, never for chart query-parameter changes.
@@ -96,17 +88,7 @@ const AppLayout = () => {
   const adminCharts = location.pathname === '/admin/charts';
   const charts = adminCharts || location.pathname === '/dashboard';
   const navigate = useNavigate();
-  const { currentUser, restoring, restoreError } = useAuthStore();
-  const client = useQueryClient();
-  React.useEffect(() => useAuthStore.subscribe((state, previous) => {
-    const id = previous.currentUser?.id;
-    if (!id || (id === state.currentUser?.id && previous.currentUser?.adminAccess === state.currentUser?.adminAccess
-      && previous.currentUser?.developmentAdmin === state.currentUser?.developmentAdmin
-      && previous.currentUser?.subscriptionTier === state.currentUser?.subscriptionTier)) return;
-    for (const resource of ['calendar', 'trade-setup', 'trade-setup-access', 'setup-admin', 'setup-archive', 'admin', 'consultations', 'admin-consultations', 'consultation-notifications', 'contactReceipts', 'telegram', 'copilot']) {
-      client.removeQueries({ queryKey: [resource, id] });
-    }
-  }), [client]);
+  const { currentUser, restoring, restoreFailed, generation } = useAuthStore();
   React.useEffect(() => {
     if (!currentUser || restoring) return;
     try {
@@ -122,7 +104,7 @@ const AppLayout = () => {
     } catch { /* A stale link does not block the workspace. */ }
   }, [currentUser, navigate, restoring]);
   if (restoring) return charts ? <AppShell><ChartsPageSkeleton admin={adminCharts} /></AppShell> : <PageLoader />;
-  if (!currentUser && restoreError) return <main className="p-8 space-y-4"><p role="alert">{restoreError}</p><button className="underline" onClick={() => void restoreSession()}>Try again</button></main>;
+  if (!currentUser && restoreFailed) return <AppErrorScreen onRetry={restoreSession} />;
   if (!currentUser) {
     const params = new URLSearchParams(location.search);
     if (location.pathname === '/calendar' && calendarEventLink(params.get('event'))) {
@@ -134,9 +116,9 @@ const AppLayout = () => {
     }
     return <Navigate to="/login" replace />;
   }
-  if (location.pathname === copilotSetupPath) return <Suspense fallback={<WorkspacePageLoader />}><Outlet /></Suspense>;
+  if (location.pathname === copilotSetupPath) return <Suspense key={generation} fallback={<WorkspacePageLoader />}><Outlet /></Suspense>;
   return (
-  <AppShell>
+  <AppShell key={generation}>
     <Suspense fallback={charts ? <ChartsPageSkeleton admin={adminCharts} /> : <WorkspacePageLoader />}>
       <Outlet />
     </Suspense>

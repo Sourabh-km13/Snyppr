@@ -8,6 +8,7 @@ import type { GetOtpFeedback } from '../utils/auth-http.util.ts';
 
 export function createSignupController(auth: AuthService, secureCookies: boolean, getOtpFeedback: GetOtpFeedback) {
   const { name, options } = authCookie('signup', secureCookies);
+  const refresh = authCookie('refresh', secureCookies);
   const verifyEmail: RequestHandler = async (req, res) => {
     const { email, code } = readOtp(req.body);
     const grant = await auth.verifyEmail(email, code, clientIp(req), getOtpFeedback(req) === 'detailed');
@@ -16,7 +17,7 @@ export function createSignupController(auth: AuthService, secureCookies: boolean
   };
   const completeSignup: RequestHandler = async (req, res) => {
     const cookies = parseCookie(req.headers.cookie ?? '');
-    const { id, tokens } = await auth.completeSignup(cookies[name], readSignup(req.body));
+    const { id, tokens } = await auth.completeSignup(cookies[name], readSignup(req.body), cookies[refresh.name]);
     res.clearCookie(name, options);
     res.status(201).json({ id, ...writeSession(res, tokens, secureCookies) });
   };

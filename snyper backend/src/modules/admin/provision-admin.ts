@@ -58,7 +58,7 @@ async function provision() {
       if (!account) throw new Error('The designated account is unavailable.');
       const now = new Date();
       await tx.update(users).set({ roleCode: 'ADMIN', passwordHash, updatedAt: now }).where(eq(users.id, id));
-      await revokeUserSessions(tx, id, now);
+      await revokeUserSessions(tx, id, now, passwordHash ? 'PASSWORD_RESET' : 'ROLE_CHANGED');
       if (passwordHash) await recordActivity(tx, { kind: 'PASSWORD_RESET', subjectUserId: id, occurredAt: now });
     });
     console.info(`Administrator provisioned. ADMIN_ACCOUNT_ID=${id}`);

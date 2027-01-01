@@ -4,7 +4,7 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { pino } from 'pino';
-import type { Router } from 'express';
+import { Router } from 'express';
 import { createContactRouter } from '../src/modules/contact/contact.routes.ts';
 import { EmailDeliveryError, type EmailTransport } from '../src/modules/email/email.transport.ts';
 import { createApp } from '../src/app.ts';
@@ -41,6 +41,22 @@ test('reports unavailable without exposing PostgreSQL errors', async (t) => {
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { status: 'unavailable' });
   assert.doesNotMatch(getLogs(), /private PostgreSQL/);
+});
+
+test('maps transient database query failures to a retryable error without credential changes', async t => {
+  const router = Router();
+  router.get('/fixture', () => {
+    throw new Error('Failed query contains private details', {
+      cause: Object.assign(new Error('private database address'), { code: 'ECONNRESET' }),
+    });
+  });
+  const { url, getLogs } = await startApp(t, async () => undefined, router);
+  const response = await fetch(url + '/api/v1/contact/fixture');
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('retry-after'), '2');
+  assert.equal(response.headers.get('set-cookie'), null);
+  assert.equal((await response.json()).error.code, 'AUTH_UNAVAILABLE');
+  assert.doesNotMatch(getLogs(), /private/);
 });
 
 test('logs only request metadata and returns a consistent 404', async (t) => {

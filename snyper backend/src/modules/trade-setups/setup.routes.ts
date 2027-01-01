@@ -21,7 +21,7 @@ export function createSetupRouter(db: Database, sessions: SessionService, telegr
   statusFeed?: ReturnType<typeof createSetupStatusFeed>) {
   const router = Router();
   const service = createSetupService(db, readMarketTick, readLatestMarketTrade, telegram?.botId);
-  const links = createTelegramLinkService(db, telegram, telegramContextKey);
+  const links = createTelegramLinkService(db, telegram, telegramContextKey, sessions.guard);
   const wait = createWaitService(db);
   const limitAdminWrites = limitSetupRequests(20);
   router.use(noStore, requireSession(sessions), limitSetupRequests(120), json({ limit: '8kb' }));
@@ -45,6 +45,10 @@ export function createSetupRouter(db: Database, sessions: SessionService, telegr
       const status = typeof after === 'string' && statusFeed
         ? await statusFeed.wait(symbol, after, controller.signal) : await readSetupStatus(db, symbol);
       if (!controller.signal.aborted) {
+        if (typeof after === 'string' && statusFeed) {
+          const token = req.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]+)$/i)?.[1];
+          await sessions.authenticate(token);
+        }
         const visible = await service.signalStatus(userId, status);
         if (!controller.signal.aborted) res.json(visible);
       }
@@ -63,7 +67,8 @@ export function createSetupRouter(db: Database, sessions: SessionService, telegr
   router.post('/check', limitSetupRequests(20), async (req, res) => {
     const body = readBody(req.body);
     const signalId = body.signalId == null ? body.signalId : readId(body.signalId);
-    res.json(await service.check(res.locals.auth.userId, readSymbol(body.symbol), readId(body.requestId), res.locals.auth.adminAccess, signalId));
+    res.json(await service.check(res.locals.auth.userId, readSymbol(body.symbol), readId(body.requestId), res.locals.auth.adminAccess, signalId,
+      sessions.protectWrite(res.locals.auth, res.locals.auth.adminAccess)));
   });
   router.get('/admin/pairs/:symbol', requireAdmin, async (req, res) => {
     const symbol = readSymbol(req.params.symbol);
@@ -71,21 +76,22 @@ export function createSetupRouter(db: Database, sessions: SessionService, telegr
     res.json({ setup, wait: waitCall });
   });
   router.post('/admin/wait/:symbol/prepare', requireAdmin, limitAdminWrites, async (req, res) => {
-    res.status(201).json(await wait.prepare(readSymbol(req.params.symbol), readBody(req.body)));
+    res.status(201).json(await wait.prepare(readSymbol(req.params.symbol), readBody(req.body), sessions.protectWrite(res.locals.auth, true)));
   });
   router.post('/admin/wait/:symbol/manage', requireAdmin, limitAdminWrites, async (req, res) => {
     const body = readBody(req.body);
-    res.json(await wait.manage(readSymbol(req.params.symbol), readId(body.id), body.action));
+    res.json(await wait.manage(readSymbol(req.params.symbol), readId(body.id), body.action,
+      sessions.protectWrite(res.locals.auth, true)));
   });
   router.post('/admin/publish', requireAdmin, limitAdminWrites, async (req, res) => {
-    res.status(201).json(await service.publish(res.locals.auth.userId, readBody(req.body)));
+    res.status(201).json(await service.publish(res.locals.auth.userId, readBody(req.body), sessions.protectWrite(res.locals.auth, true)));
   });
   router.post('/admin/:id/manage', requireAdmin, limitAdminWrites, async (req, res) => {
     const body = readBody(req.body);
     if (typeof body.expectedVersion !== 'number' || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 1) {
       throw fail(400, 'VERSION_REQUIRED', 'Reload the setup before making a change.');
     }
-    res.json(await service.manage(res.locals.auth.userId, readId(req.params.id), body.action, body.value, readId(body.requestId), body.expectedVersion));
+    res.json(await service.manage(res.locals.auth.userId, readId(req.params.id), body.action, body.value, readId(body.requestId), body.expectedVersion, sessions.protectWrite(res.locals.auth, true)));
   });
   function telegramBody<T>(schema: z.ZodType<T>, value: unknown) {
     const parsed = schema.safeParse(value);

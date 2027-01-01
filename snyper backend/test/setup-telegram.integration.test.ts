@@ -355,7 +355,7 @@ test('Telegram denies lower plans and stops a claimed delivery after Premium exp
   const sender = createTelegramSender(db, config, api);
   const attempt = (await nextAttempt(sender))!;
   assert.equal(attempt.setupId, id);
-  await db.update(subscriptions).set({ endsAt: new Date(), terminationReason: 'Fixture revocation' })
+  await db.update(subscriptions).set({ endsAt: sql`statement_timestamp()`, terminationReason: 'Fixture revocation' })
     .where(eq(subscriptions.userId, owner.userId));
   const status = await links.status(owner);
   assert.equal(status.eligible, false);
@@ -419,7 +419,7 @@ test('the Telegram API requires a live session and rechecks Premium for each wri
     const proof = await links.receive(start(downgrade ? 901 : 900, downgrade ? 5302 : 5301, challenge.startUrl));
     assert.ok(proof);
     if (downgrade) {
-      await db.update(subscriptions).set({ endsAt: new Date(), terminationReason: 'Fixture revocation' })
+      await db.update(subscriptions).set({ endsAt: sql`statement_timestamp()`, terminationReason: 'Fixture revocation' })
         .where(eq(subscriptions.userId, owner.userId));
     }
     const confirmation = await request('/link-challenges/' + challenge.challengeId + '/confirm', token, 'POST', { code: proof.code }, context);

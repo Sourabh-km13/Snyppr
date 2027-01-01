@@ -1,3 +1,4 @@
+import type { SessionService } from '../auth/services/session.service.ts';
 import type { Database } from '../../db/client.ts';
 import { AuthError } from '../auth/auth.errors.ts';
 import type { AuthenticatedHandler } from '../auth/auth.middleware.ts';
@@ -7,7 +8,7 @@ import type { createConsultationService } from './consultation.service.ts';
 import { emptyBody, parse, readCalendarRange, readConsultationId, readConsultationList, reasonBody, requestBody, scheduleBody } from './consultation.validator.ts';
 import { findFeatureAccess } from '../entitlements/entitlement.repository.ts';
 
-export function createConsultationController(db: Database, service: ReturnType<typeof createConsultationService>) {
+export function createConsultationController(db: Database, service: ReturnType<typeof createConsultationService>, sessions: SessionService) {
   const userList: AuthenticatedHandler = async (req, res) => {
     const { userId } = res.locals.auth;
     const [history, access] = await Promise.all([
@@ -18,7 +19,7 @@ export function createConsultationController(db: Database, service: ReturnType<t
   };
   const create: AuthenticatedHandler = async (req, res) => {
     const { userNote } = parse(requestBody, req.body ?? {});
-    res.status(201).json({ consultation: await service.create(res.locals.auth.userId, userNote) });
+    res.status(201).json({ consultation: await service.create(res.locals.auth.userId, userNote, sessions.protectWrite(res.locals.auth)) });
   };
   const userDetail: AuthenticatedHandler = async (req, res) => {
     const consultation = await readOwnedConsultation(db, res.locals.auth.userId, readConsultationId(req.params.id));
@@ -41,22 +42,22 @@ export function createConsultationController(db: Database, service: ReturnType<t
   };
   const schedule: AuthenticatedHandler = async (req, res) => {
     const consultation = await service.process(readConsultationId(req.params.id), res.locals.auth.userId,
-      { kind: 'schedule', input: parse(scheduleBody, req.body) });
+      { kind: 'schedule', input: parse(scheduleBody, req.body) }, sessions.protectWrite(res.locals.auth, true));
     res.json({ consultation });
   };
   const decide = (kind: 'reject' | 'cancel' | 'did-not-take-place'): AuthenticatedHandler => async (req, res) => {
     const { reason } = parse(reasonBody, req.body);
-    const consultation = await service.process(readConsultationId(req.params.id), res.locals.auth.userId, { kind, reason });
+    const consultation = await service.process(readConsultationId(req.params.id), res.locals.auth.userId, { kind, reason }, sessions.protectWrite(res.locals.auth, true));
     res.json({ consultation });
   };
   const complete: AuthenticatedHandler = async (req, res) => {
     parse(emptyBody, req.body ?? {});
-    const consultation = await service.process(readConsultationId(req.params.id), res.locals.auth.userId, { kind: 'complete' });
+    const consultation = await service.process(readConsultationId(req.params.id), res.locals.auth.userId, { kind: 'complete' }, sessions.protectWrite(res.locals.auth, true));
     res.json({ consultation });
   };
   const retry: AuthenticatedHandler = async (req, res) => {
     parse(emptyBody, req.body ?? {});
-    res.json({ consultation: await service.retryEmail(readConsultationId(req.params.id)) });
+    res.json({ consultation: await service.retryEmail(readConsultationId(req.params.id), sessions.protectWrite(res.locals.auth, true)) });
   };
   return { userList, create, userDetail, adminList, summary, calendar, adminDetail, schedule, decide, complete, retry };
 }

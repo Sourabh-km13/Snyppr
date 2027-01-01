@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { PageLoader } from '../../components/ui/PageLoader';
 import { useAuthStore } from '../../state/useAuthStore';
 import SEO from '../../components/seo/SEO';
 import { calendarEventLink } from '../calendar/calendar-link';
@@ -14,7 +15,7 @@ export default function LoginPage() {
   const notice: string | undefined = location.state?.notice;
   const params = new URLSearchParams(location.search);
   const requestedPage = calendarEventLink(params.get('event')) ?? (params.has('copilot') ? '/ai-copilot' : undefined);
-  const { login, isLoading, authError, clearError, currentUser, restoring } = useAuthStore();
+  const { login, isLoading, authError, clearError, currentUser, restoring, sessionNotice } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -35,7 +36,7 @@ export default function LoginPage() {
     } catch { /* The store supplies the error message. */ }
   };
 
-  if (restoring) return <p role="status">Checking your session…</p>;
+  if (restoring) return <PageLoader defer />;
   if (currentUser) {
     return <Navigate to={postLoginDestination(currentUser, requestedPage)} replace />;
   }
@@ -52,7 +53,7 @@ export default function LoginPage() {
       </div>
 
       <form onSubmit={handleLogin} className="flex flex-col gap-5">
-        {notice && <p role="status" className="text-sm">{notice}</p>}
+        {(notice || sessionNotice) && <p role="status" className="text-sm">{notice || sessionNotice}</p>}
 
         {displayError && (
           <div role="alert" className="flex items-center gap-2 rounded-xl border border-[var(--color-danger)]/30 bg-[var(--color-danger-bg)] p-3 text-sm">

@@ -78,6 +78,29 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
     }
   }
 
+  async function verifyPasswordVisibility(form) {
+    const password = form.getByLabel('New password', { exact: true });
+    const confirmation = form.getByLabel('Confirm new password', { exact: true });
+    async function checkTypes(expectedPassword, expectedConfirmation) {
+      if (await password.getAttribute('type') !== expectedPassword || await confirmation.getAttribute('type') !== expectedConfirmation) {
+        throw new Error('Password visibility controls should affect only their own fields.');
+      }
+    }
+    await checkTypes('password', 'password');
+    await form.getByRole('button', { name: 'Show new password' }).press('Space');
+    await checkTypes('text', 'password');
+    const hidePassword = form.getByRole('button', { name: 'Hide new password' });
+    if (!await hidePassword.evaluate(button => button === document.activeElement && button.matches(':focus-visible'))) {
+      throw new Error('The password visibility button lost keyboard focus.');
+    }
+    await form.getByRole('button', { name: 'Show password confirmation' }).press('Enter');
+    await checkTypes('text', 'text');
+    await hidePassword.press('Space');
+    await checkTypes('password', 'text');
+    await form.getByRole('button', { name: 'Hide password confirmation' }).press('Enter');
+    await checkTypes('password', 'password');
+  }
+
   async function signIn() {
     await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
     await page.getByLabel('Email Address').fill(email);
@@ -129,6 +152,7 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
     await page.getByRole('button', { name: 'Verify code' }).click();
     await page.getByLabel('New password', { exact: true }).fill('Replacement Browser Password 2');
     await page.getByLabel('Confirm new password').fill('Replacement Browser Password 2');
+    await verifyPasswordVisibility(page);
     await page.getByRole('button', { name: 'Update password' }).click();
     await page.waitForURL('**/login');
     await page.getByRole('status').filter({ hasText: 'Password updated. Sign in with your new password.' }).waitFor();
@@ -176,6 +200,7 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
     await code.press('Enter');
     await dialog.getByLabel('New password', { exact: true }).fill('Settings Browser Password 3');
     await dialog.getByLabel('Confirm new password').fill('Settings Browser Password 3');
+    await verifyPasswordVisibility(dialog);
     await dialog.getByRole('button', { name: 'Update password' }).click();
     await page.waitForURL('**/login');
     await page.getByText('Password updated. Sign in with your new password.', { exact: true }).first().waitFor();

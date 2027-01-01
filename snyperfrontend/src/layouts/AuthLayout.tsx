@@ -2,6 +2,7 @@ import { Suspense, useRef } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Logo } from '../components/ui/Logo';
 import { ThemeToggle } from '../components/ui/ThemeToggle';
+import { PageLoader } from '../components/ui/PageLoader';
 import { AnimatedAuthBackground } from '../features/auth/AnimatedAuthBackground';
 import instructor from '../features/landing/showcase/expert.webp';
 import student from '../features/landing/showcase/learner.webp';
@@ -9,7 +10,7 @@ import './auth.css';
 
 export function AuthLayout() {
   const { pathname } = useLocation();
-  const showPortraits = /^\/(login|signup)\/?$/.test(pathname);
+  const showPortraits = /^\/(login(?:\/forgot-password)?|signup)\/?$/.test(pathname);
   const lastTypedAt = useRef(-Infinity);
 
   return (
@@ -29,7 +30,7 @@ export function AuthLayout() {
             }
           }}
         >
-          <Suspense fallback={<p className="auth-form" role="status">Loading…</p>}>
+          <Suspense fallback={<PageLoader />}>
             <div className="auth-form" key={pathname}><Outlet /></div>
           </Suspense>
         </main>

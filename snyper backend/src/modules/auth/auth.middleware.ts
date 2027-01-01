@@ -8,7 +8,8 @@ export type AuthenticatedHandler = RequestHandler<Request['params'], unknown, un
 export function requireSession(sessions: SessionService): AuthenticatedHandler {
   return async (req, res, next) => {
     const token = req.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]+)$/i)?.[1];
-    res.locals.auth = await sessions.authenticate(token, !['GET', 'HEAD', 'OPTIONS'].includes(req.method));
+    const trackActivity = req.method === 'GET' && ['/dashboard', '/users', '/subscriptions', '/activity'].includes(req.path);
+    res.locals.auth = await sessions.authenticate(token, trackActivity);
     next();
   };
 }

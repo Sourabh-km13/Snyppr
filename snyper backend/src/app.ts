@@ -18,6 +18,17 @@ type AppDependencies = {
   contactRouter?: Router;
 };
 
+const transientDatabaseCodes = new Set(['53300', '57P01', '57P02', '57P03', '55P03', '57014', '40P01', '40001', 'ECONNREFUSED',
+  'ECONNRESET', 'ETIMEDOUT', 'EPIPE']);
+
+function databaseUnavailable(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = 'code' in error ? error.code : undefined;
+  return (typeof code === 'string' && (code.startsWith('08') || transientDatabaseCodes.has(code)))
+    || /^(Connection terminated|Connection terminated due to connection timeout|timeout exceeded when trying to connect|Query read timeout)$/.test(error.message)
+    || (error.cause !== error && databaseUnavailable(error.cause));
+}
+
 export function createApp({ logger, checkDatabase, authRouter, usersRouter, adminRouter, setupRouter, calendarRouter, consultationRouters, newsRouter, copilotRouter, contactRouter }: AppDependencies) {
   const app = express();
   app.disable('x-powered-by');
@@ -71,6 +82,12 @@ export function createApp({ logger, checkDatabase, authRouter, usersRouter, admi
     if (error instanceof AuthError) {
       if (error.retryAfter !== undefined) res.setHeader('Retry-After', error.retryAfter);
       res.status(error.status).json({ error: { code: error.code, message: error.message } });
+      return;
+    }
+    if (databaseUnavailable(error)) {
+      res.setHeader('Retry-After', '2');
+      logger.warn({ requestId: res.getHeader('X-Request-Id') }, 'Database temporarily unavailable');
+      res.status(503).json({ error: { code: 'AUTH_UNAVAILABLE', message: 'Snyprr is temporarily unavailable. Try again.' } });
       return;
     }
     if (typeof error === 'object' && error !== null && 'type' in error) {

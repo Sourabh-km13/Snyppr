@@ -3,9 +3,11 @@ import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Database } from '../../db/client.ts';
 import { consultationEmails } from '../../db/schemas/consultation-emails.schema.ts';
 import { consultations } from '../../db/schemas/consultations.schema.ts';
+import type { TransactionGuard } from '../auth/services/session.service.ts';
+import { findFeatureAccess } from '../entitlements/entitlement.repository.ts';
 import { AuthError } from '../auth/auth.errors.ts';
 import { consultationCost, lockCreditAccount, refundCredits, spendCredits } from '../credits/credit.service.ts';
-import { consultationMonthlyLimit, consultationNotificationEvents } from './consultation.constants.ts';
+import { consultationFeature, consultationMonthlyLimit, consultationNotificationEvents } from './consultation.constants.ts';
 import type { createConsultationEmail } from './consultation.email.ts';
 import { consultationNow, hasMeetingConflict, outcomeDeadline, readAdminConsultation, readOwnedConsultation, requestDeadline } from './consultation.repository.ts';
 import { reconcileConsultationDeadlines } from './consultation-lifecycle.ts';
@@ -24,10 +26,14 @@ function violates(error: unknown, constraint: string) {
 }
 
 export function createConsultationService(db: Database, deliver: ReturnType<typeof createConsultationEmail>, reportFailure: () => void) {
-  async function create(userId: string, userNote?: string) {
+  async function create(userId: string, userNote?: string, guard?: TransactionGuard) {
     try {
       return await db.transaction(async tx => {
         await lockCreditAccount(tx, userId);
+        await guard?.(tx);
+        if (guard && !await findFeatureAccess(tx, userId, consultationFeature, false)) {
+          throw new AuthError(403, 'FEATURE_FORBIDDEN', 'You do not have access to this feature.');
+        }
         await reconcileConsultationDeadlines(tx, userId);
         const monthStart = sql`date_trunc('month', statement_timestamp(), 'UTC')`;
         const [usage] = await tx.select({ count: sql<number>`count(*)::int` })
@@ -52,7 +58,7 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
     }
   }
 
-  async function process(id: string, adminId: string, operation: Operation) {
+  async function process(id: string, adminId: string, operation: Operation, authorize?: TransactionGuard) {
     const record = await db.transaction(async tx => {
       if (operation.kind === 'schedule') {
         // Serialize checks against the shared calendar so concurrent inserts cannot wait on each other.
@@ -61,7 +67,9 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
       const target = eq(consultations.id, id);
       const [owner] = await tx.select({ userId: consultations.userId }).from(consultations).where(target);
       if (!owner) throw notFound();
-      await lockCreditAccount(tx, owner.userId);
+      const userIds = authorize ? [...new Set([adminId, owner.userId])].sort() : [owner.userId];
+      for (const userId of userIds) await lockCreditAccount(tx, userId);
+      await authorize?.(tx);
       const [current] = await tx.select({ status: consultations.status, userId: consultations.userId }).from(consultations).where(target).for('update');
       if (!current) throw notFound();
       const changes: ConsultationUpdate = { adminId, updatedAt: consultationNow };
@@ -120,8 +128,11 @@ export function createConsultationService(db: Database, deliver: ReturnType<type
     }
   }
 
-  async function retryEmail(id: string) {
-    const record = await readAdminConsultation(db, id);
+  async function retryEmail(id: string, guard?: TransactionGuard) {
+    const record = guard ? await db.transaction(async tx => {
+      await guard(tx);
+      return readAdminConsultation(tx, id);
+    }) : await readAdminConsultation(db, id);
     if (!record) throw notFound();
     await deliver(record, true);
     return (await readAdminConsultation(db, id))!;

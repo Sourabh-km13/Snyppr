@@ -8,6 +8,7 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
     [768, 'neo-light', 200],
     [390, 'neo-dark', 503],
     [390, 'neo-light', 'network'],
+    [768, 'neo-light', 409],
     [1440, 'neo-light', 'refresh-timeout'],
     [768, 'neo-dark', 'account-timeout'],
   ]) {
@@ -18,19 +19,17 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
     let finishCheck;
     const sessionCheck = new Promise(resolve => { finishCheck = resolve; });
     const signedIn = outcome === 200 || outcome === 'account-timeout';
-    let retried = false;
     await page.route(refreshUrl, async route => {
-      if (retried) return route.fulfill({ status: 401, json: { error: { code: 'INVALID_SESSION' } } });
       await sessionCheck;
       if (outcome === 'network') return route.abort('internetdisconnected');
       await route.fulfill(signedIn || outcome === 'refresh-timeout'
         ? { json: { accessToken: 'local-test-session' } }
-        : { status: outcome, json: { error: { code: outcome === 401 ? 'INVALID_SESSION' : 'UNAVAILABLE' } } });
+        : { status: outcome, json: { error: { code: outcome === 409 ? 'REFRESH_ALREADY_ROTATED' : outcome === 401 ? 'INVALID_REFRESH_TOKEN' : 'AUTH_UNAVAILABLE' } } });
     });
     let finishAccount;
     const pendingAccount = new Promise(resolve => { finishAccount = resolve; });
     await page.route(meUrl, async route => {
-      if (outcome === 'account-timeout' && !retried) await pendingAccount;
+      if (outcome === 'account-timeout') await pendingAccount;
       await route.fulfill({ json: {
         id: 'local-test-user', email: 'landing@example.test', fullName: 'Local Test', role: 'USER', plan: 'FREE',
       } });
@@ -56,24 +55,13 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
         throw new Error('The loader should respect reduced motion');
       }
       if (outcome !== 'refresh-timeout') finishCheck();
-      if (outcome !== 200 && outcome !== 401) {
-        const errorHeading = page.getByRole('heading', { name: 'Something went wrong' });
-        await errorHeading.waitFor({ timeout: 15000 });
-        await loader.waitFor({ state: 'hidden' });
-        const message = typeof outcome === 'string' && outcome.endsWith('-timeout')
-          ? 'Checking your session took too long. Please try again.'
-          : 'We couldn’t check your session. Please try again.';
-        await page.getByText(message, { exact: true }).waitFor();
-        if (await page.getByRole('banner').count()) throw new Error('The homepage was displayed after a session error');
-        retried = true;
-        await page.getByRole('button', { name: 'Try again' }).press('Enter');
-        finishCheck();
-        finishAccount();
-      }
-      await headline.waitFor();
+      await headline.waitFor({ timeout: 15000 });
       await loader.waitFor({ state: 'hidden' });
+      if (await page.getByRole('heading', { name: 'Something went wrong' }).count()) {
+        throw new Error('The public homepage displayed an error screen after a session check.');
+      }
       const header = page.getByRole('banner');
-      if (signedIn) {
+      if (outcome === 200) {
         await header.getByRole('link', { name: 'Open dashboard' }).waitFor();
       } else {
         if (width < 768) await header.getByRole('button', { name: 'Toggle navigation' }).press('Enter');
@@ -86,5 +74,22 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
       await page.unroute(refreshUrl);
       await page.unroute(meUrl);
     }
+  }
+
+  let available = false;
+  await page.route(refreshUrl, route => route.fulfill(available
+    ? { status: 401, json: { error: { code: 'INVALID_REFRESH_TOKEN' } } }
+    : { status: 503, json: { error: { code: 'AUTH_UNAVAILABLE' } } }));
+  try {
+    await page.goto(origin + '/profile');
+    await page.getByRole('heading', { name: 'Something went wrong' }).waitFor();
+    await page.getByText("We couldn't load this page. Please try again.").waitFor();
+    await page.getByRole('link', { name: 'Go to homepage' }).waitFor();
+    available = true;
+    await page.getByRole('button', { name: 'Try again' }).press('Enter');
+    await page.waitForURL(origin + '/login');
+    await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
+  } finally {
+    await page.unroute(refreshUrl);
   }
 };

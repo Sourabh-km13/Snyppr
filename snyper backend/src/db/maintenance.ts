@@ -6,7 +6,8 @@ import type { TelegramConfig } from '../modules/trade-setups/setup-telegram.conf
 import { maintainTelegram } from '../modules/trade-setups/setup-telegram-worker.ts';
 import type { Database } from './client.ts';
 
-export function scheduleDatabaseMaintenance(db: Database, logger: Logger, telegram?: TelegramConfig, maintainConsultations?: () => Promise<void>) {
+export function scheduleDatabaseMaintenance(db: Database, logger: Logger, telegram?: TelegramConfig,
+  maintainConsultations?: () => Promise<void>, reconcileSessions?: () => Promise<void>) {
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let pending: Promise<void>;
@@ -22,6 +23,7 @@ export function scheduleDatabaseMaintenance(db: Database, logger: Logger, telegr
       purgeActivity(db, now).catch(() => { logger.error('Activity cleanup failed'); }),
       maintainTelegram(db, logger, telegram).catch(() => { logger.error('Telegram retention cleanup failed'); }),
       maintainConsultations?.().catch(() => { logger.error('Consultation lifecycle maintenance failed'); }),
+      reconcileSessions?.().catch(() => { logger.error('Session limit reconciliation failed'); }),
       analysisCleanup,
     ]).then(() => {
       if (!stopped) timer = setTimeout(sweep, 60_000).unref();

@@ -11,7 +11,7 @@ type AuthDependencies = {
   secret: Buffer;
   mailer: OtpMailer;
   logger: Logger;
-  sessions: Pick<SessionService, 'startSignupSession'>;
+  sessions: Pick<SessionService, 'startSignupSession'> & Partial<Pick<SessionService, 'replaceBrowserSession' | 'guard'>>;
   clock?: () => Date;
 };
 
@@ -20,8 +20,8 @@ export function createAuthService({ db, secret, mailer, logger, sessions, clock 
 
   return {
     requestCode: otp.requestCode,
-    ...createSignupService(db, otp, clock, sessions.startSignupSession),
-    ...createRecoveryService(db, otp, clock),
+    ...createSignupService(db, otp, clock, sessions.startSignupSession, sessions.replaceBrowserSession),
+    ...createRecoveryService(db, otp, clock, sessions.guard),
   };
 }
 

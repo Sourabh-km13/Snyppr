@@ -4,7 +4,9 @@ import { AlertCircle, ArrowLeft, Eye, EyeOff, Mail } from 'lucide-react';
 import { ApiError, post } from '../../api/http';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { PageLoader } from '../../components/ui/PageLoader';
 import { DialogHeading, WorkspaceDialog } from '@/components/workspace-ui/dialog';
+import { Button as WorkspaceButton } from '@/components/workspace-ui/button';
 import { notify } from '@/components/feedback/notify';
 import { authenticatedRequest, clearSessionAfterPasswordReset, useAuthStore } from '../../state/useAuthStore';
 import { meetsPasswordPolicy, passwordMaxLength, passwordRequirements } from './passwordPolicy';
@@ -19,7 +21,7 @@ export default function ForgotPasswordPage() {
     const location = useLocation();
     const restoring = useAuthStore(state => state.restoring);
     const currentUser = useAuthStore(state => state.currentUser);
-    if (restoring) return <p role="status">Checking your session…</p>;
+    if (restoring) return <PageLoader defer />;
     if (currentUser) return <Navigate to="/login" replace />;
     return <PasswordRecoveryForm initialEmail={typeof location.state?.email === 'string' ? location.state.email : ''} />;
 }
@@ -32,6 +34,19 @@ type ResetDialog = {
     returnFocus: RefObject<HTMLButtonElement | null>;
 };
 
+function PasswordVisibilityButton({ field, visible, onToggle }: {
+    field: string;
+    visible: boolean;
+    onToggle: () => void;
+}) {
+    return (
+        <WorkspaceButton type="button" variant="ghost" size="icon" className="-mr-2"
+            aria-label={`${visible ? 'Hide' : 'Show'} ${field}`} onClick={onToggle}>
+            {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+        </WorkspaceButton>
+    );
+}
+
 export function PasswordRecoveryForm({ initialEmail = '', reset }: { initialEmail?: string; reset?: ResetDialog }) {
     const navigate = useNavigate();
     const [email, setEmail] = useState(initialEmail);
@@ -42,6 +57,7 @@ export function PasswordRecoveryForm({ initialEmail = '', reset }: { initialEmai
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
+    const [showConfirmation, setShowConfirmation] = useState(false);
     const [pending, setPending] = useState<'send' | 'verify' | 'complete' | null>(null);
     const [error, setError] = useState(reset?.sendError ?? '');
     const [notice, setNotice] = useState('');
@@ -64,6 +80,7 @@ export function PasswordRecoveryForm({ initialEmail = '', reset }: { initialEmai
         setPassword('');
         setConfirmPassword('');
         setShowPassword(false);
+        setShowConfirmation(false);
         setNotice('');
         setError(message);
     }
@@ -150,6 +167,7 @@ export function PasswordRecoveryForm({ initialEmail = '', reset }: { initialEmai
                     setPassword('');
                     setConfirmPassword('');
                     setShowPassword(false);
+                    setShowConfirmation(false);
                     setError(error.message);
                 } else returnToEmail(error.message);
             } else setError((error as Error).message);
@@ -221,16 +239,16 @@ export function PasswordRecoveryForm({ initialEmail = '', reset }: { initialEmai
                         maxLength={passwordMaxLength} value={password} autoComplete="new-password" required disabled={pending !== null}
                         aria-describedby="recovery-password-requirements" onChange={event => setPassword(event.target.value)}
                         rightIcon={
-                            <button type="button" aria-label={showPassword ? 'Hide passwords' : 'Show passwords'}
-                                className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                                onClick={() => setShowPassword(!showPassword)}>
-                                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                            </button>
+                            <PasswordVisibilityButton field="new password" visible={showPassword}
+                                onToggle={() => setShowPassword(value => !value)} />
                         } />
                     <p id="recovery-password-requirements" className="text-xs text-[var(--text-muted)]">{passwordRequirements}</p>
-                    <Input type={showPassword ? 'text' : 'password'} label="Confirm new password"
+                    <Input type={showConfirmation ? 'text' : 'password'} label="Confirm new password"
                         maxLength={passwordMaxLength} value={confirmPassword} autoComplete="new-password" required disabled={pending !== null}
-                        onChange={event => setConfirmPassword(event.target.value)} />
+                        onChange={event => setConfirmPassword(event.target.value)} rightIcon={
+                            <PasswordVisibilityButton field="password confirmation" visible={showConfirmation}
+                                onToggle={() => setShowConfirmation(value => !value)} />
+                        } />
                     <Button type="submit" className="w-full" isLoading={pending === 'complete'}>Update password</Button>
                 </form>
             )}

@@ -88,7 +88,7 @@ test('migration and repeated seed register the feature catalog and guards fail c
   assert.equal((await get('/feature-without-session', access)).status, 401);
   const denied = await get('/feature/unknown-feature', access);
   assert.equal(denied.status, 403);
-  assert.equal((await denied.json()).error.code, 'FORBIDDEN');
+  assert.equal((await denied.json()).error.code, 'FEATURE_FORBIDDEN');
   await db.update(users).set({ roleCode: 'USER' }).where(eq(users.id, admin.id));
 });
 
@@ -115,13 +115,17 @@ test('role checks use the current account role and me is scoped to the session o
   const me = await get(`/me?userId=${admin.id}`, paidAccess);
   assert.deepEqual(await me.json(), { ...premium, fullName: 'role-premium', role: 'USER', plan: 'PREMIUM' });
   await db.update(users).set({ roleCode: 'USER' }).where(eq(users.id, admin.id));
-  assert.equal((await get('/admin-check', adminAccess)).status, 403);
+  assert.equal((await get('/admin-check', adminAccess)).status, 401);
   await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.id, premium.id));
-  assert.equal((await get('/admin-check', paidAccess)).status, 204);
+  assert.equal((await get('/admin-check', paidAccess)).status, 401);
+  const promotedAccess = await signIn(premium);
+  assert.equal((await get('/admin-check', promotedAccess)).status, 204);
 
   await db.update(users).set({ status: 'SUSPENDED' }).where(eq(users.id, premium.id));
-  assert.equal((await get('/admin-check', paidAccess)).status, 401);
-  assert.equal((await get('/me', paidAccess)).status, 401);
+  assert.equal((await get('/admin-check', promotedAccess)).status, 401);
+  assert.equal((await get('/me', promotedAccess)).status, 401);
+  await db.update(users).set({ status: 'ACTIVE' }).where(eq(users.id, premium.id));
+  assert.equal((await get('/admin-check', promotedAccess)).status, 401);
   await db.update(users).set({ roleCode: 'USER' }).where(eq(users.id, premium.id));
   expireAccess();
   assert.equal((await get('/me', adminAccess)).status, 401);
@@ -150,7 +154,7 @@ test('feature checks use explicit mappings for every plan and deny any missing o
   const adminAccess = await signIn(admin);
   for (const key of keys) assert.equal((await get('/feature/' + key, adminAccess)).status, 204, key);
   await db.update(users).set({ roleCode: 'USER' }).where(eq(users.id, admin.id));
-  assert.equal((await get('/feature/fixture-premium', adminAccess)).status, 403);
+  assert.equal((await get('/feature/fixture-premium', adminAccess)).status, 401);
 
   const premium = await createAccount('mapping-update');
   await grant(premium, 'PREMIUM', startsAt, endsAt);

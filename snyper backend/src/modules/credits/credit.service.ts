@@ -300,9 +300,12 @@ export async function resolveCredit(tx: Transaction, userId: string, turnId: str
   }
 }
 
-export function grantCredits(db: Database, userId: string, actorId: string, amount: number, requestKey: string) {
+export function grantCredits(db: Database, userId: string, actorId: string, amount: number, requestKey: string,
+  guard?: (tx: Transaction) => Promise<void>) {
   return db.transaction(async tx => {
-    await lockCreditAccount(tx, userId);
+    const userIds = guard ? [...new Set([actorId, userId])].sort() : [userId];
+    for (const id of userIds) await lockCreditAccount(tx, id);
+    await guard?.(tx);
     const eventKey = `grant:${requestKey}`;
     await tx.insert(events).values({ userId, actorId, amount, eventKey, kind: 'grant' }).onConflictDoNothing();
     const [grant] = await tx.select({ id: events.id, amount: events.amount, actorId: events.actorId }).from(events)

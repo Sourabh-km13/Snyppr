@@ -39,6 +39,8 @@ Before deploying the Co-pilot continuity update, run `npm run db:migrate` agains
 
 ## Migrations and seeds
 
+Apply migration 0035_browser_sessions before deploying the updated API. It preserves existing session IDs, current refresh hashes, and expiration. Grant the API database role access to the new session columns if permissions are column-scoped. Production session limits are staged off until SESSION_LIMITS_ENABLED=true. Enable after all backend instances are updated and the impact on existing sessions has been reviewed. Local development enables limits by default. SESSION_REFRESH_RECOVERY_ENABLED=false returns refresh to strict one-use rotation. Keep the additive columns and signing key on rollback. Revoked sessions stay revoked.
+
 For a schema change, update the corresponding table file under `src/db/schemas/` and run `npm run db:generate -- --name=describe_change`. Review the generated SQL and include it with the Drizzle metadata when committing the change. Apply committed migrations with `npm run db:migrate`. The custom overlap migration uses PostgreSQL's `btree_gist` extension. The database migration account needs permission to install it. [Drizzle migrations](https://orm.drizzle.team/docs/migrations)
 
 Migration `0033_unique_user_phone` requires one account per normalized phone number. Before applying it to an existing database, count duplicate groups without printing phone numbers.

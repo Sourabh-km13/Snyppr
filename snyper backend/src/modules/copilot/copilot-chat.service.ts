@@ -9,10 +9,12 @@ import { copilotProfiles } from '../../db/schemas/copilot-profiles.schema.ts';
 import { users } from '../../db/schemas/users.schema.ts';
 import { AuthError, invalidSession } from '../auth/auth.errors.ts';
 import { bankVersion, consentVersion } from './copilot-onboarding.bank.ts';
-import type { EnabledCopilotConfig } from './copilot.config.ts';
+import { copilotFeature, type EnabledCopilotConfig } from './copilot.config.ts';
 import type { ClaimedCopilotJob } from './copilot.repository.ts';
 import { careFollowup, carePendingMs, pendingCareActive, removedCareMessage, urgentCareResponse } from './copilot.safety.ts';
 import { lockCreditAccount, reserveCredit, resolveCredit } from './copilot-credits.ts';
+import type { TransactionGuard } from '../auth/services/session.service.ts';
+import { findFeatureAccess } from '../entitlements/entitlement.repository.ts';
 import { replyPresentationSchema, type ReplyPresentation } from './copilot-reply.ts';
 
 const now = sql`statement_timestamp()`;
@@ -180,12 +182,16 @@ type QueuedTurn = { turnId: string };
 
 export function submitTurn(db: Database, config: EnabledCopilotConfig, userId: string, chatId: string, input: TurnSubmission): Promise<QueuedTurn>;
 export function submitTurn(db: Database, config: EnabledCopilotConfig, userId: string, chatId: string,
-  input: TurnSubmission, screenCare: true): Promise<QueuedTurn | ChatNotice>;
+  input: TurnSubmission, screenCare: true, guard?: TransactionGuard): Promise<QueuedTurn | ChatNotice>;
 export async function submitTurn(db: Database, config: EnabledCopilotConfig, userId: string, chatId: string,
-  input: TurnSubmission, screenCare = false) {
+  input: TurnSubmission, screenCare = false, guard?: TransactionGuard) {
   return db.transaction(async tx => {
     const [account] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, userId), eq(users.status, 'ACTIVE'))).for('update');
     if (!account) throw invalidSession();
+    await guard?.(tx);
+    if (guard && !await findFeatureAccess(tx, userId, copilotFeature)) {
+      throw new AuthError(403, 'FEATURE_FORBIDDEN', 'You do not have access to this feature.');
+    }
     const screenedChat = screenCare ? await ownedChat(tx, userId, chatId, true) : undefined;
     if (screenedChat) {
       const notice = await screenOwnedChat(tx, screenedChat, input.text);

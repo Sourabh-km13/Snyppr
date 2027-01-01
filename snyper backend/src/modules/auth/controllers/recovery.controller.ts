@@ -6,6 +6,8 @@ import type { AuthService } from '../services/auth.service.ts';
 import { recoveryGrantLifetimeMs } from '../services/recovery.service.ts';
 import { authCookie, clientIp, requestCode } from '../utils/auth-http.util.ts';
 import type { GetOtpFeedback } from '../utils/auth-http.util.ts';
+import type { SessionIdentity } from '../utils/access-token.util.ts';
+import { changedSession } from '../auth.errors.ts';
 
 export function createRecoveryController(auth: AuthService, secureCookies: boolean, getOtpFeedback: GetOtpFeedback) {
   const { name, options } = authCookie('recovery', secureCookies);
@@ -16,10 +18,11 @@ export function createRecoveryController(auth: AuthService, secureCookies: boole
     res.cookie(name, token, { ...options, maxAge: recoveryGrantLifetimeMs });
   }
 
-  async function complete(req: Pick<Request, 'headers'>, res: Response, email: string, password: string, userId?: string) {
+  async function complete(req: Pick<Request, 'headers'>, res: Response, email: string, password: string, identity?: SessionIdentity) {
     const cookies = parseCookie(req.headers.cookie ?? '');
-    await auth.completeRecovery(cookies[name], email, password, userId);
+    const result = await auth.completeRecovery(cookies[name], email, password, identity?.userId, identity, cookies[refresh.name]);
     res.clearCookie(name, options);
+    return result;
   }
 
   const verifyRecovery: RequestHandler = async (req, res) => {
@@ -45,9 +48,11 @@ export function createRecoveryController(auth: AuthService, secureCookies: boole
     res.status(204).end();
   };
   const completeReset: AuthenticatedHandler = async (req, res) => {
-    const { email, userId } = res.locals.auth;
-    await complete(req, res, email, readResetPassword(req.body), userId);
-    res.clearCookie(refresh.name, refresh.options);
+    const { email, sessionId } = res.locals.auth;
+    const expected = req.get('X-Snyper-Expected-Session');
+    if (expected && expected !== sessionId) throw changedSession();
+    const { clearRefresh } = await complete(req, res, email, readResetPassword(req.body), res.locals.auth);
+    if (clearRefresh) res.clearCookie(refresh.name, refresh.options);
     res.status(204).end();
   };
   return {

@@ -12,8 +12,7 @@ const LandingChatbot = lazy(() => import('../../components/chatbot/LandingChatbo
 import { SignalLoom } from './loom/SignalLoom';
 import { FeatureShowcase } from './showcase/FeatureShowcase';
 import { LoomTicker } from './loom/LoomTicker';
-import { restoreSession, useAuthStore } from '../../state/useAuthStore';
-import { AppErrorScreen } from '../../app/errors/AppErrorScreen';
+import { useAuthStore } from '../../state/useAuthStore';
 import { useUIStore } from '../../state/useUIStore';
 import { Logo } from '../../components/ui/Logo';
 import SEO from '../../components/seo/SEO';
@@ -85,9 +84,7 @@ function PricingSection() {
 
 export default function LandingPage({ fallback }: { fallback: ReactNode }) {
   const restoring = useAuthStore(state => state.restoring);
-  const restoreError = useAuthStore(state => state.restoreError);
   if (restoring) return fallback;
-  if (restoreError) return <AppErrorScreen description={restoreError} onRetry={restoreSession} />;
   return <LandingContent />;
 }
 

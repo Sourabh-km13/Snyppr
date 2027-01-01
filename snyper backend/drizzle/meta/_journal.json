@@ -246,6 +246,13 @@
       "when": 1798734492399,
       "tag": "0034_contact_request_history",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798796798269,
+      "tag": "0035_browser_sessions",
+      "breakpoints": true
     }
   ]
 }

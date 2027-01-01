@@ -65,6 +65,9 @@ async function start() {
   const adminPolicy = readAdminPolicy(process.env, authConfig.origin, developmentAdmin);
   const sessions = createSessionService({
     db, accessSecret: authConfig.accessSecret, rateSecret: authConfig.otpSecret, issuer: authConfig.origin, adminPolicy,
+    enforceSessionLimits: process.env.SESSION_LIMITS_ENABLED === 'true'
+      || (process.env.NODE_ENV !== 'production' && process.env.SESSION_LIMITS_ENABLED !== 'false'),
+    recoverRefresh: process.env.SESSION_REFRESH_RECOVERY_ENABLED !== 'false',
   });
   const contactRouter = createContactRouter({
     allowedOrigins: authConfig.allowedOrigins, from: authConfig.emailFrom, to: contactEmailTo, transport: contactTransport,
@@ -74,7 +77,7 @@ async function start() {
   const auth = createAuthService({ db, secret: authConfig.otpSecret, mailer, logger, sessions });
   const authRouter = createAuthRouter(auth, sessions, { ...authConfig, localOtpDetails: developmentAdmin });
   const usersRouter = createUsersRouter(db, sessions);
-  const adminRouter = adminPolicy ? createAdminRouter(db, sessions) : undefined;
+  const adminRouter = adminPolicy ? createAdminRouter(db, sessions, authConfig.allowedOrigins) : undefined;
   const telegram = readSetupTelegram(process.env);
   const calendarRouter = calendar.enabled ? createCalendarRouter(db, sessions, calendar.sources, calendar.marketEvents) : undefined;
   const newsRouter = news.enabled ? createNewsRouter(db, sessions, news.feeds) : undefined;
@@ -95,7 +98,7 @@ async function start() {
   const server = app.listen(config.port, config.host);
   server.once('listening', () => {
     statusFeed.start();
-    stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram, consultationRouters.maintain);
+    stopCleanup = scheduleDatabaseMaintenance(db, logger, telegram, consultationRouters.maintain, sessions.reconcileSessions);
     const setupWorkersEnabled = process.env.SETUP_WORKERS_ENABLED !== 'false';
     const tracking = setupWorkersEnabled ? startSetupTracking(db, logger) : undefined;
     stopTracking = tracking?.stop;

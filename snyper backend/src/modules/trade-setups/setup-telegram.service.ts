@@ -97,10 +97,15 @@ export async function blockTelegramLink(tx: Transaction, link: { userId: string;
   }
 }
 
-export function createTelegramLinkService(db: Database, config?: TelegramConfig, disabledContextKey?: Uint8Array) {
+export function createTelegramLinkService(db: Database, config?: TelegramConfig, disabledContextKey?: Uint8Array,
+  guard?: (tx: Transaction, identity: SessionIdentity) => Promise<unknown>) {
   const contextKey = config?.contextKey ?? disabledContextKey;
   const context = ({ userId, sessionId }: SessionIdentity) => contextKey
     ? mac(contextKey, 'telegram-browser-session-v1', userId, sessionId) : undefined;
+  async function checkSession(tx: Transaction, identity: SessionIdentity) {
+    if (guard) await guard(tx, identity);
+    else if (!await liveIdentity(tx, identity)) throw invalidSession();
+  }
   function requireContext(identity: SessionIdentity, presented: string | undefined) {
     const expected = context(identity);
     if (expected && !sameMac(presented, expected)) throw fail(409, 'STALE_CONTEXT', 'Reload Telegram settings and try again.');
@@ -151,7 +156,7 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
       const [link] = await tx.select({ chatId: links.chatId }).from(links).where(eq(links.userId, identity.userId));
       if (link?.chatId != null) throw conflict();
       const now = await rateBudget(tx, rules);
-      if (!await liveIdentity(tx, identity)) throw invalidSession();
+      await checkSession(tx, identity);
       await tx.delete(challenges).where(eq(challenges.userId, identity.userId));
       const [created] = await tx.insert(challenges).values({
         userId: identity.userId, sessionId: identity.sessionId, botId: config.botId, tokenDigest: digest(token),
@@ -183,7 +188,7 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
       await lockAccount(tx, identity.userId, 'update');
       if (!await canUseTelegram(tx, identity.userId)) throw premiumRequired();
       const now = await rateBudget(tx, rules);
-      if (!await liveIdentity(tx, identity)) throw invalidSession();
+      await checkSession(tx, identity);
       const [challenge] = await tx.select().from(challenges).where(and(owned, gt(challenges.expiresAt, telegramNow)));
       if (!challenge?.candidateChatId || challenge.candidateChatId !== candidate?.chatId
         || !challenge.codeMac || !sameMac(challenge.codeMac, proofMac(config, challenge, code))) {
@@ -215,7 +220,7 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
     requireContext(identity, presentedContext);
     await db.transaction(async tx => {
       await lockAccount(tx, identity.userId, 'update');
-      if (!await liveIdentity(tx, identity)) throw invalidSession();
+      await checkSession(tx, identity);
       const [link] = await tx.select().from(links).where(eq(links.userId, identity.userId));
       if (enabled) {
         if (!await canUseTelegram(tx, identity.userId)) throw premiumRequired();
@@ -235,7 +240,7 @@ export function createTelegramLinkService(db: Database, config?: TelegramConfig,
     requireContext(identity, presentedContext);
     await db.transaction(async tx => {
       await lockAccount(tx, identity.userId, 'update');
-      if (!await liveIdentity(tx, identity)) throw invalidSession();
+      await checkSession(tx, identity);
       const [removed] = await tx.delete(links).where(eq(links.userId, identity.userId)).returning({ userId: links.userId });
       await tx.delete(challenges).where(eq(challenges.userId, identity.userId));
       await suppressPending(tx, identity.userId);

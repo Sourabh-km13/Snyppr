@@ -143,7 +143,9 @@ export function registerCopilotChatRoutes(router: Router, db: Database, sessions
   };
   const submit: AuthenticatedHandler = async (req, res) => {
     const input = parse(turnInput, req.body);
-    const result = await submitTurn(db, config, res.locals.auth.userId, parse(id, req.params.chatId), input, true);
+    const auth = res.locals.auth;
+    const result = await submitTurn(db, config, auth.userId, parse(id, req.params.chatId), input, true,
+      sessions.protectWrite(auth));
     res.status('type' in result ? 200 : 202).json(result);
   };
   const turn: AuthenticatedHandler = async (req, res) => {

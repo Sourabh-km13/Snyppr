@@ -10,7 +10,7 @@ import type { SessionService } from './session.service.ts';
 export const signupGrantLifetimeMs = 10 * 60 * 1_000;
 
 export function createSignupService(db: Database, otp: ReturnType<typeof createOtpService>, clock: () => Date,
-  startSignupSession: SessionService['startSignupSession']) {
+  startSignupSession: SessionService['startSignupSession'], replaceBrowserSession?: SessionService['replaceBrowserSession']) {
   function verifyEmail(email: string, code: string, ip: string, showDetails = false) {
     return otp.useCode('SIGNUP', email, code, ip, async (tx, challenge, now) => {
       if (await findAccountByEmail(tx, challenge.email)) return null;
@@ -23,7 +23,7 @@ export function createSignupService(db: Database, otp: ReturnType<typeof createO
     }, showDetails);
   }
 
-  async function completeSignup(grant: string | undefined, input: { fullName: string; phone: string; password: string }) {
+  async function completeSignup(grant: string | undefined, input: { fullName: string; phone: string; password: string }, browserToken?: string) {
     if (!isOpaqueToken(grant)) throw invalidGrant();
 
     return db.transaction(async (tx) => {
@@ -32,6 +32,7 @@ export function createSignupService(db: Database, otp: ReturnType<typeof createO
       if (!verified) throw invalidGrant();
 
       const passwordHash = await hashPassword(input.password);
+      await replaceBrowserSession?.(tx, browserToken);
       const user = await createVerifiedUser(tx, {
         email: verified.email, fullName: input.fullName, phone: input.phone, passwordHash, emailVerifiedAt: verified.verifiedAt,
       });

@@ -19,8 +19,18 @@ export function authCookie(purpose: 'signup' | 'recovery' | 'refresh', secure: b
 
 export function writeSession(res: Response, tokens: Awaited<ReturnType<SessionService['refresh']>>, secure: boolean) {
   const { name, options } = authCookie('refresh', secure);
-  res.cookie(name, tokens.refreshToken, { ...options, maxAge: tokens.refreshMaxAge });
+  if (tokens.refreshToken) res.cookie(name, tokens.refreshToken, { ...options, maxAge: tokens.refreshMaxAge });
   return { accessToken: tokens.accessToken, expiresIn: accessLifetimeSeconds };
+}
+
+export function browserMetadata(header: string | undefined) {
+  const agent = header?.slice(0, 512) ?? '';
+  const browser = /Edg(?:A|iOS)?\//.test(agent) ? 'Edge' : /OPR\/|Opera/.test(agent) ? 'Opera'
+    : /Firefox\/|FxiOS\//.test(agent) ? 'Firefox' : /Chrome\/|CriOS\//.test(agent) ? 'Chrome'
+      : /Safari\//.test(agent) ? 'Safari' : undefined;
+  const os = /iPhone|iPad|iPod/.test(agent) ? 'iOS' : /Android/.test(agent) ? 'Android' : /Windows/.test(agent) ? 'Windows'
+    : /CrOS/.test(agent) ? 'ChromeOS' : /Macintosh|Mac OS/.test(agent) ? 'macOS' : /Linux/.test(agent) ? 'Linux' : undefined;
+  return { browser, os };
 }
 
 export type GetOtpFeedback = (req: Request) => OtpRequestFeedback;

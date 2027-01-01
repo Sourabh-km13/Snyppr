@@ -1,4 +1,4 @@
-import { authenticatedRequest, useAuthStore } from '../state/useAuthStore';
+import { authenticatedRequest, browserSessionSignals, handleSessionError, useAuthStore } from '../state/useAuthStore';
 import { ApiError } from './http';
 import { browserSessionId } from './session-identity';
 import type { MemoryChange, PreferenceField, ReplyPresentation, SavedPreference } from '../features/ai-copilot/chat/copilot-reply';
@@ -119,16 +119,29 @@ export const getCopilotReview = (signal?: AbortSignal) =>
   request<{ reports: { id: string; createdAt: string }[]; outcomes: { state: string; count: number; inputTokens: number; outputTokens: number }[] }>('/admin/review', { signal });
 export const openCopilotReport = (id: string, signal?: AbortSignal) => request<{ text: string }>(`/admin/review/${id}`, { signal });
 
-export async function watchCopilotTurn(turnId: string, signal: AbortSignal, onTurn: (turn: CopilotTurn) => void) {
+export async function watchCopilotTurn(turnId: string, callerSignal: AbortSignal, onTurn: (turn: CopilotTurn) => void) {
+  const { signal, release } = browserSessionSignals(callerSignal);
+  try {
+    await watchTurnStream(turnId, signal, onTurn);
+  } finally {
+    release();
+  }
+}
+
+async function watchTurnStream(turnId: string, signal: AbortSignal, onTurn: (turn: CopilotTurn) => void) {
   const initial = await getCopilotTurn(turnId, signal);
   onTurn(initial);
   if (initial.state !== 'queued' && initial.state !== 'working') return;
-  const { currentUser, accessToken } = useAuthStore.getState();
+  const { currentUser, accessToken, generation } = useAuthStore.getState();
   const session = browserSessionId(accessToken, currentUser?.id);
   if (!session || !accessToken) throw new Error('Sign in again to reconnect.');
   const response = await fetch(`/api/v1/copilot/turns/${turnId}/events`, { credentials: 'same-origin', signal,
     headers: { Authorization: `Bearer ${accessToken}`, 'Last-Event-ID': String(initial.eventVersion) } });
   if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/event-stream') || !response.body) {
+    if (response.status === 401 || response.status === 409) {
+      const payload = await response.json().catch(() => null);
+      if (payload?.error?.code) handleSessionError(new ApiError(response.status, payload.error.code, payload.error.message, 0), generation);
+    }
     throw new Error('The reply stream is unavailable. Reconnect to check its status.');
   }
   const reader = response.body.getReader();
@@ -147,7 +160,8 @@ export async function watchCopilotTurn(turnId: string, signal: AbortSignal, onTu
         const line = event.split('\n').find(value => value.startsWith('data: '));
         if (!line) continue;
         const auth = useAuthStore.getState();
-        if (auth.currentUser?.id !== currentUser?.id || browserSessionId(auth.accessToken, currentUser?.id) !== session) {
+        if (auth.generation !== generation || auth.currentUser?.id !== currentUser?.id
+          || browserSessionId(auth.accessToken, currentUser?.id) !== session) {
           throw new Error('Your sign-in changed. Open Co-pilot again.');
         }
         signal.throwIfAborted();

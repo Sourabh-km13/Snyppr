@@ -15,7 +15,7 @@ import { createConsultationService } from './consultation.service.ts';
 
 export function createConsultationRouters(db: Database, sessions: SessionService, transport: EmailTransport, email: ConsultationEmailOptions, reportFailure: () => void) {
   const deliver = createConsultationEmail(db, transport, email, reportFailure);
-  const controller = createConsultationController(db, createConsultationService(db, deliver, reportFailure));
+  const controller = createConsultationController(db, createConsultationService(db, deliver, reportFailure), sessions);
   const notifications = createConsultationNotificationController(db);
   const limit = (count: number) => limitUserRequests(count, 'CONSULTATION_RATE_LIMIT', 'Too many consultation requests. Try again shortly.');
   const body = json({ limit: '8kb' });

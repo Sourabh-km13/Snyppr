@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { decodeJwt, SignJWT } from 'jose';
 import { pino } from 'pino';
 import { createApp } from '../src/app.ts';
 import { purgeTemporaryCredentials } from '../src/modules/auth/services/credential-cleanup.service.ts';
-import { hashPassword, opaqueTokenHash, scopeHash } from '../src/modules/auth/utils/credential.util.ts';
+import { createOpaqueToken, hashPassword, opaqueTokenHash, scopeHash } from '../src/modules/auth/utils/credential.util.ts';
+import { createAccessTokens } from '../src/modules/auth/utils/access-token.util.ts';
 import { createAuthRouter } from '../src/modules/auth/auth.routes.ts';
 import { otpRateEvents } from '../src/db/schemas/otp-rate-events.schema.ts';
 import { sessions } from '../src/db/schemas/sessions.schema.ts';
@@ -56,7 +58,7 @@ async function setup(t: TestContext) {
   });
   const refresh = (cookie: string) => post('refresh', undefined, { ...csrf, Cookie: cookie });
   const signIn = async (email: string, value = password) => sessionResponse(await post('signin', { email, password: value }));
-  return { http, post, refresh, signIn, sent, recipients, clock, move(minutes: number) { time += minutes * 60_000; } };
+  return { http, post, refresh, signIn, sessionService, sent, recipients, clock, move(minutes: number) { time += minutes * 60_000; } };
 }
 
 async function createUser(label: string) {
@@ -66,6 +68,12 @@ async function createUser(label: string) {
   }).returning({ id: users.id, email: users.email, phone: users.phone });
   assert.ok(user);
   return user;
+}
+
+async function grantPaid(userId: string, planCode: 'STANDARD' | 'PREMIUM' = 'STANDARD') {
+  const startsAt = new Date(Date.now() - 60_000);
+  const endsAt = new Date(Date.now() + 3_600_000);
+  await db.insert(subscriptions).values({ userId, planCode, startsAt, endsAt, scheduledEndsAt: endsAt });
 }
 
 async function sessionResponse(response: Response) {
@@ -119,11 +127,14 @@ test('signin enforces CSRF, returns generic credential errors and protects the l
   assert.equal(me.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await me.json(), { ...user, fullName: 'Session Test', role: 'USER', plan: 'FREE' });
   await db.update(users).set({ roleCode: 'ADMIN' }).where(eq(users.id, user.id));
-  assert.equal((await (await http('/users/me', { headers: bearer(access) })).json()).role, 'ADMIN');
-  assert.equal((await post('reset-password', undefined, { ...csrf, ...bearer(access) })).status, 403);
+  assert.equal((await http('/users/me', { headers: bearer(access) })).status, 401);
+  const admin = await signIn(user.email);
+  assert.equal((await (await http('/users/me', { headers: bearer(admin.access) })).json()).role, 'ADMIN');
+  assert.equal((await post('reset-password', undefined, { ...csrf, ...bearer(admin.access) })).status, 403);
   const end = new Date(Date.now() + 60_000);
   await db.insert(subscriptions).values({ userId: user.id, planCode: 'PREMIUM', startsAt: new Date(+end - 120_000), endsAt: end, scheduledEndsAt: end });
-  assert.equal((await (await http('/users/me', { headers: bearer(access) })).json()).plan, 'PREMIUM');
+  assert.equal((await (await http('/users/me', { headers: bearer(admin.access) })).json()).plan, 'PREMIUM');
+  await db.update(users).set({ roleCode: 'USER' }).where(eq(users.id, user.id));
 });
 
 test('refresh restores a session, has one concurrent winner and preserves the original expiry', async (t) => {
@@ -158,6 +169,137 @@ test('refresh restores a session, has one concurrent winner and preserves the or
   assert.deepEqual(await db.select().from(sessions).where(eq(sessions.userId, user.id)), []);
 });
 
+test('Free admission is atomic and failed sign-in leaves the active browser session alone', async t => {
+  const { http, post, refresh, signIn } = await setup(t);
+  const account = await createUser('free-cap');
+  const initial = await signIn(account.email);
+  assert.equal((await post('signin', { email: account.email, password: 'wrong password' })).status, 401);
+  assert.equal((await http('/users/me', { headers: bearer(initial.access) })).status, 200);
+  const contenders = await Promise.all([signIn(account.email), signIn(account.email)]);
+  const statuses = await Promise.all(contenders.map(async item => (await http('/users/me', { headers: bearer(item.access) })).status));
+  assert.deepEqual(statuses.sort(), [200, 401]);
+  assert.equal((await refresh(initial.cookie)).status, 401);
+  const rows = await db.select().from(sessions).where(eq(sessions.userId, account.id));
+  assert.equal(rows.filter(row => !row.revokedAt).length, 1);
+  assert.equal(rows.filter(row => row.revocationReason === 'SESSION_LIMIT').length, 2);
+});
+
+test('both paid tiers keep two sessions and a downgrade permanently keeps the newest one', async t => {
+  const { http, refresh, signIn, move } = await setup(t);
+  for (const plan of ['STANDARD', 'PREMIUM'] as const) {
+    const account = await createUser('cap-' + plan.toLowerCase());
+    await grantPaid(account.id, plan);
+    const first = await signIn(account.email);
+    move(1);
+    const second = await signIn(account.email);
+    move(1);
+    const third = await signIn(account.email);
+    assert.equal((await refresh(first.cookie)).status, 401);
+    assert.equal((await http('/users/me', { headers: bearer(second.access) })).status, 200);
+    assert.equal((await http('/users/me', { headers: bearer(third.access) })).status, 200);
+    await db.update(subscriptions).set({ endsAt: sql`statement_timestamp()`, terminationReason: 'Ended in test' })
+      .where(eq(subscriptions.userId, account.id));
+    const denied = await http('/users/me', { headers: bearer(second.access) });
+    assert.equal(denied.status, 401);
+    assert.equal((await denied.json()).error.code, 'SESSION_REVOKED');
+    const [row] = await db.select().from(sessions).where(eq(sessions.id, String(decodeJwt(second.access).sid)));
+    assert.equal(row?.revocationReason, 'PLAN_DOWNGRADE');
+    assert.equal((await (await http('/users/me', { headers: bearer(third.access) })).json()).plan, 'FREE');
+  }
+});
+
+test('simultaneous paid sign-ins leave exactly two usable session IDs', async t => {
+  const { http, signIn } = await setup(t);
+  const account = await createUser('paid-concurrent-cap');
+  await grantPaid(account.id);
+  const logins = await Promise.all(Array.from({ length: 4 }, () => signIn(account.email)));
+  const statuses = await Promise.all(logins.map(async item => (await http('/users/me', { headers: bearer(item.access) })).status));
+  assert.deepEqual(statuses.sort(), [200, 200, 401, 401]);
+  assert.equal(new Set(logins.map(item => decodeJwt(item.access).sid)).size, 4);
+});
+
+test('same-attempt refresh recovery reissues the current successor and leaves other attempts without credentials', async t => {
+  const { post, http, signIn, move } = await setup(t);
+  const user = await createUser('refresh-recovery');
+  const first = await signIn(user.email);
+  const sid = String(decodeJwt(first.access).sid);
+  const nonce = randomUUID();
+  const renew = (cookie: string, attempt: string = nonce, expected = sid) => post('refresh', undefined, {
+    ...csrf, Cookie: cookie, 'X-Snyper-Refresh-Attempt': attempt, 'X-Snyper-Expected-Session': expected,
+  });
+  const rotated = await sessionResponse(await renew(first.cookie));
+  const conflict = await renew(first.cookie, randomUUID());
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.headers.get('set-cookie'), null);
+  const recovered = await sessionResponse(await renew(first.cookie));
+  assert.equal(recovered.cookie, rotated.cookie);
+  assert.equal(decodeJwt(recovered.access).sid, sid);
+  assert.equal((await renew(rotated.cookie)).headers.get('set-cookie'), null);
+  assert.equal((await renew(rotated.cookie, randomUUID(), randomUUID())).status, 409);
+  move(1);
+  assert.equal((await renew(first.cookie)).status, 401);
+  assert.equal((await http('/users/me', { headers: bearer(recovered.access) })).status, 200);
+  assert.equal((await post('logout', undefined, { ...csrf, ...bearer(recovered.access), Cookie: rotated.cookie })).status, 204);
+  assert.equal((await renew(rotated.cookie)).status, 401);
+});
+
+test('legacy session rows and existing access and refresh tokens continue without a backfill', async t => {
+  const { http, refresh, clock } = await setup(t);
+  const user = await createUser('legacy-browser-session');
+  const sid = randomUUID();
+  const token = createOpaqueToken();
+  const createdAt = clock();
+  await db.insert(sessions).values({
+    id: sid, userId: user.id, refreshHash: opaqueTokenHash(token), createdAt, expiresAt: new Date(+createdAt + 86_400_000),
+  });
+  const access = await createAccessTokens(accessSecret, origin).issue({ userId: user.id, sessionId: sid }, createdAt);
+  assert.equal((await http('/users/me', { headers: bearer(access) })).status, 200);
+  const restored = await sessionResponse(await refresh('__Host-snyper_refresh=' + token));
+  assert.equal(decodeJwt(restored.access).sid, sid);
+  assert.notEqual(restored.cookie, '__Host-snyper_refresh=' + token);
+});
+
+test('switching accounts replaces only the browser session proved by its cookie', async t => {
+  const { http, post, refresh, signIn } = await setup(t);
+  const account = await createUser('browser-switch-old');
+  const next = await createUser('browser-switch-new');
+  await grantPaid(account.id);
+  const otherBrowser = await signIn(account.email);
+  const previous = await signIn(account.email);
+  const switched = await sessionResponse(await post('signin', { email: next.email, password }, { ...csrf, Cookie: previous.cookie }));
+  assert.notEqual(decodeJwt(previous.access).sid, decodeJwt(switched.access).sid);
+  assert.equal((await refresh(previous.cookie)).status, 401);
+  const oldLogout = await post('logout', undefined, { ...csrf, ...bearer(otherBrowser.access), Cookie: switched.cookie });
+  assert.equal(oldLogout.status, 204);
+  assert.equal(oldLogout.headers.get('set-cookie'), null);
+  assert.equal((await (await http('/users/me', { headers: bearer(switched.access) })).json()).id, next.id);
+});
+
+test('sensitive writes and revocation share the same account lock', async t => {
+  const { sessionService, signIn, refresh } = await setup(t);
+  const user = await createUser('guarded-write');
+  const active = await signIn(user.email);
+  const identity = { userId: user.id, sessionId: String(decodeJwt(active.access).sid) };
+  let markStarted!: () => void;
+  let allowCommit!: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  const commit = new Promise<void>(resolve => { allowCommit = resolve; });
+  const writer = db.transaction(async tx => {
+    await sessionService.protectWrite(identity)(tx);
+    markStarted();
+    await commit;
+    await tx.update(users).set({ fullName: 'Committed before revocation' }).where(eq(users.id, user.id));
+  });
+  await started;
+  const logout = sessionService.logout(identity);
+  allowCommit();
+  await Promise.all([writer, logout]);
+  assert.equal((await refresh(active.cookie)).status, 401);
+  await assert.rejects(db.transaction(sessionService.protectWrite(identity)), { code: 'SESSION_REVOKED' });
+  const [account] = await db.select({ fullName: users.fullName }).from(users).where(eq(users.id, user.id));
+  assert.equal(account?.fullName, 'Committed before revocation');
+});
+
 test('protected routes reject invalid JWT claims, mismatched sessions and suspended accounts', async (t) => {
   const { http, refresh, signIn, post, clock } = await setup(t);
   const owner = await createUser('owner');
@@ -188,10 +330,10 @@ test('protected routes reject invalid JWT claims, mismatched sessions and suspen
 test('logout revokes a stable session ID and logout-all revokes only the authenticated account', async (t) => {
   const { http, post, refresh, signIn } = await setup(t);
   const user = await createUser('logout');
+  await grantPaid(user.id);
   const other = await createUser('another');
   const first = await signIn(user.email);
   const second = await signIn(user.email);
-  const third = await signIn(user.email);
   const separate = await signIn(other.email);
   const rotated = await sessionResponse(await refresh(first.cookie));
   assert.equal((await post('logout', undefined, bearer(first.access))).status, 403);
@@ -202,6 +344,7 @@ test('logout revokes a stable session ID and logout-all revokes only the authent
   assert.equal((await refresh(rotated.cookie)).status, 401);
   assert.equal((await http('/users/me', { headers: bearer(rotated.access) })).status, 401);
   assert.equal((await http('/users/me', { headers: bearer(second.access) })).status, 200);
+  const third = await signIn(user.email);
 
   const logoutAll = await post('logout-all', undefined, { ...csrf, ...bearer(second.access) });
   assert.equal(logoutAll.status, 204);
@@ -276,6 +419,7 @@ async function waitForUserRowWaits(expected: number) {
 test('signed-in password reset uses the current account and revokes all of its sessions', async (t) => {
   const { post, http, signIn, refresh, recipients, sent, move } = await setup(t);
   const user = await createUser('settings-reset');
+  await grantPaid(user.id);
   const other = await createUser('other-settings-reset');
   const first = await signIn(user.email);
   const second = await signIn(user.email);
@@ -335,6 +479,7 @@ test('signed-in password reset uses the current account and revokes all of its s
 test('password reset revokes every session and a racing signin with the old password cannot create one', async (t) => {
   const { http, post, refresh, signIn, sent } = await setup(t);
   const user = await createUser('reset-race');
+  await grantPaid(user.id);
   const first = await signIn(user.email);
   const second = await signIn(user.email);
   assert.equal((await post('forgot-password', { email: user.email })).status, 202);

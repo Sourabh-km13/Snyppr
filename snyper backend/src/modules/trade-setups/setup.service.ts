@@ -18,6 +18,7 @@ import { analysisOverdueBefore, isLegacyScheduledAnalysis, readLastAnalysisFailu
 import { lockSetupPair, notifySetupPair, removeWaitForRelease } from './setup-wait.service.ts';
 import { readSetupStatus } from './setup-status.ts';
 
+import type { TransactionGuard } from '../auth/services/session.service.ts';
 import { findSetupCost, lockCreditAccount, readCredits, readCreditsInTx, spendCredits } from '../credits/credit.service.ts';
 
 export const openStates = ['WAITING', 'ACTIVE'] as const;
@@ -111,9 +112,10 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
     return unlocked ? status : { kind: 'LOCKED' as const, signalId, revision: status.revision };
   }
 
-  async function check(userId: string, symbol: string, requestId: string, adminAccess = false, expectedSignal?: string | null) {
+  async function check(userId: string, symbol: string, requestId: string, adminAccess = false, expectedSignal?: string | null, guard?: TransactionGuard) {
     return db.transaction(async tx => {
       await lockCreditAccount(tx, userId);
+      await guard?.(tx);
       const [receipt] = await tx.select().from(setupChecks).where(and(eq(setupChecks.userId, userId), eq(setupChecks.requestId, requestId)));
       const included = await access(tx, userId, adminAccess);
       if (receipt) {
@@ -190,7 +192,7 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
     return { items: rows.slice(0, 25).map(setup => ({ ...summary(setup), canOpen: included || unlocks.some(unlock => unlock.id === setup.id) })), hasMore: rows.length > 25 };
   }
 
-  async function publish(userId: string, body: Record<string, unknown>) {
+  async function publish(userId: string, body: Record<string, unknown>, guard?: TransactionGuard) {
     const input = readPublication(body);
     const { id, direction, symbol, deadline, adminAnalysis, analysisInterval, invalidationNote } = input;
     const hash = payloadHash({ direction, symbol, deadline, adminAnalysis, levels: setupPriceFields.map(field => units(input[field]).toString()),
@@ -206,6 +208,7 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
     const [tickSize, trade] = await Promise.all([marketTick(symbol), marketTrade?.(symbol)]);
     validateSetupTick(input, tickSize);
     return db.transaction(async tx => {
+      await guard?.(tx);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${id}))`);
       const [existing] = await tx.select().from(tradeSetups).where(eq(tradeSetups.id, id));
       if (existing) return replay(existing);
@@ -249,7 +252,7 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
     };
   }
 
-  async function manage(userId: string, id: string, action: unknown, value: unknown, requestId: string, expectedVersion: number): Promise<ManagementResult> {
+  async function manage(userId: string, id: string, action: unknown, value: unknown, requestId: string, expectedVersion: number, guard?: TransactionGuard): Promise<ManagementResult> {
     if (action !== 'deadline' && action !== 'cancel' && action !== 'close' && action !== 'release' && action !== 'retry_analysis') {
       throw fail(400, 'ACTION', 'Choose a supported setup action.');
     }
@@ -260,6 +263,7 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
     }
     const hash = payloadHash({ id, action, reason: action === 'close' ? reason : null, deadline, expectedVersion });
     return db.transaction(async tx => {
+      await guard?.(tx);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${requestId}))`);
       const [receipt] = await tx.select().from(setupActions).where(eq(setupActions.id, requestId));
       if (receipt) {

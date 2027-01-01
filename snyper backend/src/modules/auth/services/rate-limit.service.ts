@@ -13,7 +13,8 @@ export function lockOtpScope(tx: Transaction, secret: Buffer, purpose: OtpPurpos
 
 export function lockSigninScope(tx: Transaction, secret: Buffer, email: string, ip: string) {
   return lockRateScope(tx, {
-    emailKey: scopeHash(secret, 'signin-email-ip', JSON.stringify([email, ip])),
+    emailKey: scopeHash(secret, 'signin-email', email),
+    legacyEmailKey: scopeHash(secret, 'signin-email-ip', JSON.stringify([email, ip])),
     ipKey: scopeHash(secret, 'signin-ip', ip),
   });
 }
@@ -31,7 +32,7 @@ async function checkLimit(tx: Transaction, scope: RateScope, kind: RateKind, now
   const since = new Date(now.getTime() - otpWindowMs);
   const rows = await listRateEvents(tx, scope, kind, since);
 
-  const emailEvents = rows.filter((row) => row.scopeKey === scope.emailKey);
+  const emailEvents = rows.filter((row) => row.scopeKey === scope.emailKey || row.scopeKey === scope.legacyEmailKey);
   const ipEvents = rows.filter((row) => row.scopeKey === scope.ipKey);
   const nextEmail = emailEvents.at(-options.emailCap);
   const nextIp = ipEvents.at(-options.ipCap);

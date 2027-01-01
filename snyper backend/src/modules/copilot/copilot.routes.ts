@@ -111,7 +111,8 @@ export function createCopilotRouter(db: Database, sessions: SessionService, conf
       const { email, amount, requestKey } = form.data;
       const [account] = await db.select({ id: users.id }).from(users).where(eq(users.email, email.toLowerCase()));
       if (!account) throw new AuthError(404, 'COPILOT_GRANT_ACCOUNT', 'No account matches that email address.');
-      res.status(201).json(await grantCredits(db, account.id, res.locals.auth.userId, amount, requestKey));
+      res.status(201).json(await grantCredits(db, account.id, res.locals.auth.userId, amount, requestKey,
+        sessions.protectWrite(res.locals.auth, true)));
     });
     router.get('/admin/review', requireAdmin, async (_req, res) => { res.json(await reviewOverview(db)); });
     router.get('/admin/review/:reportId', requireAdmin, async (req, res) => {

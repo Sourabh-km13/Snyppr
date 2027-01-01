@@ -16,3 +16,10 @@ export async function findFeatureAccess(db: Database | Transaction, userId: stri
       allowAdminOverride ? or(eq(users.roleCode, 'ADMIN'), enabled) : enabled));
   return access;
 }
+
+export async function sessionFeatureAccess(db: Database, plan: string, featureKey: string, adminOverride: boolean) {
+  const [access] = await db.select({ key: features.key }).from(features)
+    .leftJoin(planFeatures, and(eq(planFeatures.planCode, plan), eq(planFeatures.featureKey, features.key)))
+    .where(and(eq(features.key, featureKey), adminOverride ? undefined : eq(planFeatures.enabled, true)));
+  return access;
+}

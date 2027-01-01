@@ -136,6 +136,6 @@ test('the locally provisioned admin signs in with email and password and retains
   assert.equal((await fetch(`${signin}/admin`, { method: 'POST' })).status, 404);
   const resumed = await service.refresh(refreshToken);
   now += 30 * 60_000;
-  await assert.rejects(service.refresh(resumed.refreshToken), { code: 'INVALID_SESSION' });
+  await assert.rejects(service.refresh(resumed.refreshToken), { code: 'SESSION_EXPIRED' });
   assert.equal((await request('/admin/users', resumed.accessToken)).status, 401);
 });

@@ -45,6 +45,26 @@ async page => {
   await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
   await page.getByRole('link', { name: 'Forgot password?' }).click();
   await page.getByRole('heading', { name: 'Forgot your password?' }).waitFor();
+  check(await portraits.getAttribute('data-test-portraits') === 'initial', 'Forgot password should keep the same portraits mounted');
+  check(await page.locator('.auth-terrain').count() === 0, 'Forgot password should use the portrait layout');
+  await page.setViewportSize({ width: 834, height: 1112 });
+  check((await page.locator('.auth-panel').boundingBox())?.width === 417, 'Tablet recovery should use the split portrait layout');
+  await page.setViewportSize({ width: 390, height: 844 });
+  check(await portraits.evaluate(element => Number(getComputedStyle(element).opacity) < 0.25), 'Recovery portraits should fade behind the mobile form');
+  check(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), 'Recovery form overflows on mobile');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('link', { name: 'Back to Sign In' }).click();
+  await page.getByRole('link', { name: 'Create account' }).click();
+  const signupRequest = '**/api/v1/auth/signup';
+  await page.route(signupRequest, route => route.fulfill({ status: 202, json: { message: 'Request received.' } }));
+  try {
+    await page.getByLabel('Email address').fill('layout@example.test');
+    await page.getByRole('button', { name: 'Send verification code' }).click();
+    await page.getByRole('heading', { name: 'Signup request received' }).waitFor();
+  } finally {
+    await page.unroute(signupRequest);
+  }
   const terrain = page.locator('.auth-terrain');
   await terrain.locator('canvas[data-visible="true"]').waitFor();
 

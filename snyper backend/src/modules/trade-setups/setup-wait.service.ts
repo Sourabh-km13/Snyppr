@@ -1,3 +1,4 @@
+import type { TransactionGuard } from '../auth/services/session.service.ts';
 import { ChatGroq } from '@langchain/groq';
 import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -58,7 +59,7 @@ export function createWaitService(db: Database, write: WaitWriter = writeWaitSum
     return row ?? null;
   }
 
-  async function prepare(symbol: string, body: Record<string, unknown>) {
+  async function prepare(symbol: string, body: Record<string, unknown>, guard?: TransactionGuard) {
     const parsed = inputSchema.safeParse(body);
     if (!parsed.success) throw fail(400, 'INVALID_WAIT', 'Enter private notes and up to four valid price zones.');
     const id = readId(parsed.data.requestId);
@@ -88,6 +89,7 @@ export function createWaitService(db: Database, write: WaitWriter = writeWaitSum
       throw fail(503, 'SETUP_ANALYSIS_UNAVAILABLE', 'The AI returned an unusable Wait summary. Try again.');
     }
     return db.transaction(async tx => {
+      await guard?.(tx);
       await lockSetupPair(tx, symbol);
       const [current] = await tx.select().from(setupWaitCalls).where(eq(setupWaitCalls.symbol, symbol));
       const previous = findReplay(current?.draft) ?? findReplay(current?.published);
@@ -102,9 +104,10 @@ export function createWaitService(db: Database, write: WaitWriter = writeWaitSum
     });
   }
 
-  async function manage(symbol: string, id: string, action: unknown) {
+  async function manage(symbol: string, id: string, action: unknown, guard?: TransactionGuard) {
     if (action !== 'publish' && action !== 'discard' && action !== 'clear') throw fail(400, 'ACTION', 'Choose a supported Wait action.');
     return db.transaction(async tx => {
+      await guard?.(tx);
       await lockSetupPair(tx, symbol);
       const [row] = await tx.select().from(setupWaitCalls).where(eq(setupWaitCalls.symbol, symbol));
       if (action === 'publish' && row?.published?.id === id) return row;

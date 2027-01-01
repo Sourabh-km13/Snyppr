@@ -1,5 +1,5 @@
 import { errors, jwtVerify, SignJWT } from 'jose';
-import { invalidSession } from '../auth.errors.ts';
+import { expiredAccessToken, invalidSession } from '../auth.errors.ts';
 
 export const accessLifetimeSeconds = 15 * 60;
 const algorithm = 'HS256';
@@ -34,6 +34,8 @@ export function createAccessTokens(secret: Uint8Array, issuer: string) {
       }
       return { userId: payload.sub, sessionId: payload.sid };
     } catch (error) {
+      if (error instanceof errors.JWTExpired && typeof error.payload.sub === 'string' && uuidPattern.test(error.payload.sub)
+        && typeof error.payload.sid === 'string' && uuidPattern.test(error.payload.sid)) throw expiredAccessToken();
       if (error instanceof errors.JOSEError) throw invalidSession();
       throw error;
     }

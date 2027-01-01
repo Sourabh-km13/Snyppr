@@ -1,6 +1,6 @@
 import { Activity, lazy, Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, CalendarDays, CandlestickChart, UsersRound } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, CandlestickChart, Monitor, UsersRound } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { authenticatedRequest, useAuthStore } from '../../state/useAuthStore';
 import { getCopilotBootstrap } from '../../api/copilot';
@@ -9,6 +9,7 @@ import { AnimatedContent } from '@/components/motion/AnimatedContent';
 import { AnimatedTabs } from '@/components/motion/AnimatedTabs';
 import { ConsultationError, ConsultationSkeleton } from '../consultations/ConsultationUI';
 import { AdminAccounts } from './AdminAccounts';
+import { AdminSessions } from './AdminSessions';
 import { accountFreshness } from './admin-accounts-api';
 import { CopilotReview } from './CopilotReview';
 import './admin-dashboard.css';
@@ -18,6 +19,7 @@ const AccountCharts = lazy(() => import('./AccountCharts'));
 const adminViews = [
   { value: 'users', label: 'Users', to: '/admin', icon: <UsersRound size={18} /> },
   { value: 'consultations', label: 'Consultations', to: '/admin?view=consultations', icon: <CalendarDays size={18} /> },
+  { value: 'sessions', label: 'Sessions', to: '/admin?view=sessions', icon: <Monitor size={18} /> },
 ];
 type Metrics = { users: { total: number; active: number; suspended: number }; subscriptions: Record<string, number> };
 
@@ -41,23 +43,27 @@ export default function AdminPage() {
   const copilot = useQuery({ queryKey: ['admin', accountId, 'copilot-availability'], enabled: Boolean(accountId),
     retry: false, queryFn: ({ signal }) => getCopilotBootstrap(signal) });
   const showConsultations = !canManageUsers || search.get('view') === 'consultations';
-  const [navigation, setNavigation] = useState({ showConsultations, visited: showConsultations, revision: 0 });
-  if (navigation.showConsultations !== showConsultations) {
-    setNavigation({ showConsultations, visited: navigation.visited || showConsultations, revision: navigation.revision + 1 });
+  const view = showConsultations ? 'consultations' : search.get('view') === 'sessions' ? 'sessions' : 'users';
+  const [navigation, setNavigation] = useState({ view, visited: showConsultations, revision: 0 });
+  if (navigation.view !== view) {
+    setNavigation({ view, visited: navigation.visited || showConsultations, revision: navigation.revision + 1 });
   }
   if (!accountId) return null;
   return <div className="admin-dashboard">
     <header className="admin-dashboard-toolbar">
       {canManageUsers && <AnimatedTabs kind="navigation" label="Administration views" className="admin-dashboard-views"
-        value={showConsultations ? 'consultations' : 'users'} items={adminViews} />}
+        value={view} items={adminViews} />}
       <Button asChild variant="outline" className="min-h-11 px-4"><Link to="/admin/charts"><CandlestickChart aria-hidden="true" /> Admin Charts <ArrowUpRight aria-hidden="true" /></Link></Button>
     </header>
     <div className="admin-dashboard-content">
-      {canManageUsers && <Activity mode={showConsultations ? 'hidden' : 'visible'} key={`users-${accountId}`}>
+      {canManageUsers && <Activity mode={view === 'users' ? 'visible' : 'hidden'} key={`users-${accountId}`}>
         <AnimatedContent className="admin-dashboard-view" transitionKey={navigation.revision}>
           <AccountOverview userId={accountId} /><AdminAccounts userId={accountId} />
         </AnimatedContent>
       </Activity>}
+      {canManageUsers && view === 'sessions' && <AnimatedContent className="admin-dashboard-view" transitionKey={navigation.revision}>
+        <AdminSessions userId={accountId} />
+      </AnimatedContent>}
       {navigation.visited && <Activity mode={showConsultations ? 'visible' : 'hidden'} key={`consultations-${accountId}`}>
         <Suspense fallback={<ConsultationSkeleton label="Loading consultation workspace" />}>
           <AnimatedContent className="admin-dashboard-view" transitionKey={navigation.revision} animateOnMount>
@@ -65,7 +71,7 @@ export default function AdminPage() {
           </AnimatedContent>
         </Suspense>
       </Activity>}
-      {copilot.data?.chatEnabled && <CopilotReview userId={accountId} />}
+      {view !== 'sessions' && copilot.data?.chatEnabled && <CopilotReview userId={accountId} />}
     </div>
   </div>;
 }
