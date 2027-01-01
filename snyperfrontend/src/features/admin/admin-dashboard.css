@@ -1,9 +1,9 @@
+:root[data-theme='neo-dark'] .trading-workspace:has(.admin-dashboard) { background-color: #010101; }
 .admin-dashboard { padding: clamp(12px, 3vw, 36px) 0 40px; display: grid; gap: 20px; min-width: 0; }
 .admin-dashboard-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
 .admin-dashboard-content { display: grid; gap: 16px; min-width: 0; container-type: inline-size; }
 .admin-dashboard-view { display: grid; gap: 16px; min-width: 0; }
 .admin-dashboard-content .consult-admin { margin: 0; padding: 0; max-width: none; width: 100%; }
-.admin-dashboard-content .consult-page-heading h2 { font-size: 1.35rem; font-weight: 650; letter-spacing: -.02em; }
 .admin-dashboard-views { gap: 8px; }
 .admin-dashboard-views .motion-tab { border-color: var(--desk-border); border-radius: 10px; background: var(--desk-panel); }
 .admin-dashboard-views .motion-tab-indicator { inset: -1px; border: 1px solid var(--desk-purple); }

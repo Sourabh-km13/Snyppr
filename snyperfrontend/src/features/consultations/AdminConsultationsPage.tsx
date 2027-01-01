@@ -166,9 +166,6 @@ export default function AdminConsultationsPage() {
   }
 
   return <div className="consult-page consult-admin">
-    <header className="consult-page-heading">
-      <h2 id="consult-page-heading" tabIndex={-1}>Consultations</h2>
-    </header>
     {summary.isError && <ConsultationError error={summary.error} retrying={summary.isFetching} retry={() => { void summary.refetch(); }} />}
     <div className="consult-admin-workspace">
       <div className="consult-admin-queue-column">
@@ -177,7 +174,7 @@ export default function AdminConsultationsPage() {
         items={sectionKeys.map(value => ({ value, label: sections[value],
           count: summary.data ? <AnimatedNumber value={summary.data.counts[value]} animateOnMount /> : '—' }))}>
       <section className="consult-panel consult-queue" aria-labelledby="consult-queue-heading">
-        <div className="consult-queue-header"><h2 id="consult-queue-heading">{sections[section]}</h2>
+        <div className="consult-queue-header"><h2 id="consult-queue-heading" tabIndex={-1}>{sections[section]}</h2>
           {section === 'awaiting' && <p className="consult-secondary">Record the outcome after checking with the host.</p>}
           <form className="consult-filters" data-fixed-order={fixedOrder} onSubmit={filter}>
             <label>Search<input type="search" name="search" maxLength={120} placeholder="Name or email" /></label>
@@ -229,7 +226,7 @@ export default function AdminConsultationsPage() {
       <ConsultationCalendar account={account} zone={zone} open={openDetail} />
     </div>
     <WorkspaceDialog className="consult-dialog" open={dialogOpen} onOpenChange={setDialogOpen} busy={save.isPending}
-      returnFocus={returnFocus} fallbackFocus={() => document.getElementById('consult-page-heading')}>
+      returnFocus={returnFocus} fallbackFocus={() => document.getElementById('consult-queue-heading')}>
       {overlay && ('id' in overlay
         ? <AdminDetails account={account} id={overlay.id} zone={zone} open={dialogOpen} act={(record, decision) => act(record, decision)} />
         : summary.data ? <ConsultationAction key={`${overlay.record.id}:${overlay.decision}`} account={account} record={overlay.record}
