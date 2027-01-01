@@ -36,10 +36,10 @@ const NewsPage = lazy(() => import('../../features/news/NewsPage'));
 const CopilotOnboardingPage = lazy(() => import('../../features/ai-copilot/onboarding/CopilotOnboardingPage'));
 
 const PageLoader = () => (
-  <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-[var(--bg-base)]/60 backdrop-blur-sm">
+  <div role="status" className="fixed inset-0 z-[9998] flex items-center justify-center bg-[var(--bg-base)]/60 backdrop-blur-sm">
     <div className="flex flex-col items-center gap-4">
-      <div className="w-12 h-12 rounded-full border-[3px] border-[var(--brand-primary)]/20 border-t-[var(--brand-primary)] animate-spin shadow-[0_0_20px_var(--brand-primary)]" />
-      <p className="text-xs font-semibold text-[var(--text-muted)] tracking-widest uppercase animate-pulse">Loading...</p>
+      <div aria-hidden="true" className="w-12 h-12 rounded-full border-[3px] border-[var(--brand-primary)]/20 border-t-[var(--brand-primary)] motion-safe:animate-spin shadow-[0_0_20px_var(--brand-primary)]" />
+      <p className="text-xs font-semibold text-[var(--text-muted)] tracking-widest uppercase motion-safe:animate-pulse">Loading...</p>
     </div>
   </div>
 );
@@ -172,7 +172,7 @@ const router = createBrowserRouter([
       // Public Routes
       {
         path: '/',
-        element: <Suspense fallback={<PageLoader />}><LandingPage /></Suspense>,
+        element: <Suspense fallback={<PageLoader />}><LandingPage fallback={<PageLoader />} /></Suspense>,
       },
       {
         element: <Suspense fallback={<PageLoader />}><AuthLayout /></Suspense>,

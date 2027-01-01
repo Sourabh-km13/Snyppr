@@ -19,7 +19,9 @@ function subscribeToConnection(listener: () => void) {
 
 const isOnline = () => navigator.onLine;
 
-export function AppErrorScreen({ error, onRetry }: { error: unknown; onRetry: () => void | Promise<void> }) {
+export function AppErrorScreen({ error, onRetry, description }: {
+  error?: unknown; onRetry: () => void | Promise<void>; description?: string;
+}) {
   const online = useSyncExternalStore(subscribeToConnection, isOnline);
   const [retrying, setRetrying] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -64,7 +66,7 @@ export function AppErrorScreen({ error, onRetry }: { error: unknown; onRetry: ()
           Something went wrong
         </h1>
         <p id="app-error-description" aria-live="polite" className="mt-2 text-base text-muted-foreground">
-          {online ? "We couldn't load this page. Please try again." : 'You’re offline. Check your internet connection and try again.'}
+          {online ? description ?? "We couldn't load this page. Please try again." : 'You’re offline. Check your internet connection and try again.'}
         </p>
         <div className="mx-auto mt-7 flex max-w-xs flex-col justify-center gap-3 min-[380px]:flex-row">
           <Button type="button" className="min-h-11 px-4 text-sm" loading={retrying} loadingText="Trying again…" disabled={!online} onClick={() => void retry()}>

@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { lazy, Suspense, useEffect, useRef, useState, useId } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useId, type ReactNode } from 'react';
 import { ArrowRight, Menu, X, Check, UserRound } from 'lucide-react';
 import { Button } from '@/components/workspace-ui/button';
 import { ThemeToggle } from '../../components/ui/ThemeToggle';
@@ -12,7 +12,8 @@ const LandingChatbot = lazy(() => import('../../components/chatbot/LandingChatbo
 import { SignalLoom } from './loom/SignalLoom';
 import { FeatureShowcase } from './showcase/FeatureShowcase';
 import { LoomTicker } from './loom/LoomTicker';
-import { useAuthStore } from '../../state/useAuthStore';
+import { restoreSession, useAuthStore } from '../../state/useAuthStore';
+import { AppErrorScreen } from '../../app/errors/AppErrorScreen';
 import { useUIStore } from '../../state/useUIStore';
 import { Logo } from '../../components/ui/Logo';
 import SEO from '../../components/seo/SEO';
@@ -33,7 +34,7 @@ function FAQRow({ question, answer }: { question: string; answer: string }) {
 }
 
 function PricingSection() {
-  const { currentUser, restoring } = useAuthStore();
+  const currentUser = useAuthStore(state => state.currentUser);
 
   return (
     <section id="pricing" className="home-section" aria-labelledby="pricing-title">
@@ -63,13 +64,11 @@ function PricingSection() {
               </header>
               <p className="plan-rate"><strong className="plan-price">{plan.price}</strong> <span>{plan.period}</span></p>
               <div className="plan-action">
-                {restoring ? <Button variant="outline" disabled className="plan-button w-full">Checking account…</Button> : (
-                  <Button asChild variant={code === 'STANDARD' ? 'default' : 'outline'} className="plan-button w-full">
-                    <Link to={action.to}>
-                      {action.label}<ArrowRight className="action-arrow" aria-hidden="true" />
-                    </Link>
-                  </Button>
-                )}
+                <Button asChild variant={code === 'STANDARD' ? 'default' : 'outline'} className="plan-button w-full">
+                  <Link to={action.to}>
+                    {action.label}<ArrowRight className="action-arrow" aria-hidden="true" />
+                  </Link>
+                </Button>
               </div>
               <ul aria-label={plan.name + ' benefits'}>
                 <li><Check size={16} aria-hidden="true" /><strong>{plan.credits}</strong></li>
@@ -84,15 +83,22 @@ function PricingSection() {
   );
 }
 
-export default function LandingPage() {
+export default function LandingPage({ fallback }: { fallback: ReactNode }) {
+  const restoring = useAuthStore(state => state.restoring);
+  const restoreError = useAuthStore(state => state.restoreError);
+  if (restoring) return fallback;
+  if (restoreError) return <AppErrorScreen description={restoreError} onRetry={restoreSession} />;
+  return <LandingContent />;
+}
+
+function LandingContent() {
   const { hash } = useLocation();
   const { theme } = useUIStore();
   const missionRef = useRef<HTMLElement>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const signedIn = useAuthStore(state => state.currentUser !== null);
   const admin = useAuthStore(state => state.currentUser?.adminAccess);
-  const restoring = useAuthStore(state => state.restoring);
-  const showGuestActions = !restoring && !signedIn;
+  const showGuestActions = !signedIn;
 
   useEffect(() => {
     if (hash === '#help' || hash === '#pricing') {

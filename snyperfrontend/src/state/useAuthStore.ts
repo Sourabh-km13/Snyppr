@@ -33,6 +33,7 @@ interface AuthState {
 let refreshing: Promise<string> | undefined;
 let restoring: Promise<void> | undefined;
 let signingOut: Promise<void> | undefined;
+const sessionRestoreTimeoutMs = 10_000;
 
 export const useAuthStore = create<AuthState>((set) => ({
   currentUser: null, accessToken: null, restoring: true, restoreError: null, isLoading: false, authError: null,
@@ -76,9 +77,10 @@ export const useAuthStore = create<AuthState>((set) => ({
   clearError: () => set({ authError: null }),
 }));
 
-function refresh(validate?: (token: string) => void) {
+function refresh(validate?: (token: string) => void, signal?: AbortSignal) {
   const previous = useAuthStore.getState().accessToken;
-  refreshing ??= post<{ accessToken: string }>('/auth/refresh').then(({ accessToken }) => {
+  refreshing ??= request<{ accessToken: string }>('/auth/refresh', { method: 'POST', signal }).then(({ accessToken }) => {
+    if (typeof accessToken !== 'string' || !accessToken) throw new Error('The session response was unavailable. Try again.');
     validate?.(accessToken);
     useAuthStore.setState({ accessToken });
     return accessToken;
@@ -92,7 +94,7 @@ function refresh(validate?: (token: string) => void) {
   return refreshing;
 }
 
-export async function authenticatedRequest<T>(path: string, init?: RequestInit, acceptsToken?: (token: string) => boolean): Promise<T> {
+export async function authenticatedRequest<T>(path: string, init?: RequestInit, acceptsToken?: (token: string) => boolean, refreshSignal?: AbortSignal): Promise<T> {
   const token = useAuthStore.getState().accessToken;
   if (signingOut) throw new Error('Signing out.');
   function checkScope(accessToken: string) {
@@ -107,18 +109,21 @@ export async function authenticatedRequest<T>(path: string, init?: RequestInit, 
     return result;
   }
   try {
-    return await send(token ?? await refresh(acceptsToken ? checkScope : undefined));
+    return await send(token ?? await refresh(acceptsToken ? checkScope : undefined, refreshSignal));
   } catch (error) {
     if (!token || signingOut || !(error instanceof ApiError) || error.status !== 401) throw error;
     const latest = useAuthStore.getState().accessToken;
     if (!latest) throw error;
     if (acceptsToken) checkScope(latest);
-    return send(latest !== token ? latest : await refresh(acceptsToken ? checkScope : undefined));
+    return send(latest !== token ? latest : await refresh(acceptsToken ? checkScope : undefined, refreshSignal));
   }
 }
 
-export async function loadAccount() {
-  const { fullName, plan, ...account } = await authenticatedRequest<Account>('/users/me');
+export async function loadAccount(signal?: AbortSignal) {
+  const { fullName, plan, ...account } = await authenticatedRequest<Account>('/users/me', { signal }, undefined, signal);
+  if (typeof account.id !== 'string' || !account.id || typeof account.email !== 'string' || !account.email) {
+    throw new Error('The account response was unavailable. Try again.');
+  }
   const currentUser = { ...account, name: fullName, subscriptionTier: plan };
   if (!signingOut && useAuthStore.getState().accessToken) useAuthStore.setState({ currentUser });
   return currentUser;
@@ -140,9 +145,16 @@ export function clearSessionAfterPasswordReset(email: string) {
 export function restoreSession() {
   if (restoring) return restoring;
   useAuthStore.setState({ restoring: true, restoreError: null });
-  restoring = loadAccount().then(() => undefined).catch((error: Error) => {
-    if (!(error instanceof ApiError) || error.status !== 401) useAuthStore.setState({ restoreError: error.message });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), sessionRestoreTimeoutMs);
+  restoring = loadAccount(controller.signal).then(() => undefined).catch((error: Error) => {
+    if (controller.signal.aborted) {
+      useAuthStore.setState({ restoreError: 'Checking your session took too long. Please try again.' });
+    } else if (!(error instanceof ApiError) || error.status !== 401) {
+      useAuthStore.setState({ restoreError: 'We couldn’t check your session. Please try again.' });
+    }
   }).finally(() => {
+    clearTimeout(timeout);
     useAuthStore.setState({ restoring: false });
     restoring = undefined;
   });
