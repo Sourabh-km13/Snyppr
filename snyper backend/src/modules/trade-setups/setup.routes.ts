@@ -10,7 +10,7 @@ import { createSetupService } from './setup.service.ts';
 import { fail, readId, readSymbol } from './setup-terms.ts';
 import { readLatestMarketTrade, readMarketTick } from './setup-market.service.ts';
 import { createWaitService } from './setup-wait.service.ts';
-import { readSetupStatus, type createSetupStatusFeed } from './setup-status.ts';
+import { readPerformanceRevision, readSetupStatus, type createSetupStatusFeed } from './setup-status.ts';
 
 import { createTelegramLinkService } from './setup-telegram.service.ts';
 import type { TelegramConfig } from './setup-telegram.config.ts';
@@ -51,6 +51,25 @@ export function createSetupRouter(db: Database, sessions: SessionService, telegr
         }
         const visible = await service.signalStatus(userId, status);
         if (!controller.signal.aborted) res.json(visible);
+      }
+    } finally { res.off('close', disconnected); }
+  });
+  router.get('/performance/watch', async (req, res) => {
+    const after = req.query.after;
+    const { adminAccess } = res.locals.auth;
+    const controller = new AbortController();
+    const disconnected = () => controller.abort();
+    res.once('close', disconnected);
+    try {
+      const snapshot = typeof after === 'string' && statusFeed
+        ? await statusFeed.waitPerformance(after, adminAccess, controller.signal)
+        : { revision: await readPerformanceRevision(db, adminAccess) };
+      if (!controller.signal.aborted) {
+        if (typeof after === 'string' && statusFeed) {
+          const token = req.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]+)$/i)?.[1];
+          await sessions.authenticate(token);
+        }
+        if (!controller.signal.aborted) res.json(snapshot);
       }
     } finally { res.off('close', disconnected); }
   });

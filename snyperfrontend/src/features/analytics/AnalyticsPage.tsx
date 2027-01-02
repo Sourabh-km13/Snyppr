@@ -2,11 +2,21 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight, ChevronDown } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/workspace-ui/button';
+import { useAuthStore } from '@/state/useAuthStore';
 import { CoinMark } from '../charts/InstrumentControls';
 import { findMarket } from '../charts/market-domain';
 import { setupRequest } from '../charts/setup-api';
 
-type Counts = { symbol: string; direction: 'LONG' | 'SHORT'; closed: number; entered: number; targetHits: number; stopped: number };
+type Counts = {
+  symbol: string;
+  direction: 'LONG' | 'SHORT';
+  closed: number;
+  running: number;
+  entered: number;
+  targetHits: number;
+  tp2Hits: number;
+  stopped: number;
+};
 const periods = [['30d', '30 days'], ['90d', '90 days'], ['all', 'All time']] as const;
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
 const count = new Intl.NumberFormat();
@@ -18,17 +28,21 @@ function PairBadge({ symbol }: { symbol: string }) {
 }
 
 export function PerformanceAnalytics() {
+  const userId = useAuthStore(state => state.currentUser?.id);
   const [params] = useSearchParams();
   const period = periods.find(([key]) => key === params.get('period'))?.[0] ?? 'all';
   const report = useQuery({
-    queryKey: ['performance-analytics', period],
+    queryKey: ['performance-analytics', userId, period],
     queryFn: ({ signal }) => setupRequest<Counts[]>('/analytics?period=' + period, undefined, signal),
   });
   const rows = report.data ?? [];
-  const total = (key: 'closed' | 'entered' | 'targetHits' | 'stopped') => rows.reduce((sum, row) => sum + row[key], 0);
+  const total = (key: 'closed' | 'running' | 'entered' | 'targetHits' | 'tp2Hits' | 'stopped') =>
+    rows.reduce((sum, row) => sum + (row[key] ?? 0), 0);
   const closed = total('closed');
+  const running = total('running');
   const entered = total('entered');
   const targetHits = total('targetHits');
+  const tp2Hits = total('tp2Hits');
   const stopped = total('stopped');
   const hitRate = entered ? targetHits / entered : null;
   const hitPct = hitRate !== null ? Math.min(100, Math.max(0, hitRate * 100)) : 0;
@@ -38,6 +52,7 @@ export function PerformanceAnalytics() {
     ['Closed setups', count.format(closed)],
     ['Entered', count.format(entered)],
     ['Reached TP1', count.format(targetHits)],
+    ['Reached TP2', count.format(tp2Hits)],
   ] as const;
 
   return <section aria-labelledby="analytics-title" className="results-panel results-outcomes-panel">
@@ -81,7 +96,9 @@ export function PerformanceAnalytics() {
                 </div>
                 <p className="results-distribution-legend">
                   <span><i className="results-dot-up" aria-hidden="true" />{count.format(targetHits)} reached TP1</span>
+                  <span><i className="results-dot-tp2" aria-hidden="true" />{count.format(tp2Hits)} reached TP2</span>
                   <span><i className="results-dot-down" aria-hidden="true" />{count.format(stopped)} stopped</span>
+                  {running > 0 && <span><i className="results-dot-running" aria-hidden="true" />{count.format(running)} running</span>}
                 </p>
               </div>
             ) : (
@@ -97,7 +114,7 @@ export function PerformanceAnalytics() {
             ))}
           </dl>
         </div>
-        <p className="results-method">Target hit rate measures the share of entered setups that reached TP1.</p>
+        <p className="results-method">Target hit rate measures entered setups that reached TP1 (including active TP1 hits). Setups that hit TP1 and later hit SL count as TP1 hits only.</p>
         {rows.length > 0 && (
           <details className="results-breakdown">
             <summary>
@@ -129,6 +146,7 @@ export function PerformanceAnalytics() {
                         ['Closed', count.format(row.closed)],
                         ['Entered', count.format(row.entered)],
                         ['Reached TP1', count.format(row.targetHits)],
+                        ['TP2', count.format(row.tp2Hits ?? 0)],
                         ['Stopped', count.format(row.stopped)],
                       ] as const).map(([label, value]) => (
                         <div key={label}><dt>{label}</dt><dd>{value}</dd></div>

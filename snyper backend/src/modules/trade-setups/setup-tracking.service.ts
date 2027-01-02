@@ -165,7 +165,9 @@ export async function reconcileSetup(
       const snapshot = { ...next, trackingReadyAt, trackingIssue, trackedThroughAt,
         version: current.version + (next.events.length !== current.events.length ? 1 : 0) };
       await tx.update(tradeSetups).set(snapshot).where(eq(tradeSetups.id, current.id));
-      if (current.releasedAt && next.state !== current.state) await notifySetupPair(tx, current.symbol);
+      if (current.releasedAt && (next.state !== current.state || next.events.length !== current.events.length)) {
+        await notifySetupPair(tx, current.symbol);
+      }
     }
   });
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { pino } from 'pino';
 import { tradeSetups } from '../src/db/schemas/trade-setups.schema.ts';
 import { setupAnalysisAttempts, setupAnalysisJobs } from '../src/db/schemas/setup-analysis.schema.ts';
@@ -13,7 +13,7 @@ import { startSetupAnalysis } from '../src/modules/trade-setups/setup-analysis.s
 import { prepareSetupContext } from '../src/modules/trade-setups/setup-analysis.graph.ts';
 import { updateFromTrades, reconcileSetup } from '../src/modules/trade-setups/setup-tracking.service.ts';
 import { createWaitService } from '../src/modules/trade-setups/setup-wait.service.ts';
-import { createSetupStatusFeed, readSetupStatus } from '../src/modules/trade-setups/setup-status.ts';
+import { createSetupStatusFeed, readPerformanceRevision, readSetupStatus } from '../src/modules/trade-setups/setup-status.ts';
 import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 import { developmentPaidEmails, seedDevelopmentPaidAccess } from '../src/db/seeds/development.seed.ts';
 
@@ -127,7 +127,7 @@ test('a free account pays once per actual unlock, paid checks are included and a
   const archive = await service.archive(other, 0);
   const report = await service.analytics('30d');
   assert.deepEqual(report.find(row => row.symbol === 'BTCUSDT'), {
-    symbol: 'BTCUSDT', direction: 'LONG', closed: 1, entered: 0, targetHits: 0, stopped: 0,
+    symbol: 'BTCUSDT', direction: 'LONG', closed: 1, running: 0, entered: 0, targetHits: 0, tp2Hits: 0, stopped: 0,
   });
   assert.equal(archive.items[0]?.canOpen, false);
   assert.equal('entryLow' in archive.items[0]!, false);
@@ -730,5 +730,98 @@ test('gold and silver setup drafts store the Futures venue and enforce the contr
     assert.equal(listed.venue, 'BINANCE');
     assert.equal(listed.marketType, 'FUTURES');
     assert.equal(listed.tickSize, '0.01000000');
+  }
+});
+
+test('performance shows active TP1 setups live, tracks TP2, excludes TP1_STOP from stopped counts, and notifies listeners', async () => {
+  const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.roleCode, 'ADMIN'));
+  assert.ok(admin);
+  const paid = await makeUser('perf-paid');
+  const unlocked = await makeUser('perf-unlocked');
+  const endsAt = new Date(Date.now() + 3600_000);
+  await db.insert(subscriptions).values({ userId: paid, planCode: 'PREMIUM', startsAt: new Date(Date.now() - 60_000), endsAt, scheduledEndsAt: endsAt });
+
+  const now = new Date();
+  await db.update(tradeSetups).set({ state: 'CANCELLED', closedAt: new Date(+now - 20_000) })
+    .where(and(inArray(tradeSetups.symbol, ['XAUUSDT', 'XAGUSDT']), isNull(tradeSetups.releasedAt)));
+  const [tp1Setup] = await db.insert(tradeSetups).values({
+    id: randomUUID(), publisherId: admin.id, symbol: 'XAUUSDT', direction: 'LONG',
+    entryLow: '100', entryHigh: '102', targetOne: '105', targetTwo: '110', stop: '95',
+    publishedAt: new Date(+now - 10_000), releasedAt: new Date(+now - 10_000),
+    state: 'ACTIVE', trackingReadyAt: now, trackedThroughAt: now, lastTradeId: 10, version: 2,
+    events: [{ kind: 'ENTRY', time: new Date(+now - 9000).toISOString(), price: '101', tradeId: 10 }],
+    explanation: { thesis: 'Active setup.', evidence: 'Evidence.', entry: 'Zone.', invalidation: 'Stop.' },
+  }).returning();
+  assert.ok(tp1Setup);
+
+  const beforeRev = await readPerformanceRevision(db, false);
+  const feed = createSetupStatusFeed(db, () => {});
+  await feed.start();
+  try {
+    const waiting = feed.waitPerformance(beforeRev, false, AbortSignal.timeout(3000));
+    await new Promise(resolve => setTimeout(resolve, 75));
+    await reconcileSetup(db, tp1Setup, [{ a: 11, T: +now, p: '105.00' }], {
+      now: () => +now + 100,
+      liveConnected: true,
+    });
+    const afterTp1 = await waiting;
+    assert.notEqual(afterTp1.revision, beforeRev);
+
+    const paidArchive = await service.archive(paid, 0);
+    const liveItem = paidArchive.items.find(item => item.id === tp1Setup.id);
+    assert.ok(liveItem, 'Active TP1 setup should appear in archive immediately');
+    assert.equal(liveItem.state, 'ACTIVE');
+    assert.equal(liveItem.closedAt, null);
+    assert.equal(liveItem.canOpen, false, 'Paid user without explicit unlock cannot open live setup');
+
+    await service.check(unlocked, 'XAUUSDT', randomUUID());
+    const unlockedArchive = await service.archive(unlocked, 0);
+    assert.equal(unlockedArchive.items.find(item => item.id === tp1Setup.id)?.canOpen, true);
+
+    const runningCounts = (await service.analytics('30d')).find(row => row.symbol === 'XAUUSDT' && row.direction === 'LONG');
+    assert.equal(runningCounts?.running, 1);
+    assert.equal(runningCounts?.targetHits, 1);
+    assert.equal(runningCounts?.tp2Hits, 0);
+    assert.equal(runningCounts?.stopped, 0);
+
+    // Same setup hits TP2
+    const [reloaded] = await db.select().from(tradeSetups).where(eq(tradeSetups.id, tp1Setup.id));
+    await reconcileSetup(db, reloaded!, [{ a: 12, T: +now + 200, p: '110.00' }], {
+      now: () => +now + 300,
+      liveConnected: true,
+    });
+    const tp2Counts = (await service.analytics('30d')).find(row => row.symbol === 'XAUUSDT' && row.direction === 'LONG');
+    assert.equal(tp2Counts?.running, 0);
+    assert.equal(tp2Counts?.closed, 1);
+    assert.equal(tp2Counts?.tp2Hits, 1);
+    assert.equal(tp2Counts?.targetHits, 1);
+    assert.equal(tp2Counts?.stopped, 0);
+
+    // TP1 -> SL should count as TP1 hit (not stopped) and hide STOP event from customer archive
+    const [tp1Stop] = await db.insert(tradeSetups).values({
+      id: randomUUID(), publisherId: admin.id, symbol: 'XAGUSDT', direction: 'LONG',
+      entryLow: '100', entryHigh: '102', targetOne: '105', targetTwo: '110', stop: '95',
+      publishedAt: new Date(+now - 10_000), releasedAt: new Date(+now - 10_000), closedAt: now,
+      state: 'TP1_STOP', trackingReadyAt: now, trackedThroughAt: now, lastTradeId: 30, version: 4,
+      events: [
+        { kind: 'ENTRY', time: new Date(+now - 9000).toISOString(), price: '101', tradeId: 20 },
+        { kind: 'TP1', time: new Date(+now - 5000).toISOString(), price: '105', tradeId: 25 },
+        { kind: 'STOP', time: now.toISOString(), price: '95', tradeId: 30 },
+      ],
+      explanation: { thesis: 'TP1 then SL.', evidence: 'Evidence.', entry: 'Zone.', invalidation: 'Stop.' },
+    }).returning();
+    assert.ok(tp1Stop);
+
+    const xagCustomerItem = (await service.archive(paid, 0)).items.find(item => item.id === tp1Stop.id);
+    assert.ok(xagCustomerItem);
+    assert.deepEqual(xagCustomerItem.events.map(e => e.kind), ['ENTRY', 'TP1']);
+    const xagAdminItem = (await service.archive(admin.id, 0, true)).items.find(item => item.id === tp1Stop.id);
+    assert.deepEqual(xagAdminItem?.events.map(e => e.kind), ['ENTRY', 'TP1', 'STOP']);
+    const xagCounts = (await service.analytics('30d')).find(row => row.symbol === 'XAGUSDT' && row.direction === 'LONG');
+    assert.deepEqual(xagCounts, {
+      symbol: 'XAGUSDT', direction: 'LONG', closed: 1, running: 0, entered: 1, targetHits: 1, tp2Hits: 0, stopped: 0,
+    });
+  } finally {
+    feed.stop();
   }
 });

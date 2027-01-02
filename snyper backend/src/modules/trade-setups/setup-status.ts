@@ -21,8 +21,24 @@ export async function readSetupStatus(db: Database | Transaction, symbol: string
   return { kind: 'NONE' as const, revision: 'none' };
 }
 
+export async function readPerformanceRevision(db: Database | Transaction, adminAccess = false) {
+  const scope = adminAccess ? sql`true` : sql`released_at is not null`;
+  const result = await db.execute<{ revision: string }>(sql`
+    select concat_ws(':',
+      count(*)::text,
+      coalesce(sum(version)::text, '0'),
+      coalesce(extract(epoch from max(closed_at))::text, '0'),
+      coalesce(extract(epoch from max(released_at))::text, '0')
+    ) as revision
+    from trade_setups
+    where ${scope} and (closed_at is not null or (state = 'ACTIVE' and events @> '[{"kind":"TP1"}]'::jsonb))
+  `);
+  return result.rows[0]?.revision ?? '0:0:0:0';
+}
+
 export function createSetupStatusFeed(db: Database, onError: () => void) {
   const events = new EventEmitter().setMaxListeners(0);
+  const performanceEvents = new EventEmitter().setMaxListeners(0);
   let stopped = false;
   let disconnect: (() => void) | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -34,7 +50,10 @@ export function createSetupStatusFeed(db: Database, onError: () => void) {
     connecting = db.$client.connect().then(async client => {
       if (stopped) { client.release(); return; }
       const message = (notification: { channel: string; payload?: string }) => {
-        if (notification.channel === 'setup_status' && notification.payload) events.emit(notification.payload);
+        if (notification.channel === 'setup_status' && notification.payload) {
+          events.emit(notification.payload);
+          performanceEvents.emit('change');
+        }
       };
       const lost = () => {
         if (!close()) return;
@@ -80,12 +99,35 @@ export function createSetupStatusFeed(db: Database, onError: () => void) {
     }
   }
 
+  async function waitPerformance(after: string, adminAccess: boolean, signal: AbortSignal) {
+    const controller = new AbortController();
+    const waiting = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(20_000)]);
+    let unsubscribe = () => {};
+    try {
+      const changed = new Promise<void>(resolve => {
+        const wake = () => resolve();
+        unsubscribe = () => { performanceEvents.off('change', wake); waiting.removeEventListener('abort', wake); };
+        performanceEvents.once('change', wake);
+        if (waiting.aborted) resolve();
+        else waiting.addEventListener('abort', wake, { once: true });
+      });
+      const current = await readPerformanceRevision(db, adminAccess);
+      if (current !== after || waiting.aborted) return { revision: current };
+      await changed;
+      return { revision: await readPerformanceRevision(db, adminAccess) };
+    } finally {
+      unsubscribe();
+      controller.abort();
+    }
+  }
+
   function stop() {
     stopped = true;
     clearTimeout(retry);
     disconnect?.();
     for (const symbol of events.eventNames()) events.emit(symbol);
+    performanceEvents.emit('change');
   }
 
-  return { start, stop, wait };
+  return { start, stop, wait, waitPerformance };
 }

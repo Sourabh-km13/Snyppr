@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.ts';
 import { setupChecks } from '../../db/schemas/setup-checks.schema.ts';
 import { setupActions } from '../../db/schemas/setup-actions.schema.ts';
@@ -26,6 +26,17 @@ export const openSetup = inArray(tradeSetups.state, [...openStates]);
 type Setup = typeof tradeSetups.$inferSelect;
 const payloadHash = (value: object) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const releasedSetup = isNotNull(tradeSetups.releasedAt);
+const entryEvent = sql`${tradeSetups.events} @> '[{"kind":"ENTRY"}]'::jsonb`;
+const tp1Event = sql`${tradeSetups.events} @> '[{"kind":"TP1"}]'::jsonb`;
+const tp2Event = sql`${tradeSetups.events} @> '[{"kind":"TP2"}]'::jsonb`;
+const stopEvent = sql`${tradeSetups.events} @> '[{"kind":"STOP"}]'::jsonb`;
+const performanceVisible = or(isNotNull(tradeSetups.closedAt), and(eq(tradeSetups.state, 'ACTIVE'), tp1Event));
+const performanceTimestamp = sql<Date>`coalesce(
+  ${tradeSetups.closedAt},
+  (select min((event->>'time')::timestamptz) from jsonb_array_elements(${tradeSetups.events}) as event where event->>'kind' = 'TP1'),
+  ${tradeSetups.releasedAt},
+  ${tradeSetups.publishedAt}
+)`;
 
 function requireSharedAnalysis(setup: Setup, checking = false) {
   if (!setup.explanation) throw fail(503, 'SETUP_ANALYSIS_UNAVAILABLE',
@@ -173,23 +184,36 @@ export function createSetupService(db: Database, marketTick: (symbol: ReturnType
     return db.select({
       symbol: tradeSetups.symbol,
       direction: tradeSetups.direction,
-      closed: sql<number>`count(*)::int`,
-      entered: sql<number>`count(*) filter (where ${tradeSetups.events} @> '[{"kind":"ENTRY"}]'::jsonb)::int`,
-      targetHits: sql<number>`count(*) filter (where ${tradeSetups.events} @> '[{"kind":"TP1"}]'::jsonb)::int`,
-      stopped: sql<number>`count(*) filter (where ${tradeSetups.events} @> '[{"kind":"STOP"}]'::jsonb)::int`,
-    }).from(tradeSetups).where(and(isNotNull(tradeSetups.closedAt), cutoff && gte(tradeSetups.closedAt, cutoff),
+      closed: sql<number>`count(*) filter (where ${tradeSetups.closedAt} is not null)::int`,
+      running: sql<number>`count(*) filter (where ${tradeSetups.closedAt} is null)::int`,
+      entered: sql<number>`count(*) filter (where ${entryEvent})::int`,
+      targetHits: sql<number>`count(*) filter (where ${tp1Event})::int`,
+      tp2Hits: sql<number>`count(*) filter (where ${tp2Event})::int`,
+      stopped: sql<number>`count(*) filter (where ${stopEvent} and not (${tp1Event}))::int`,
+    }).from(tradeSetups).where(and(performanceVisible, cutoff && gte(performanceTimestamp, cutoff),
       adminAccess ? undefined : releasedSetup))
       .groupBy(tradeSetups.symbol, tradeSetups.direction).orderBy(tradeSetups.symbol, tradeSetups.direction);
   }
 
   async function archive(userId: string, page: number, adminAccess = false) {
     const included = await access(db, userId, adminAccess);
-    const rows = await db.select().from(tradeSetups).where(and(isNotNull(tradeSetups.closedAt), adminAccess ? undefined : releasedSetup))
-      .orderBy(desc(tradeSetups.closedAt), desc(tradeSetups.id)).limit(26).offset(page * 25);
+    const rows = await db.select().from(tradeSetups).where(and(performanceVisible, adminAccess ? undefined : releasedSetup))
+      .orderBy(sql`${performanceTimestamp} desc`, desc(tradeSetups.id)).limit(26).offset(page * 25);
     const ids = rows.slice(0, 25).map(setup => setup.id);
-    const unlocks = included || !ids.length ? [] : await db.select({ id: setupUnlocks.setupId }).from(setupUnlocks)
+    const unlocks = !ids.length ? [] : await db.select({ id: setupUnlocks.setupId }).from(setupUnlocks)
       .where(and(eq(setupUnlocks.userId, userId), inArray(setupUnlocks.setupId, ids)));
-    return { items: rows.slice(0, 25).map(setup => ({ ...summary(setup), canOpen: included || unlocks.some(unlock => unlock.id === setup.id) })), hasMore: rows.length > 25 };
+    return {
+      items: rows.slice(0, 25).map(setup => {
+        const unlocked = unlocks.some(unlock => unlock.id === setup.id);
+        const canOpen = adminAccess || (setup.closedAt ? included || unlocked : unlocked);
+        const base = summary(setup);
+        const events = !adminAccess && setup.state === 'TP1_STOP'
+          ? base.events.filter(event => event.kind !== 'STOP')
+          : base.events;
+        return { ...base, events, canOpen };
+      }),
+      hasMore: rows.length > 25,
+    };
   }
 
   async function publish(userId: string, body: Record<string, unknown>, guard?: TransactionGuard) {
