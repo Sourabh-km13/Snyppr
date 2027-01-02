@@ -46,6 +46,17 @@ export function indicatorComparison(language: ReplyLanguage, level?: 'beginner' 
   return '**ATR** answers “How big have recent price swings been?” **RSI** answers “Have recent upward or downward moves been stronger?” A high RSI can last while price keeps trending. If the planned loss stays the same, a wider exit distance means buying fewer units in the example.';
 }
 
+export function spreadSlippageLesson(text: string, language: ReplyLanguage, advanced = false) {
+  if (!/\bspread\b/i.test(text) || !/\b(?:slippage|worse (?:fill|price))\b/i.test(text)
+    || !/\b(?:why|how|kyun?|kaise)\b|क्यों|कैसे/iu.test(text)
+    || !/\b(?:narrow|tight|small|kam|chhota|chota)\b|कम|छोटा/iu.test(text)
+    || /\b(?:current|live|today|abhi|my (?:order|position)|calculate|recommend|signal|setup)\b/iu.test(text)) return null;
+  if (language === 'hi') return 'स्प्रेड सबसे अच्छी बोली और पूछी गई कीमत के बीच की दूरी है। अगर सबसे अच्छी कीमत पर कम मात्रा है, तो बड़ा ऑर्डर कई कीमतों पर भर सकता है। उसका औसत भाव उस भाव से अलग हो सकता है जिसकी आपने उम्मीद की थी। ऑर्डर पहुँचने से पहले उपलब्ध मात्रा भी बदल सकती है।';
+  if (language === 'hinglish') return 'Tight spread ka matlab best buy aur sell price paas hain. Agar best price par quantity kam hai, toh order ka bacha hissa agle price levels par fill ho sakta hai. Isse average fill expected price se door ho jaata hai. Order pahunchne tak book ki quantity bhi badal sakti hai.';
+  return advanced ? 'A tight quoted spread tells you the distance between the best bid and ask. It says nothing about the size resting at either price. If a marketable buy consumes the best ask, the rest can fill at higher asks, moving the volume-weighted fill away from the expected price. Quotes can also change before the order arrives.'
+    : 'The best buy and sell prices can be close even when very little is available at either price. A larger buy can use up the cheapest offer and fill the rest at higher prices. Your average fill then comes in above the price you expected, and the available offers can change while the order is on its way.';
+}
+
 export function relevantCryptoHeadline(headline: string, asset: Asset) {
   if (assets[asset].test(headline)) return true;
   if (Object.values(assets).some(pattern => pattern.test(headline))) return false;
@@ -75,7 +86,7 @@ export function requestedMarket(history: ChatMessage[]): MarketRequest | null {
     if (named.length > 1) return null;
     if (named.length === 1) return { asset: named[0]![0] as Asset, interval: interval ?? '4h' };
     if (/\b[a-z0-9]{2,12}usdt\b/i.test(content)) return null;
-    if (index === 0 && !compact && !/\b(?:same|it|its|that|again|hindi|hinglish|english|bearish|bullish)\b|उसी|इसके|इसका/iu.test(content)) return null;
+    if (index === 0 && !compact && !/\b(?:same|it|its|that|again|hindi|hinglish|english|bearish|bullish|phir|fir|kaha+n?|where|milega|milta|woh|wo|uska|iska|usme|isme|upar|then|setup|chart)\b|उसी|इसके|इसका|कहाँ|फिर|ऊपर/iu.test(content)) return null;
   }
   return null;
 }

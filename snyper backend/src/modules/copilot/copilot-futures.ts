@@ -9,7 +9,7 @@ const markSchema = z.object({ symbol: z.string(), time: z.number().int(), markPr
   indexPrice: decimal.pipe(z.number().positive()), lastFundingRate: decimal.pipe(z.number().min(-1).max(1)) });
 const interestSchema = z.object({ symbol: z.string(), time: z.number().int(), openInterest: decimal.pipe(z.number().nonnegative()) });
 const marketRequest = /\b(?:futures?|perps?|perpetuals?)\b/iu;
-const countRequest = /\b(?:funding|open interest|mark price|index price|futures price|perp price|futures quote)\b/iu;
+const countRequest = /\b(?:funding|open interest|mark price|index price|futures (?:ka )?price|perps? (?:ka )?price|futures quote)\b/iu;
 export const asksForFuturesMarket = (text: string) => marketRequest.test(text) && countRequest.test(text)
   && !/\b(?:what (?:is|does)|define|meaning|matlab|samjha|kaise kaam|options?|inverse|coin[- ]m|bybit|okx|kraken|coinbase|kucoin|bitget)\b/i.test(text);
 export const asksForInterest = (text: string) => /\bopen interest\b/iu.test(text);

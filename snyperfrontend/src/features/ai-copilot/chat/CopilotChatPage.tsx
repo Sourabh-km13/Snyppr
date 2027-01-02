@@ -3,9 +3,9 @@ import { Link, useBeforeUnload, useBlocker, useSearchParams } from 'react-router
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 import { useReducedMotion } from '../../../hooks/use-reduced-motion';
-import { ArrowDown, ArrowUp, Calculator, Copy, Ellipsis, Menu, PanelLeftClose, Plus, SlidersHorizontal, Square } from 'lucide-react';
-import { cancelCopilotTurn, checkCopilotSupport, createCopilotChat, deleteCopilotChat, getCopilotChat, getCopilotChats, previewCopilotCarryover,
-  renameCopilotChat, reportCopilotReply, sendCopilotTurn, watchCopilotTurn, type Carryover, type CopilotAnswers, type CopilotTurn } from '../../../api/copilot';
+import { ArrowDown, ArrowUp, Calculator, Copy, Ellipsis, History, Menu, PanelLeftClose, Plus, SlidersHorizontal, Square } from 'lucide-react';
+import { cancelCopilotTurn, checkCopilotSupport, createCopilotChat, deleteCopilotChat, getCopilotChat, getCopilotChats,
+  renameCopilotChat, reportCopilotReply, sendCopilotTurn, watchCopilotTurn, type CopilotAnswers, type CopilotTurn } from '../../../api/copilot';
 import { creditsQueryKey, getCredits } from '../../../api/credits';
 import { Button } from '../../../components/workspace-ui/button';
 import { DialogHeading, WorkspaceDialog } from '../../../components/workspace-ui/dialog';
@@ -16,6 +16,7 @@ import { CreditsDetails } from './CopilotCreditsControl';
 import { CopilotMarkdown } from './CopilotMarkdown';
 import { CopilotReplyBlocks, copyableReply } from './CopilotReplyBlocks';
 import { CopilotAvatar } from './CopilotAvatar';
+import { CopilotMessageArchive, historyCursorParam } from './CopilotMessageArchive';
 import { CopilotCalculators } from './CopilotUtilities';
 import { useCopilotReplyCue, useCopilotReplyPlayback } from './useCopilotReplyPlayback';
 import { marketDisplayCopy } from './copilot-display';
@@ -87,7 +88,6 @@ export function CopilotChatPage({ queryKey, answers, focusHeading }: { queryKey:
   const list = useQuery({ queryKey: listKey, queryFn: ({ signal }) => getCopilotChats(signal), retry: false, gcTime: 0 });
   const walletKey = creditsQueryKey(queryKey[1] ?? '', queryKey[2] ?? '');
   const wallet = useQuery({ queryKey: walletKey, queryFn: ({ signal }) => getCredits(signal), gcTime: 0 });
-  const [pendingCarry, setPendingCarry] = useState<{ from: string; revision: string }>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
   const [utility, setUtility] = useState<'wallet' | 'calculators'>();
@@ -99,8 +99,13 @@ export function CopilotChatPage({ queryKey, answers, focusHeading }: { queryKey:
     if (focusHeading) layout.current?.querySelector('h1')?.focus({ preventScroll: true });
   }, [focusHeading]);
   const mounted = useRef(false);
+  const startingChat = useRef<string | undefined>(undefined);
   const identity = useRef({ id: chatId, key: 0 });
-  if (identity.current.id !== chatId) identity.current = { id: chatId, key: identity.current.key + 1 };
+  if (identity.current.id !== chatId) {
+    const isFirstTurn = startingChat.current === chatId;
+    identity.current = { id: chatId, key: identity.current.key + (isFirstTurn ? 0 : 1) };
+    startingChat.current = undefined;
+  }
   const pageKey = identity.current.key;
   useEffect(() => {
     mounted.current = true;
@@ -125,9 +130,8 @@ export function CopilotChatPage({ queryKey, answers, focusHeading }: { queryKey:
     };
   }, []);
 
-  async function newChat(carry?: { from: string; revision: string }) {
+  async function newChat() {
     setHistoryOpen(false);
-    setPendingCarry(carry);
     if (chatId) setParams({ view: 'chat' });
   }
 
@@ -168,10 +172,9 @@ export function CopilotChatPage({ queryKey, answers, focusHeading }: { queryKey:
     <link rel="preload" as="font" type="font/woff2" href="/fonts/copilot/newsreader-latin-normal.woff2" crossOrigin="anonymous" />
     {railOpen && <aside className="copilot-history" aria-label="Conversation history">{history()}</aside>}
     <Conversation key={identity.current.key} chatId={chatId} queryKey={queryKey} newChat={newChat} panelControls={panelControls} welcome={mentorWelcome(answers)}
-      pendingCarry={chatId ? undefined : pendingCarry} creditRemaining={wallet.data?.available} openWallet={() => { setUtility('wallet'); void wallet.refetch(); }} onStarted={id => {
+      creditRemaining={wallet.data?.available} openWallet={() => { setUtility('wallet'); void wallet.refetch(); }} onStarted={id => {
       if (!mounted.current || identity.current.key !== pageKey) return;
-      identity.current.id = id;
-      setPendingCarry(undefined);
+      startingChat.current = id;
       setParams({ view: 'chat', chat: id }, { replace: true });
       void client.invalidateQueries({ queryKey: listKey });
     }} onDeleted={() => {
@@ -216,11 +219,10 @@ const emptyConversation: Awaited<ReturnType<typeof getCopilotChat>> = {
   id: '', title: 'New chat', turns: 0, tokens: 0, nearLimit: false, locked: false, activeTurnId: null, messages: [],
 };
 
-function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onDeleted, creditRemaining, openWallet, pendingCarry, welcome }: {
-  chatId: string | null; queryKey: string[]; newChat: (carry?: { from: string; revision: string }) => Promise<void>;
+function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onDeleted, creditRemaining, openWallet, welcome }: {
+  chatId: string | null; queryKey: string[]; newChat: () => Promise<void>;
   panelControls: ReactNode; onStarted: (id: string) => void; onDeleted: () => void;
   creditRemaining?: number; openWallet: () => void;
-  pendingCarry?: { from: string; revision: string };
   welcome?: ReturnType<typeof mentorWelcome>;
 }) {
   const client = useQueryClient();
@@ -239,19 +241,19 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
   const [rename, setRename] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [removing, setRemoving] = useState(false);
-  const [carry, setCarry] = useState<Carryover>();
   const [dialogBusy, setDialogBusy] = useState(false);
   const [dialogError, setDialogError] = useState('');
   const [report, setReport] = useState<string>();
   const [copied, setCopied] = useState<string>();
   const [jumpVisible, setJumpVisible] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [optimistic, setOptimistic] = useState<{ text: string; count: number }>();
+  const [optimistic, setOptimistic] = useState<{ text: string; after: string | undefined }>();
   const newChatId = useRef<string | undefined>(undefined);
   const requestInFlight = useRef(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const lane = useRef<HTMLDivElement>(null);
+  const archiveTrigger = useRef<HTMLAnchorElement>(null);
   const follow = useRef(true);
   const programmaticTop = useRef<number | null>(null);
   const pendingRequest = useRef<{ fingerprint: string; key: string } | undefined>(undefined);
@@ -263,7 +265,8 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
   const replyCue = useCopilotReplyCue(latest?.reply ? marketDisplayCopy(latest.reply) : undefined, latest?.replyId ?? undefined);
   const reducedMotion = useReducedMotion();
   const messages = [...chat.messages];
-  if (optimistic && messages.length <= optimistic.count) messages.push({ id: 'pending-message', role: 'user', content: optimistic.text, createdAt: new Date().toISOString() });
+  const optimisticStored = Boolean(optimistic && chat.messages.at(-1)?.id !== optimistic.after);
+  if (optimistic && !optimisticStored) messages.push({ id: 'pending-message', role: 'user', content: optimistic.text, createdAt: new Date().toISOString() });
   if (latest?.replyId && latest.reply && !messages.some(message => message.id === latest.replyId)) {
     messages.push({ id: latest.replyId, role: 'assistant', content: latest.reply, createdAt: latest.updatedAt, presentation: latest.presentation });
   }
@@ -272,9 +275,15 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
   const currentReply = lastMessage?.role === 'assistant' && !notice ? lastMessage : undefined;
   const priorMessages = currentReply ? messages.slice(0, -1) : messages;
   const working = Boolean(activeTurn || sending);
-  const orbPhase = replyCue.settling ? 'working' : activeTurn ? phase : sending ? pendingCarry ? 'carrying' : 'waiting' : 'idle';
-  const blocked = useBlocker(({ currentLocation, nextLocation }) => Boolean(draft.trim()) && !sending
-    && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search));
+  const orbPhase = replyCue.settling ? 'working' : activeTurn ? phase : sending ? 'waiting' : 'idle';
+  const blocked = useBlocker(({ currentLocation, nextLocation }) => {
+    if (!draft.trim() || sending) return false;
+    const current = new URLSearchParams(currentLocation.search);
+    const next = new URLSearchParams(nextLocation.search);
+    current.delete(historyCursorParam);
+    next.delete(historyCursorParam);
+    return currentLocation.pathname !== nextLocation.pathname || current.toString() !== next.toString();
+  });
 
   useBeforeUnload(event => {
     if (!draft.trim() || sending) return;
@@ -298,11 +307,11 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
     observer.observe(content);
     followContent();
     return () => observer.disconnect();
-  }, [loaded]);
+  }, [loaded, lastMessage?.id]);
 
   useEffect(() => {
-    if (optimistic && chat.messages.length > optimistic.count) setOptimistic(undefined);
-  }, [chat.messages.length, optimistic]);
+    if (optimisticStored) setOptimistic(undefined);
+  }, [optimisticStored]);
 
   useLayoutEffect(() => {
     const node = composer.current;
@@ -341,23 +350,29 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
     if (new TextEncoder().encode(text).length > 2_000) { setError('Shorten this message to continue.'); composer.current?.focus(); return; }
     requestInFlight.current = true;
     setSending(true); setError(''); setNotice(''); setFeedback(''); setCareNotice(false); setLatest(undefined);
-    if (!retryOf) setOptimistic({ text, count: chat.messages.length });
+    if (!retryOf) setOptimistic({ text, after: chat.messages.at(-1)?.id });
+    if (!retryOf && !suggestedPrompt) setDraft('');
     follow.current = true;
     setJumpVisible(false);
     try {
       if (!retryOf && (!chatId || creditRemaining === 0)) {
         const scopedChatId = chatId ?? newChatId.current;
-        const { notice: support, chatId: supportChatId } = await checkCopilotSupport(text, scopedChatId, !scopedChatId && !pendingCarry);
+        const { notice: support, chatId: supportChatId } = await checkCopilotSupport(text, scopedChatId, !scopedChatId);
         if (supportChatId) newChatId.current = supportChatId;
         if (support) {
-          setNotice(support.text); setCareNotice(support.severity === 'care'); setOptimistic(undefined); setDraft(''); return;
+          setNotice(support.text); setCareNotice(support.severity === 'care'); setOptimistic(undefined); return;
         }
-        if (creditRemaining === 0) { setOptimistic(undefined); setError('Your available credits have been used. You can still ask for urgent support.'); return; }
+        if (creditRemaining === 0) {
+          setOptimistic(undefined);
+          if (!suggestedPrompt) setDraft(current => current || text);
+          setError('Your available credits have been used. You can still ask for urgent support.');
+          return;
+        }
       }
       const fingerprint = retryOf ? `retry:${retryOf}` : `send:${text}`;
       if (pendingRequest.current?.fingerprint !== fingerprint) pendingRequest.current = { fingerprint, key: crypto.randomUUID() };
       const requestKey = pendingRequest.current.key;
-      const id = chatId ?? newChatId.current ?? (await createCopilotChat(pendingCarry)).id;
+      const id = chatId ?? newChatId.current ?? (await createCopilotChat()).id;
       newChatId.current = id;
       const result = await sendCopilotTurn(id, retryOf ? { requestKey, retryOf } : { requestKey, text });
       pendingRequest.current = undefined;
@@ -371,9 +386,9 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
         void client.invalidateQueries({ queryKey: [...queryKey, 'chats'] });
         void client.invalidateQueries({ queryKey: creditsQueryKey(queryKey[1] ?? '', queryKey[2] ?? '') });
       }
-      if (!retryOf && !suggestedPrompt) setDraft('');
     } catch (cause) {
       setOptimistic(undefined);
+      if (!retryOf && !suggestedPrompt) setDraft(current => current || text);
       setError(cause instanceof Error ? cause.message : 'Could not send the message.');
     } finally { requestInFlight.current = false; setSending(false); }
   }
@@ -397,12 +412,6 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
     finally { setDialogBusy(false); }
   }
 
-  async function showCarryover() {
-    if (!chatId) return;
-    setError('');
-    try { setCarry(await previewCopilotCarryover(chatId)); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not prepare a summary.'); }
-  }
 
   function startRename() {
     if (!chatId) return;
@@ -418,13 +427,19 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
           <h1 tabIndex={-1}>{chatId && detail.data ? <button type="button" onClick={startRename} title="Rename conversation">{chat.title}</button> : 'Anchor'}</h1>
         </div>
       </div>
-      {chatId && detail.data && <DropdownMenu>
+      {chatId && detail.data && <div className="copilot-thread-actions">
+        {chat.olderCursor && <Button variant="ghost" size="icon" asChild>
+          <Link ref={archiveTrigger} to={`?${new URLSearchParams({ view: 'chat', chat: chatId, [historyCursorParam]: chat.olderCursor })}`}
+            aria-label="Earlier messages" title="Earlier messages" preventScrollReset><History aria-hidden="true" /></Link>
+        </Button>}
+        <DropdownMenu>
         <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label="Conversation options"><Ellipsis aria-hidden="true" /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="workspace-menu copilot-menu">
           <DropdownMenuItem onSelect={startRename}>Rename…</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setRemoving(true)}>Delete…</DropdownMenuItem>
         </DropdownMenuContent>
-      </DropdownMenu>}
+        </DropdownMenu>
+      </div>}
     </header>;
 
   if (!loaded) return <section className="copilot-thread">{header}
@@ -515,7 +530,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
               onRichReplyReady={showRichReplyFromStart}
               renderActions={finish => replyActions(currentReply, finish)} />}
             {notice && <p className="copilot-notice" role="status">{notice}</p>}
-            {working && <span key={orbPhase} className="copilot-anchor-status" role="status">{orbPhase === 'carrying' ? 'Carrying key points forward…' : statusCopy[orbPhase as CopilotTurn['phase']]}</span>}
+            {working && <span key={orbPhase} className="copilot-anchor-status" role="status">{statusCopy[orbPhase as CopilotTurn['phase']]}</span>}
           </div>}
         </div>
         </div>
@@ -532,7 +547,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
       }}><ArrowDown aria-hidden="true" /></Button>}</div>}
     {chat.nearLimit && <div className="copilot-thread-banner" role="status">
       <p>{chat.locked ? 'This conversation has reached its limit.' : 'This conversation is getting long.'}</p>
-      <Button type="button" variant="outline" onClick={() => void showCarryover()}>Start a new chat…</Button>
+      <Button type="button" variant="outline" onClick={() => void newChat()}>Start a new chat</Button>
     </div>}
     {creditRemaining === 0 && !careNotice && latest?.state !== 'care' && !working && <div className="copilot-thread-banner copilot-credit-warning">
       <p>No credits remaining. Urgent support is still available.</p><Button variant="outline" onClick={openWallet}>View credits</Button>
@@ -568,6 +583,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
     </div>
     <CopilotDeleteDialog open={removing} onOpenChange={setRemoving} title="Delete this conversation?"
       description="This removes the chat and its saved messages." remove={async () => { if (chatId) { await deleteCopilotChat(chatId); onDeleted(); } }} />
+    {chatId && <CopilotMessageArchive chatId={chatId} queryKey={queryKey} returnFocus={archiveTrigger} />}
     <WorkspaceDialog open={Boolean(report)} busy={dialogBusy} onOpenChange={open => { if (!open) setReport(undefined); }} className="copilot-dialog">
       <DialogHeading title="Share this reply for review?" busy={dialogBusy}
         description="Authorized staff can read the excerpt below for seven days." />
@@ -593,14 +609,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
         <div className="copilot-dialog-actions"><Button type="submit" loading={dialogBusy}>Save name</Button></div>
       </form>
     </WorkspaceDialog>
-    <WorkspaceDialog open={carry !== undefined} onOpenChange={open => { if (!open) setCarry(undefined); }} className="copilot-dialog">
-      <DialogHeading title="Start a new conversation" description="Choose whether to bring a short summary from this chat." />
-      {carry?.summary && <div className="copilot-carryover"><CopilotMarkdown content={carry.summary} /></div>}
-      <div className="copilot-dialog-actions">
-        <Button variant="outline" type="button" onClick={() => { setCarry(undefined); void newChat(); }}>Start fresh</Button>
-        {carry?.summary && chatId && <Button type="button" onClick={() => { setCarry(undefined); void newChat({ from: chatId, revision: carry.revision }); }}>Bring this summary</Button>}
-      </div>
-    </WorkspaceDialog>
+
     <WorkspaceDialog open={blocked.state === 'blocked'} onOpenChange={open => { if (!open) blocked.reset?.(); }} className="copilot-dialog">
       <DialogHeading title="Leave this message?" description="Your unsent text will be lost if you leave." />
       <div className="copilot-dialog-actions"><Button variant="outline" onClick={() => blocked.reset?.()}>Keep writing</Button>

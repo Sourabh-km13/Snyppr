@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { deleteCopilotHabit, deleteCopilotLearning, getCopilotJournal, getCopilotLearning,
-  recordCopilotHabit, saveCopilotLearning, type Habit, type JournalMarket } from '../../../api/copilot';
+  recordCopilotHabit, type Habit, type JournalMarket } from '../../../api/copilot';
 import { Button } from '../../../components/workspace-ui/button';
 import { DialogHeading } from '../../../components/workspace-ui/dialog';
 import { formatCopilotNumber } from './copilot-display';
@@ -24,8 +24,6 @@ export function CopilotJournal({ queryKey }: { queryKey: string[] }) {
   const [habit, setHabit] = useState<Habit>('followed_plan');
   const [working, setWorking] = useState(false);
   const [removing, setRemoving] = useState<string>();
-  const [focus, setFocus] = useState<Habit>('followed_plan');
-  const [consent, setConsent] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const requestKey = useRef<string>(crypto.randomUUID());
@@ -94,24 +92,12 @@ export function CopilotJournal({ queryKey }: { queryKey: string[] }) {
           : <Button variant="ghost" onClick={() => setRemoving(entry.id)}>Delete entry…</Button>}
       </div>)}
     </div>}
-    {learning.data?.enabled && <form className="copilot-utility-form" onSubmit={event => {
-      event.preventDefault();
-      if (!consent) { setError('Select the consent checkbox to save a preference.'); return; }
-      void mutate(() => saveCopilotLearning(focus), 'Coaching preference saved.', learningKey);
-    }}>
-      <h3>Coaching across chats</h3>
-      {learning.data.preference?.focus && <p>Saved focus: {habitLabels[learning.data.preference.focus]}</p>}
-      <label htmlFor="copilot-focus">Focus habit</label>
-      <select className="copilot-utility-input" id="copilot-focus" name="focus" value={focus} onChange={event => setFocus(event.target.value as Habit)}>
-        {Object.entries(habitLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select>
-      <label className="copilot-utility-check"><input type="checkbox" name="learningConsent" checked={consent} onChange={event => setConsent(event.target.checked)} />
-        Use my selected habit to tailor future chats.</label>
-      <div className="copilot-action-group"><Button type="submit" loading={working}>Save preference</Button>
-        {learning.data.preference && <Button type="button" variant="outline" disabled={working} onClick={() => void mutate(async () => {
-          await deleteCopilotLearning(); setConsent(false);
-        }, 'Coaching preference removed.', learningKey)}>Withdraw consent</Button>}</div>
-    </form>}
+    {learning.data?.preference && <div className="copilot-utility-form">
+      <h3>Previously saved coaching preference</h3>
+      {learning.data.preference.focus && <p>{habitLabels[learning.data.preference.focus]}</p>}
+      <Button type="button" variant="outline" disabled={working}
+        onClick={() => void mutate(deleteCopilotLearning, 'Coaching preference removed.', learningKey)}>Withdraw consent</Button>
+    </div>}
     <p role="status">{status}</p>
     {error && <p className="copilot-error" role="status">{error}</p>}
   </>;

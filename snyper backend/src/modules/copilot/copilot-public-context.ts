@@ -4,7 +4,7 @@ import { economicEvents } from '../../db/schemas/economic-events.schema.ts';
 import { newsItems } from '../../db/schemas/news-items.schema.ts';
 import { catalogue, publishers, type Series, type Source } from '../calendar/catalogue.ts';
 import { findFeatureAccess } from '../entitlements/entitlement.repository.ts';
-import { newsSources, type NewsFeed, type NewsSource } from '../news/news.catalogue.ts';
+import { feedDetails, newsSources, type NewsFeed, type NewsSource } from '../news/news.catalogue.ts';
 import type { ReplyBlock } from './copilot-reply.ts';
 import { relevantCryptoHeadline, type MarketRequest } from './copilot-market.ts';
 
@@ -23,6 +23,14 @@ const terms = [
   { pattern: /\b(?:gdp|growth)\b/i, related: /gdp|growth|gross domestic product/i },
   { pattern: /\b(?:crude oil|oil inventories|petroleum)\b/i, related: /\b(?:crude oil|petroleum|oil inventories)\b/i },
 ];
+
+// Require remaining names/topics as whole words. The feed is too narrow to substitute a general headline.
+function headlineTopics(query: string) {
+  let subject = query.toLowerCase();
+  for (const { pattern } of terms) subject = subject.replace(pattern, ' ');
+  subject = subject.replace(/\b(?:news|headlines?|announcements?|update[s]?|latest|last|past|previous|recent|current|today|today's|aaj|available|official|feeds?|crypto|related|about|on|from|of|to|in|for|and|or|an?|the|is|are|any|what|what's|show|list|me|find|tell|give|please|can|you|did|do|has|have|there|events?|calendar|hours?|hrs?|days?|ist|utc|btc|eth|sol|bitcoin|ethereum|solana|usdt|ka|ki|ke|kya|hai|par|batao|koi|abhi|mein|s)\b|\b\d+\s*[hd]?\b/giu, ' ');
+  return subject.match(/[\p{L}\p{M}\d]+/gu) ?? [];
+}
 
 export function publicDataWindow(tool: PublicTool, query: string, now: number): PublicWindow {
   const indianTime = /\b(?:ist|india(?:n)?\s+(?:standard\s+)?time)\b/i.test(query) || query.includes('भारतीय समय');
@@ -64,14 +72,18 @@ export async function publicContext(db: Database, userId: string, feeds: PublicD
   const relevant = (text: string) => !termsForQuery.length || termsForQuery.some(item => item.related.test(text));
   if (tool === 'news') {
     if (!feeds.news.length || !await findFeatureAccess(db, userId, 'market_news')) return { availability: 'unavailable', guidance: 'The official news feed is unavailable to this chat.', blocks, window };
-    const rows = await db.select({ title: newsItems.title, source: newsItems.source, publishedAt: newsItems.publishedAt })
+    const topics = headlineTopics(query);
+    const rows = await db.select({ feed: newsItems.feed, title: newsItems.title, source: newsItems.source, publishedAt: newsItems.publishedAt })
       .from(newsItems).where(and(inArray(newsItems.feed, feeds.news), gte(newsItems.publishedAt, new Date(start)), lte(newsItems.publishedAt, new Date(end - 1))))
       .orderBy(desc(newsItems.publishedAt), desc(newsItems.id)).limit(120);
     const unique = new Set<string>();
     const matches = rows.flatMap(row => {
-      if (!Object.hasOwn(newsSources, row.source) || unique.has(row.title)) return [];
+      if (!Object.hasOwn(newsSources, row.source) || feedDetails(row.feed as NewsFeed).source !== row.source || unique.has(row.title)) return [];
       const source = newsSources[row.source as NewsSource].institution;
-      if (termsForQuery.length ? !relevant(`${row.title} ${source}`) : asset && !relevantCryptoHeadline(row.title, asset)) return [];
+      const label = row.title + ' ' + source;
+      const words = new Set(label.toLowerCase().match(/[\p{L}\p{M}\d]+/gu));
+      if (!relevant(label) || asset && !relevantCryptoHeadline(row.title, asset)
+        || topics.some(topic => !words.has(topic))) return [];
       unique.add(row.title);
       return [{ headline: row.title.slice(0, 300), source, publishedAt: row.publishedAt.toISOString() }];
     }).slice(0, 3);

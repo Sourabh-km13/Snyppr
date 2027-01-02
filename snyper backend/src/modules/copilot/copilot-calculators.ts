@@ -172,11 +172,12 @@ export function calculate(id: z.infer<typeof calculatorId>, data: Inputs): Resul
       const remaining = i.quantity - firstQuantity;
       const proceeds = firstQuantity * i.firstExit + remaining * i.finalExit;
       const entryNotional = i.quantity * i.entry;
+      const gross = direction(i.side) * (proceeds - entryNotional);
       const fees = (entryNotional + proceeds) * i.feePct / 100;
       return { assumption: 'Two hypothetical fills on a linear position. Fees apply to entry and both exits. Funding, slippage and liquidation are excluded.',
         values: [value('First exit quantity', firstQuantity, 'base units'), value('Remaining after first exit', remaining, 'base units'),
           value('Weighted exit price', proceeds / i.quantity, 'quote per base unit'), value('Total fees', fees),
-          value('Modeled net P&L', direction(i.side) * (proceeds - entryNotional) - fees)] };
+          value('Modeled net P&L', gross - fees), value('Gross P&L', gross)] };
     }
     case 'break_even': {
       const i = read(z.strictObject({ entry: money, side, feePct: percent.max(10) }), data);

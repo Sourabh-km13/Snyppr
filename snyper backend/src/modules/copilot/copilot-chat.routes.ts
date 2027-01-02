@@ -17,7 +17,7 @@ import { lockCreditAccount } from './copilot-credits.ts';
 import { submitReport } from './copilot-review.ts';
 import { calculate, calculatorId } from './copilot-calculators.ts';
 import { clearJournal, editPreference, getLearning, listHabits, recordHabit, updateLearning } from './copilot-habits.ts';
-import { memoryChange, preferenceField } from './copilot-reply.ts';
+import { preferenceField } from './copilot-reply.ts';
 
 const id = z.uuid();
 const draftText = z.string().trim().min(1).max(2_000).refine(text => Buffer.byteLength(text, 'utf8') <= 2_000);
@@ -26,6 +26,7 @@ const supportInput = z.strictObject({ text: draftText, chatId: id.optional(), es
   .refine(input => !input.chatId || !input.establishConversation);
 const titleInput = z.strictObject({ title: z.string().trim().min(1).max(80) });
 const createInput = z.strictObject({ carry: z.strictObject({ from: id, revision: z.string().regex(/^[a-f0-9]{64}$/) }).optional() });
+const transcriptQuery = z.object({ history: z.literal('recent'), before: id.optional() });
 const supportCopy = 'If you might hurt yourself or are in immediate danger, contact local emergency services. If you can, reach out to a trusted person and ask them to stay with you.';
 
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
@@ -86,22 +87,16 @@ export function registerCopilotChatRoutes(router: Router, db: Database, sessions
     await clearJournal(db, res.locals.auth.userId);
     res.status(204).end();
   });
-  router.get('/learning', ready, async (_req, res) => { res.json({ enabled: config.learningEnabled, preference: await getLearning(db, res.locals.auth.userId) }); });
-  router.put('/learning', ready, body, async (req, res) => {
-    if (!config.learningEnabled) throw new AuthError(404, 'COPILOT_LEARNING_UNAVAILABLE', 'Cross-chat coaching preferences are unavailable.');
-    const { focus } = parse(z.strictObject({ consent: z.literal(true), focus: z.enum(habitTags) }), req.body);
-    await updateLearning(db, res.locals.auth.userId, focus, true);
-    res.status(204).end();
+  router.get('/learning', ready, async (_req, res) => { res.json({ enabled: false, preference: await getLearning(db, res.locals.auth.userId) }); });
+  router.put('/learning', ready, body, () => {
+    throw new AuthError(404, 'COPILOT_LEARNING_UNAVAILABLE', 'Cross-chat coaching preferences are unavailable.');
   });
   router.delete('/learning', ready, async (_req, res) => {
     await updateLearning(db, res.locals.auth.userId, null, false);
     res.status(204).end();
   });
-  router.patch('/learning/preferences', ready, body, async (req, res) => {
-    if (!config.learningEnabled) throw new AuthError(404, 'COPILOT_LEARNING_UNAVAILABLE', 'Cross-chat coaching preferences are unavailable.');
-    const { change } = parse(z.strictObject({ consent: z.literal(true), change: memoryChange }), req.body);
-    await editPreference(db, res.locals.auth.userId, change.field, change);
-    res.status(204).end();
+  router.patch('/learning/preferences', ready, body, () => {
+    throw new AuthError(404, 'COPILOT_LEARNING_UNAVAILABLE', 'Cross-chat coaching preferences are unavailable.');
   });
   router.delete('/learning/preferences/:field', ready, async (req, res) => {
     await editPreference(db, res.locals.auth.userId, parse(preferenceField, req.params.field));
@@ -119,7 +114,9 @@ export function registerCopilotChatRoutes(router: Router, db: Database, sessions
     res.status(201).json(await createConversation(db, res.locals.auth.userId, input.carry));
   };
   const details: AuthenticatedHandler = async (req, res) => {
-    res.json(await readConversation(db, config, res.locals.auth.userId, parse(id, req.params.chatId)));
+    const query = req.query;
+    const page = query && typeof query === 'object' && ('history' in query || 'before' in query) ? parse(transcriptQuery, query) : undefined;
+    res.json(await readConversation(db, config, res.locals.auth.userId, parse(id, req.params.chatId), page));
   };
   const rename: AuthenticatedHandler = async (req, res) => {
     const chat = await ownedChat(db, res.locals.auth.userId, parse(id, req.params.chatId));

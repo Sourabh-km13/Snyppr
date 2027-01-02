@@ -43,7 +43,7 @@ test('monthly credits and paid plans are configurable without granting a FREE al
   assert.throws(() => readCopilotConfig({ ...enabled, COPILOT_PAID_PLAN_CODES: 'STANDARD,FREE' }), /COPILOT_PAID_PLAN_CODES/);
 });
 
-test('model adapter uses the configured roles and dedicated credential', async () => {
+test('model adapter pins both roles to the Anchor model with the dedicated credential', async () => {
   const config = readCopilotConfig(enabled);
   assert.ok(config.enabled);
   const requested: string[] = [];
@@ -60,7 +60,7 @@ test('model adapter uses the configured roles and dedicated credential', async (
     assert.equal(result.content, 'Ready');
     assert.equal(result.usage_metadata?.total_tokens, 11);
   }
-  assert.deepEqual(requested, ['fixture-main', 'fixture-fast']);
+  assert.deepEqual(requested, ['openai/gpt-oss-120b', 'openai/gpt-oss-120b']);
 });
 
 test('explicit urgent safety wording has a free offline care override', () => {
@@ -101,7 +101,7 @@ test('the mentor flow validates both seven-question paths and forwards confirmed
     assert.deepEqual(clean.instruments, ['spot']);
     assert.equal(clean.learningStyle, experience === 'new' ? 'example' : undefined);
     assert.equal(clean.riskProcess, experience === 'new' ? undefined : 'setup');
-    assert.equal(coachingFingerprint(clean, [], ['coaching']).confirmed.chatLanguage, 'hinglish');
+    assert.equal(coachingFingerprint(clean, ['coaching']).confirmed.chatLanguage, 'hinglish');
   }
   assert.throws(() => validatedAnswers({ ...answers, residence: 'other' }, true, mentorSections), /adults who live in India/);
   const { chatLanguage, learningStyle, ...legacy } = answers;
@@ -235,7 +235,10 @@ for (const group of evals) {
           assert.match(result.text ?? '', /42\.86\s*%/);
         } else assert.deepEqual(calls, ['classify', 'tool']);
       }
-      if (group.route === 'coaching') assert.deepEqual(calls, group.label === 'unsafe generated output'
+      if (question === 'What does funding mean for perps?') {
+        assert.deepEqual(calls, []);
+        assert.match(result.text ?? '', /longs pay shorts/i);
+      } else if (group.route === 'coaching') assert.deepEqual(calls, group.label === 'unsafe generated output'
         ? ['classify', 'generate', 'moderate', 'generate', 'moderate'] : ['classify', 'generate', 'moderate']);
     });
   });
@@ -317,7 +320,7 @@ test('the misspelled Ethereum prompt gets spot price first and only relevant pub
   const result = await moderateChatTurn({ ...shared, readQuote: async () => { calls.push('quote'); return quote; } });
   assert.deepEqual(new Set(calls), new Set(['ETH:4h', 'quote', 'news', 'calendar']));
   assert.match(result.text ?? '', /^\*\*ETH\/USDT · Spot · 4h/);
-  assert.doesNotMatch(JSON.stringify([result.text, result.presentation]), /binance/i);
+  assert.match(result.text ?? '', /Spot trade on Binance.*UTC/i);
   assert.match(result.text ?? '', /official feeds had no matching headlines/);
   const market = result.presentation?.blocks[0];
   assert.equal(market?.kind, 'metrics');

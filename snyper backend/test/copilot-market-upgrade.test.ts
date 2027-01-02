@@ -130,7 +130,7 @@ test('bounded timeframe comparisons preserve candle provenance and expire the ca
 test('an explicit user-provided spot entry and reference produce only a price-move result', () => {
   const input = spotPositionInput('ETH spot 1,570 pe liya. Binance quote 1,650 hai. Kitna upar?');
   assert.deepEqual(input, { entry: 1570, reference: 1650 });
-  assert.match(spotPositionReply(input!, market, { price: 1655, asOf: new Date(now).toISOString() }, 'hinglish')!, /\+5\.1%.*Tumhara diya price 1,650 USDT.*quantity, fill price aur fees/);
+  assert.match(spotPositionReply(input!, market, { price: 1655, asOf: new Date(now).toISOString() }, 'hinglish')!, /\+5\.1%.*Aapka diya price 1,650 USDT.*quantity, fill price aur fees/);
   assert.deepEqual(spotPositionInput('My ETH Spot entry was 1570 USDT.'), { entry: 1570 });
   assert.match(spotPositionReply({ entry: 1570 }, market, { price: 1530, asOf: new Date(now).toISOString() }, 'en')!, /-2\.55%.*spot market.*UTC/);
   assert.equal(spotPositionReply({ entry: 1570 }, market, null, 'en'), null);

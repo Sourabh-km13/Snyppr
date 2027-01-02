@@ -50,6 +50,8 @@ For a supported Binance Spot pair, an **Open Chart** reply action selects that p
 
 Administrators land on `/admin` after sign-in. **Dashboard** and the workspace logo return there from any workspace page. Admin Charts, Performance, News, and Calendar use `/admin/charts`, `/admin/performance`, `/admin/news`, and `/admin/calendar`. The shared Anchor workspace remains at `/ai-copilot`. Co-pilot review and credit grants are available from `/admin` when chat is enabled. Use the dashboard's **Consultations** tab at `/admin?view=consultations` to manage bookings. For administrators, customer routes `/consultations`, `/notifications`, and `/contact` redirect to `/admin`. The admin account menu links to Settings and Sign out.
 
+Start a new chat from the history panel. Anchor uses your onboarding answers to tailor it. Existing conversations are accessible through history, and prior coaching preferences remain available to review and delete. The Charts link preserves the supported Spot pair, and replies use the current conversation’s language.
+
 ### Co-Pilot browser regression
 
 Sign-in and signup offer standalone mentor setup at `/ai-copilot/setup` for eligible accounts with incomplete profiles. **Skip for now** is remembered for that account in the current browser. Opening `/ai-copilot` still requires setup before chat, with workspace navigation available throughout. **Continue** checkpoints each submitted answer, and **Save and exit** stores the current selection. Saved drafts resume from the latest checkpoint after a refresh or departure. Completed profiles open Anchor with a welcome and a suggested prompt based on their coaching focus. Open **Mentor preferences** from chat history to edit individual answers, download data or delete the profile.
@@ -71,6 +73,10 @@ New reviewed replies appear in short phrases with a brief fade on the newest tex
 Position replies can show entry and verified reference prices on a two-point price scale, estimated profit or loss, market evidence, management scenarios and a completed trade review. Technical evidence is expandable. The Partial Exit Explorer models the selected size in the browser and updates the remaining price exposure without another chat turn.
 
 The Goal reality check uses verified starting and target capital, required total return, capital multiple, and the reported time limit. The card keeps full figures in both themes. Run `test/copilot-mentor.browser.js` against the disposable API and staged provider to capture the reply prose, structured blocks, screenshots, and console errors for mentor scenarios.
+
+Anchor loads the newest 24 messages by default. **Earlier messages** opens a keyboard-accessible archive of older pages with direct links to each page. The conversation and any unsent draft remain available when the archive closes. `test/copilot-memory.browser.js` accepts a Playwright browser and a disposable account with a seeded long conversation. It checks transcript paging, draft preservation, focus return, and the rendered reward-to-risk result at representative viewport sizes.
+
+`test/copilot-anchor-upgrade.browser.js` uses a Playwright browser, a local app origin and two synthetic onboarded accounts. It checks panic triage, Futures lot follow-ups, copy, Charts navigation and focus, comparison values, and the first reply in a fresh chat.
 
 All twelve Co-pilot calculators share the same form in the Calculators dialog and in chat. Chat can prefill explicitly reported inputs, and **Try an example** lets beginners try a calculation before entering their own figures. The authenticated calculator endpoint runs the math. Assumptions and exact figures are available in the result details.
 

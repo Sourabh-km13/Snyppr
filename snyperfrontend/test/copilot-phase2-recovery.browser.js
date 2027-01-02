@@ -1,8 +1,8 @@
 async (page, options = {}) => {
   const fs = await import('node:fs/promises');
   const directory = options.directory ?? 'scratchpad/copilot-phase2';
-  const { A: account } = JSON.parse(await fs.readFile(directory + '/fixture-auth.json', 'utf8'));
-  const root = 'http://127.0.0.1:5173';
+  const account = options.account ?? JSON.parse(await fs.readFile(directory + '/fixture-auth.json', 'utf8')).A;
+  const root = options.root ?? 'http://127.0.0.1:5173';
   const context = await page.context().browser().newContext({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' });
   try {
     const app = await context.newPage();
@@ -11,7 +11,7 @@ async (page, options = {}) => {
     await app.getByLabel('Password', { exact: true }).fill(account.password);
     await app.getByRole('button', { name: 'Sign In', exact: true }).click();
     await app.waitForURL(url => url.pathname !== '/login', { waitUntil: 'domcontentloaded' });
-    await app.goto(root + '/ai-copilot');
+    await app.goto(root + (options.chatId ? `/ai-copilot?view=chat&chat=${options.chatId}` : '/ai-copilot'));
     let disconnected = false;
     let observedInitialTurn = false;
     await app.route(/\/copilot\/turns\/[a-f0-9-]+$/, async route => {
@@ -31,12 +31,12 @@ async (page, options = {}) => {
     });
     const composer = app.getByRole('textbox', { name: 'Message Anchor' });
     const transcript = app.getByRole('log', { name: 'Conversation' });
-    await composer.fill('Hello Anchor');
+    await composer.fill(options.firstQuestion ?? 'Hello Anchor');
     await composer.press('Enter');
     await app.getByRole('button', { name: 'Reconnect', exact: true }).click({ timeout: 15_000 });
     await transcript.locator('.copilot-message-assistant').first().waitFor();
     if (!disconnected || await transcript.locator('.copilot-message-assistant').count() !== 1) throw Error('Stream recovery did not produce one reply');
-    await composer.fill('Compare the BTC Spot 1h and 4h candles and volume.');
+    await composer.fill(options.delayedQuestion ?? 'Compare the BTC Spot 1h and 4h candles and volume.');
     await composer.press('Enter');
     const cancellation = app.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/cancel'));
     await app.getByRole('button', { name: 'Stop reply', exact: true }).click();
@@ -46,7 +46,10 @@ async (page, options = {}) => {
     await app.getByRole('button', { name: 'Retry reply', exact: true }).click();
     await transcript.locator('.copilot-message-assistant').nth(1).waitFor();
     if (await transcript.locator('.copilot-message-assistant').count() !== 2) throw Error('Retry failed to produce exactly one additional reply');
-    return { streamRecovered: true, stopped: true, retried: true };
+    await app.reload({ waitUntil: 'domcontentloaded' });
+    await transcript.locator('.copilot-message-assistant').nth(1).waitFor();
+    if (await transcript.locator('.copilot-message-assistant').count() !== 2) throw Error('Reopening failed to restore both completed replies');
+    return { streamRecovered: true, stopped: true, retried: true, reopened: true };
   } finally {
     await context.close();
   }

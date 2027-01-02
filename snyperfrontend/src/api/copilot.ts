@@ -1,7 +1,7 @@
 import { authenticatedRequest, browserSessionSignals, handleSessionError, useAuthStore } from '../state/useAuthStore';
 import { ApiError } from './http';
 import { browserSessionId } from './session-identity';
-import type { MemoryChange, PreferenceField, ReplyPresentation, SavedPreference } from '../features/ai-copilot/chat/copilot-reply';
+import type { PreferenceField, ReplyPresentation, SavedPreference } from '../features/ai-copilot/chat/copilot-reply';
 
 export type CopilotAnswers = Record<string, string | string[]>;
 type Condition = { question: string; value: string; not?: boolean };
@@ -28,6 +28,7 @@ export type CopilotBootstrap = {
 export type CopilotChat = { id: string; title: string; updatedAt: string };
 export type CopilotConversation = Omit<CopilotChat, 'updatedAt'> & {
   turns: number; tokens: number; nearLimit: boolean; locked: boolean; activeTurnId: string | null;
+  olderCursor?: string | null;
   messages: { id: string; role: 'user' | 'assistant'; content: string; createdAt: string; presentation?: ReplyPresentation | null }[];
 };
 export type CopilotTurn = { id: string; chatId: string; state: 'queued' | 'working' | 'replied' | 'care' | 'redirected' | 'failed' | 'stopped';
@@ -74,12 +75,14 @@ export const exportCopilotProfile = (signal?: AbortSignal) => request<{
 }>('/data-export', { signal });
 
 export const getCopilotChats = (signal?: AbortSignal) => request<CopilotChat[]>('/chats', { signal });
-export const getCopilotChat = (id: string, signal?: AbortSignal) => request<CopilotConversation>(`/chats/${id}`, { signal });
-export type Carryover = { summary: string; revision: string };
-export const createCopilotChat = (carry?: { from: string; revision: string }) => request<Pick<CopilotChat, 'id' | 'title'>>('/chats', { method: 'POST', body: JSON.stringify({ carry }) });
+export function getCopilotChat(id: string, signal?: AbortSignal, before?: string) {
+  const query = new URLSearchParams({ history: 'recent' });
+  if (before) query.set('before', before);
+  return request<CopilotConversation>(`/chats/${id}?${query}`, { signal });
+}
+export const createCopilotChat = () => request<Pick<CopilotChat, 'id' | 'title'>>('/chats', { method: 'POST', body: '{}' });
 export const renameCopilotChat = (id: string, title: string) => request<Pick<CopilotChat, 'id' | 'title'>>(`/chats/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) });
 export const deleteCopilotChat = (id: string) => request<void>(`/chats/${id}`, { method: 'DELETE' });
-export const previewCopilotCarryover = (id: string) => request<Carryover>(`/chats/${id}/carryover-preview`);
 export const sendCopilotTurn = (id: string, input: { requestKey: string } & ({ text: string } | { retryOf: string })) =>
   request<{ turnId: string } | ChatNotice>(`/chats/${id}/turns`, { method: 'POST', body: JSON.stringify(input) });
 export const cancelCopilotTurn = (id: string) => request<{ state: CopilotTurn['state'] }>(`/turns/${id}/cancel`, { method: 'POST' });
@@ -105,10 +108,7 @@ export const recordCopilotHabit = (record: { habit: Habit; requestKey: string; m
   request('/journal', { method: 'POST', body: JSON.stringify(record) });
 export const deleteCopilotHabit = (id: string) => request<void>(`/journal/${id}`, { method: 'DELETE' });
 export const getCopilotLearning = (signal?: AbortSignal) => request<{ enabled: boolean; preference: { focus: Habit | null; preferences?: SavedPreference[] } | null }>('/learning', { signal });
-export const saveCopilotLearning = (focus: Habit) => request<void>('/learning', { method: 'PUT', body: JSON.stringify({ consent: true, focus }) });
 export const deleteCopilotLearning = () => request<void>('/learning', { method: 'DELETE' });
-export const saveCopilotPreference = (change: MemoryChange, signal?: AbortSignal) =>
-  request<void>('/learning/preferences', { method: 'PATCH', body: JSON.stringify({ consent: true, change }), signal });
 export const deleteCopilotPreference = (field: PreferenceField, signal?: AbortSignal) =>
   request<void>(`/learning/preferences/${field}`, { method: 'DELETE', signal });
 export const clearCopilotJournal = (signal?: AbortSignal) =>

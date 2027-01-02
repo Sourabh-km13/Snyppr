@@ -10,6 +10,17 @@ export function explicitMemoryRequest(text: string) {
       && /\b(?:spot|futures|perps|options)\b/i.test(text);
 }
 
+export function forgetFinancialDetails(text: string) {
+  return /\b(?:trading capital|loss(?:es)?|position size|exchange balance)\b|ट्रेडिंग कैपिटल|नुकसान|घाटा/iu.test(text)
+    && /(?:^|[.!?]\s*)(?:please\s+)?(?:forget|delete|erase|don['’]t (?:remember|retain|save))\b|\byaad\s+(?:mat rakhna|nahi rakhna)\b|याद (?:मत|न) रख/iu.test(text);
+}
+
+export function financialMemoryControl(language: ReplyLanguage) {
+  if (language === 'hi') return 'ये बातें आगे की chats के लिए saved preferences में नहीं रखी जातीं। इस chat में आपकी पुरानी messages अभी मौजूद हैं। उन्हें हटाने के लिए chat menu से conversation delete कर सकते हैं।';
+  if (language === 'hinglish') return 'Ye details future chats ki saved preferences mein store nahi hoti. Is chat mein aapke purane messages abhi bhi hain. Unhe hatana ho toh chat menu se conversation delete kar sakte hain.';
+  return 'These details aren’t stored as saved preferences for future chats. Your earlier messages are still in this conversation. You can remove them by deleting the conversation from the chat menu.';
+}
+
 export function preferenceRequest(text: string, saved: readonly SavedPreference[]): MemoryChange | null {
   if (!memoryRequest.test(text) || /\b(?:don't|do not|never|forget|delete)\b/i.test(text)) return null;
   const presentMarkets = [
@@ -39,7 +50,7 @@ export function memoryReply(text: string, language: ReplyLanguage, enabled: bool
   if (deleteRequest.test(text)) {
     blocks.push({ kind: 'memory_settings', title: hi ? 'सहेजी गई पसंद' : 'Saved preferences' });
     return { blocks, text: hi ? 'आप नीचे अपनी सहेजी गई पसंद देख सकते हैं या उसे हटा सकते हैं।'
-      : roman ? 'Neeche saved preferences dekh ya hata sakte ho.'
+      : roman ? 'Aap neeche purani saved preferences dekh ya hata sakte hain.'
         : 'You can review or remove saved preferences below.' };
   }
   if (!enabled) return { blocks, text: hi ? 'अलग चैट के लिए पसंद सहेजने की सुविधा उपलब्ध नहीं है।'

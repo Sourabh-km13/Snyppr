@@ -61,6 +61,7 @@ function Button({
   }) {
   const Comp = asChild ? Slot.Root : "button"
   const pending = !asChild && Boolean(loading)
+  const iconOnly = size === "icon" || size === "icon-xs" || size === "icon-sm" || size === "icon-lg"
 
   return (
     <Comp
@@ -73,7 +74,7 @@ function Button({
       aria-busy={pending || props['aria-busy']}
     >
       {!asChild && (loading !== undefined || loadingText !== undefined)
-        ? <ButtonFeedback loading={pending} loadingText={loadingText} showSpinner={showSpinner}>{children}</ButtonFeedback>
+        ? <ButtonFeedback loading={pending} loadingText={loadingText} showSpinner={showSpinner} iconOnly={iconOnly}>{children}</ButtonFeedback>
         : children}
     </Comp>
   )

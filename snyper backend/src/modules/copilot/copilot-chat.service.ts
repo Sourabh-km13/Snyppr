@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, asc, desc, eq, gt, inArray, isNotNull, notExists, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, lt, notExists, or, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.ts';
 import { copilotChats } from '../../db/schemas/copilot-chats.schema.ts';
 import { copilotJobs } from '../../db/schemas/copilot-jobs.schema.ts';
@@ -113,19 +113,34 @@ export function conversationTitle(text: string) {
   return title || 'Trading discussion';
 }
 
-export async function readConversation(db: Database, config: EnabledCopilotConfig, userId: string, chatId: string) {
+const transcriptPageSize = 24;
+
+export async function readConversation(db: Database, config: EnabledCopilotConfig, userId: string, chatId: string,
+  page?: { before?: string }) {
   const chat = await ownedChat(db, userId, chatId);
-  const [messages, usage, active] = await Promise.all([
+  const scope = and(eq(copilotMessages.userId, userId), eq(copilotMessages.chatId, chatId));
+  let before: number | undefined;
+  if (page?.before) {
+    const [cursor] = await db.select({ sequence: copilotMessages.sequence }).from(copilotMessages)
+      .where(and(scope, eq(copilotMessages.id, page.before)));
+    if (!cursor) throw missingChat();
+    before = cursor.sequence;
+  }
+  const [rows, usage, active, original] = await Promise.all([
     db.select({ id: copilotMessages.id, role: copilotMessages.role, content: copilotMessages.content, createdAt: copilotMessages.createdAt,
       presentation: copilotMessages.presentation })
-      .from(copilotMessages).where(and(eq(copilotMessages.userId, userId), eq(copilotMessages.chatId, chatId)))
-      .orderBy(asc(copilotMessages.sequence)).limit(120),
+      .from(copilotMessages).where(and(scope, before === undefined ? undefined : lt(copilotMessages.sequence, before)))
+      .orderBy(page ? desc(copilotMessages.sequence) : asc(copilotMessages.sequence)).limit(page ? transcriptPageSize + 1 : 120),
     conversationUsage(db, userId, chatId, config),
     db.select({ id: copilotTurns.id }).from(copilotTurns).where(and(eq(copilotTurns.chatId, chatId), inArray(copilotTurns.state, activeStates))).limit(1),
+    page && chat.title === 'New conversation' ? db.select({ content: copilotMessages.content }).from(copilotMessages)
+      .where(and(scope, eq(copilotMessages.role, 'user'))).orderBy(asc(copilotMessages.sequence)).limit(1) : [],
   ]);
-  const first = messages.find(message => message.role === 'user');
+  const messages = page ? rows.slice(0, transcriptPageSize).reverse() : rows;
+  const first = page ? original[0] : messages.find(message => message.role === 'user');
   const title = chat.title === 'New conversation' && first ? conversationTitle(first.content) : chat.title;
-  return { id: chat.id, title, ...usage, activeTurnId: active[0]?.id ?? null, messages };
+  return { id: chat.id, title, ...usage, activeTurnId: active[0]?.id ?? null, messages,
+    ...(page ? { olderCursor: rows.length > transcriptPageSize ? messages[0]!.id : null } : {}) };
 }
 
 export async function listConversations(db: Database, userId: string) {
@@ -141,38 +156,26 @@ export async function listConversations(db: Database, userId: string) {
 }
 
 export async function carryoverPreview(db: Database | Transaction, userId: string, chatId: string) {
-  const chat = await ownedChat(db, userId, chatId);
-  const records = await db.select({ content: copilotMessages.content }).from(copilotMessages)
-    .where(and(eq(copilotMessages.userId, userId), eq(copilotMessages.chatId, chatId), eq(copilotMessages.role, 'user'), notCareMessage(db)))
-    .orderBy(desc(copilotMessages.sequence)).limit(3);
-  const recent = records.reverse().filter(row => !urgentCareResponse(row.content)).map(row => row.content.slice(0, 300)).join('\n\n');
-  const prior = chat.summary && !urgentCareResponse(chat.summary) ? chat.summary.slice(0, 700) : '';
-  const summary = [prior, recent].filter(Boolean).join('\n\n').slice(0, 1_500);
-  return { summary, revision: createHash('sha256').update(summary).digest('hex') };
+  await ownedChat(db, userId, chatId);
+  return { summary: '', revision: createHash('sha256').update('').digest('hex') };
 }
 
 export async function createConversation(db: Database, userId: string, carry?: { from: string; revision: string }) {
   return db.transaction(async tx => {
     await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
     if (!await currentCopilotProfile(tx, userId)) throw needsOnboarding();
-    if (!carry) {
-      const [existing] = await tx.select({ id: copilotChats.id, title: copilotChats.title }).from(copilotChats)
-        .where(and(eq(copilotChats.userId, userId), eq(copilotChats.title, 'New conversation'),
-          sql`(${copilotChats.carePendingUntil} is null or ${copilotChats.carePendingUntil} <= statement_timestamp())`,
-          sql`${copilotChats.carriedContext} is null and not exists
-            (select 1 from ${copilotMessages} where ${copilotMessages.chatId} = ${copilotChats.id})`))
-        .orderBy(desc(copilotChats.updatedAt)).limit(1);
-      if (existing) return existing;
-    }
+    if (carry) await ownedChat(tx, userId, carry.from);
+    const [existing] = await tx.select({ id: copilotChats.id, title: copilotChats.title }).from(copilotChats)
+      .where(and(eq(copilotChats.userId, userId), eq(copilotChats.title, 'New conversation'),
+        sql`(${copilotChats.carePendingUntil} is null or ${copilotChats.carePendingUntil} <= statement_timestamp())`,
+        sql`${copilotChats.carriedContext} is null and not exists
+          (select 1 from ${copilotMessages} where ${copilotMessages.chatId} = ${copilotChats.id})`))
+      .orderBy(desc(copilotChats.updatedAt)).limit(1);
+    if (existing) return existing;
     const [count] = await tx.select({ count: sql<number>`count(*)`.mapWith(Number) }).from(copilotChats)
       .where(eq(copilotChats.userId, userId));
     if ((count?.count ?? 0) >= 50) throw new AuthError(409, 'COPILOT_CHAT_CAPACITY', 'You can keep up to 50 conversations. Delete one before starting another.');
-    const preview = carry ? await carryoverPreview(tx, userId, carry.from) : null;
-    if (carry && (!preview?.summary || preview.revision !== carry.revision)) {
-      throw new AuthError(409, 'COPILOT_CARRY_CHANGED', 'The summary changed. Review it again before starting a new chat.');
-    }
-    const carriedContext = preview?.summary ?? null;
-    const [chat] = await tx.insert(copilotChats).values({ userId, carriedContext, carriedFrom: carry?.from }).returning({ id: copilotChats.id, title: copilotChats.title });
+    const [chat] = await tx.insert(copilotChats).values({ userId }).returning({ id: copilotChats.id, title: copilotChats.title });
     return chat!;
   });
 }
@@ -301,9 +304,15 @@ export async function deleteConversation(tx: Transaction, userId: string, chatId
   await tx.delete(copilotChats).where(and(eq(copilotChats.id, chatId), eq(copilotChats.userId, userId)));
 }
 
+export type StageUsage = {
+  stage: string; model: string; requests?: number; durationMs?: number; missingUsage?: boolean; inputTokens?: number; outputTokens?: number; fallback?: boolean;
+};
 export type ModeratedOutcome = { state: 'replied' | 'care' | 'redirected' | 'failed' | 'stopped'; text?: string; reason?: string;
   inputTokens?: number; outputTokens?: number; model?: string; durationMs?: number; firstTokenMs?: number; billable?: boolean; presentation?: ReplyPresentation;
-  execution?: { modelStages: number; toolReads: number; invalidPresentation: boolean; outputReview?: string } };
+  execution?: { modelStages: number; toolReads: number; invalidPresentation: boolean; outputReview?: string;
+    reviewRule?: string; reviewReason?: string; fallbackUsed?: boolean;
+    responseMode?: string; userState?: string;
+    providerRequests?: number; incompleteUsage?: boolean; totalInputTokens?: number; totalOutputTokens?: number; stages?: StageUsage[] } };
 
 export async function finalizeTurn(db: Database, job: ClaimedCopilotJob, turnId: string, result: ModeratedOutcome,
   context?: { profileRevision: string; carriedFrom: string | null }) {
@@ -315,6 +324,8 @@ export async function finalizeTurn(db: Database, job: ClaimedCopilotJob, turnId:
     const [lease] = await tx.select({ id: copilotJobs.id }).from(copilotJobs).where(and(eq(copilotJobs.id, job.id),
       eq(copilotJobs.leaseEpoch, job.leaseEpoch), eq(copilotJobs.state, 'RUNNING'), gt(copilotJobs.leaseExpiresAt, now))).for('update');
     if (!lease) return;
+    const inputTokens = result.execution?.totalInputTokens ?? result.inputTokens;
+    const outputTokens = result.execution?.totalOutputTokens ?? result.outputTokens;
     const profile = await currentCopilotProfile(tx, job.userId);
     if (!profile) result = { state: 'stopped', reason: 'PROFILE_CHANGED' };
     if (context && profile) {
@@ -344,7 +355,7 @@ export async function finalizeTurn(db: Database, job: ClaimedCopilotJob, turnId:
       replyId = reply!.id;
     }
     await tx.update(copilotTurns).set({ state: result.state, replyId, reason: result.reason,
-      inputTokens: result.inputTokens, outputTokens: result.outputTokens, durationMs: result.durationMs,
+      inputTokens, outputTokens, durationMs: result.durationMs,
       model: result.model, eventVersion: sql`${copilotTurns.eventVersion} + 1`, updatedAt: now }).where(eq(copilotTurns.id, turnId));
     await resolveCredit(tx, job.userId, turnId, result.state === 'replied' && result.billable !== false);
   });

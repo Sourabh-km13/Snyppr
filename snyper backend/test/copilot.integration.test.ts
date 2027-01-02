@@ -12,6 +12,7 @@ import { copilotJobs } from '../src/db/schemas/copilot-jobs.schema.ts';
 import { copilotMessages } from '../src/db/schemas/copilot-messages.schema.ts';
 import { copilotOnboardingDrafts } from '../src/db/schemas/copilot-onboarding-drafts.schema.ts';
 import { copilotProfiles } from '../src/db/schemas/copilot-profiles.schema.ts';
+import { copilotTurns } from '../src/db/schemas/copilot-turns.schema.ts';
 import { economicEvents } from '../src/db/schemas/economic-events.schema.ts';
 import { newsItems } from '../src/db/schemas/news-items.schema.ts';
 import { planFeatures } from '../src/db/schemas/plan-features.schema.ts';
@@ -31,6 +32,7 @@ import { startCopilotChatWorker } from '../src/modules/copilot/copilot-chat-work
 import { publicContext } from '../src/modules/copilot/copilot-public-context.ts';
 import { grantCredits, lockCreditAccount, readCredits, reserveCredit, resolveCredit } from '../src/modules/copilot/copilot-credits.ts';
 import { readConversation, readTurn, submitTurn } from '../src/modules/copilot/copilot-chat.service.ts';
+import { editPreference, updateLearning } from '../src/modules/copilot/copilot-habits.ts';
 import { nextTestPhone, useTestDatabase } from './database-fixture.ts';
 
 const { db, pool } = useTestDatabase();
@@ -69,6 +71,17 @@ test('Co-pilot research observes published times, official configured feeds, and
   assert.equal(news.blocks.length, 1);
   assert.match(news.guidance, /Monetary policy release fixture/);
   assert.doesNotMatch(news.guidance, /Future monetary|Old monetary/);
+  const trump = () => publicContext(db, account.id, feeds, 'news', 'Any news about Trump today?', { now });
+  assert.equal((await trump()).availability, 'empty');
+  await db.insert(newsItems).values([
+    { ...proof, guid: 'entity', title: 'Remarks on Trump policy', publishedAt: new Date(now - 5_000) },
+    { ...proof, guid: 'false-match', title: 'Trumpet award', publishedAt: new Date(now - 2_000) },
+    { ...proof, guid: 'wrong-source', source: 'statcan', title: 'Trump fixture', publishedAt: new Date(now - 1_000) },
+  ]);
+  const targeted = await trump();
+  assert.equal(targeted.blocks.length, 1);
+  assert.match(targeted.guidance, /Remarks on Trump policy/);
+  assert.equal((await publicContext(db, account.id, feeds, 'news', 'Trump GDP news', { now })).availability, 'empty');
   const calendar = await publicContext(db, account.id, feeds, 'calendar', 'PCE calendar', { now });
   assert.equal(calendar.blocks[0]?.kind, 'source');
   assert.match(calendar.guidance, /provisional/);
@@ -266,18 +279,19 @@ test('chat admission, moderation, funding, privacy and reporting work through th
   await db.update(copilotChats).set({ carePendingUntil: sql`statement_timestamp() - interval '1 second'` })
     .where(eq(copilotChats.id, createdCare.chatId));
   assert.deepEqual(await (await call('/support/check', 'POST', { chatId: createdCare.chatId, text: 'Explain slippage.' })).json(), { notice: null });
-  assert.equal((await (await call('/learning')).json()).preference, null);
-  assert.equal((await call('/learning', 'PUT', { consent: true, focus: 'moved_stop' })).status, 204);
-  assert.equal((await (await call('/learning')).json()).preference.provenance, 'user_confirmed');
-  const marketPreference = { field: 'markets', value: ['spot'] };
-  assert.equal((await call('/learning/preferences', 'PATCH', { consent: false, change: marketPreference })).status, 400);
-  assert.equal((await call('/learning/preferences', 'PATCH', { consent: true, change: marketPreference })).status, 204);
+  const userId = owner.id;
+  assert.deepEqual(await (await call('/learning')).json(), { enabled: false, preference: null });
+  assert.equal((await call('/learning', 'PUT', { consent: true, focus: 'moved_stop' })).status, 404);
+  const marketPreference = { field: 'markets', value: ['spot'] } as const;
+  assert.equal((await call('/learning/preferences', 'PATCH', { consent: true, change: marketPreference })).status, 404);
+  await updateLearning(db, userId, 'moved_stop', true);
+  await editPreference(db, userId, 'markets', { field: 'markets', value: ['spot'] });
   assert.equal((await (await call('/learning', 'GET', undefined, tokens[1])).json()).preference, null);
   assert.deepEqual((await (await call('/learning')).json()).preference.preferences[0].value, ['spot']);
-  assert.equal((await call('/learning/preferences', 'PATCH', { consent: true, change: { ...marketPreference, value: ['spot', 'futures'] } })).status, 204);
-  assert.deepEqual((await (await call('/learning')).json()).preference.preferences[0].value, ['spot', 'futures']);
   assert.equal((await call('/learning/preferences/markets', 'DELETE')).status, 204);
   assert.deepEqual((await (await call('/learning')).json()).preference.preferences, []);
+  assert.equal((await call('/learning', 'DELETE')).status, 204);
+  assert.equal((await (await call('/learning')).json()).preference, null);
   const ratio = await (await call('/calculators/reward_risk', 'POST', { entry: 100, stop: 95, target: 112 })).json();
   assert.deepEqual(ratio.values.map((item: { value: number }) => item.value), [5, 12, 2.4]);
   assert.equal((await call('/calculators/reward_risk', 'POST', { entry: 100, stop: 105, target: 112 })).status, 400);
@@ -295,10 +309,16 @@ test('chat admission, moderation, funding, privacy and reporting work through th
   assert.deepEqual((await (await call('/journal')).json()).entries, []);
   assert.equal((await (await call('/journal', 'GET', undefined, tokens[1])).json()).entries[0].id, otherJournal.requestKey);
   const carry = await (await call(`/chats/${id}/carryover-preview`)).json();
-  assert.equal((await call('/chats', 'POST', { carry: { from: id, revision: '0'.repeat(64) } })).status, 409);
-  const child = await (await call('/chats', 'POST', { carry: { from: id, revision: carry.revision } })).json();
-  const [carried] = await db.select().from(copilotChats).where(eq(copilotChats.id, child.id));
-  assert.equal(carried?.carriedContext, carry.summary);
+  assert.equal(carry.summary, '');
+  assert.equal((await call(`/chats/${id}/carryover-preview`, 'GET', undefined, tokens[1])).status, 404);
+  assert.equal((await call('/chats', 'POST', { carry: { from: id, revision: carry.revision } }, tokens[1])).status, 404);
+  const legacyCreate = await call('/chats', 'POST', { carry: { from: id, revision: '0'.repeat(64) } });
+  assert.equal(legacyCreate.status, 201);
+  const child = await legacyCreate.json();
+  const [fresh] = await db.select().from(copilotChats).where(eq(copilotChats.id, child.id));
+  assert.equal(fresh?.carriedContext, null);
+  assert.equal(fresh?.carriedFrom, null);
+  await db.update(copilotChats).set({ carriedContext: 'Old stored carryover', carriedFrom: id }).where(eq(copilotChats.id, child.id));
   assert.equal((await call(`/chats/${id}`, 'DELETE')).status, 204);
   const [afterDeletion] = await db.select().from(copilotChats).where(eq(copilotChats.id, child.id));
   assert.equal(afterDeletion?.carriedContext, null);
@@ -386,13 +406,15 @@ test('long conversations compact older context, keep the transcript and enforce 
   t.after(startCopilotChatWorker(db, pool, config, pino({ level: 'silent' }), {
     classify: async () => 'coaching',
     generate: async context => {
+      context.onStageUsage?.({ stage: 'generate', model: 'fixture-main', inputTokens: 66, outputTokens: 14 });
       assert.equal(context.summary, 'The learner stated a written review rule.');
       assert.equal(context.history.length, 12);
       assert.match(context.history.at(-1)!.content, /review next/);
       return { text: 'Check whether you followed your written rule.', model: 'fixture-main', inputTokens: 66, outputTokens: 14 };
     },
     approve: async () => true,
-    summarize: async older => {
+    summarize: async (older, _prior, _signal, report) => {
+      report?.({ stage: 'summarize', model: 'fixture-main', inputTokens: 104, outputTokens: 16 });
       assert.equal(older.length, 5);
       return 'The learner stated a written review rule.';
     },
@@ -406,10 +428,245 @@ test('long conversations compact older context, keep the transcript and enforce 
   assert.equal(turn?.state, 'replied');
   const detail = await readConversation(db, config, account.id, chat.id);
   assert.equal(detail.messages.length, 18);
-  assert.equal(detail.tokens, 80);
+  assert.equal(detail.tokens, 80 + 120);
   assert.ok(detail.nearLimit && detail.locked);
   await assert.rejects(submitTurn(db, config, account.id, chat.id, { requestKey: randomUUID(), text: 'A follow-up.' }),
     { code: 'COPILOT_CHAT_LOCKED' });
+});
+
+test('a summary outage preserves recent context and retries compaction on the next turn', async t => {
+  const [account, operator] = await Promise.all([createAccount('copilot-summary-outage'), createAccount('copilot-summary-outage-grant')]);
+  const config = readCopilotConfig({ COPILOT_ENABLED: 'true', GROQ_COPILOT_API_KEY: 'fixture',
+    GROQ_MODEL_MAIN: 'fixture-main', GROQ_MODEL_FAST: 'fixture-fast' });
+  assert.ok(config.enabled);
+  await db.insert(copilotProfiles).values({ userId: account.id, answers: { residence: 'IN', adult: 'yes' },
+    bankVersion, consentVersion, consentedAt: sql`statement_timestamp()` });
+  const chat = await makeChat(account.id);
+  const priorSummary = 'The learner keeps a written practice journal.';
+  const newSummary = 'The learner also distinguishes paper trades from live positions.';
+  await db.update(copilotChats).set({ summary: priorSummary, summarizedThrough: 2 }).where(eq(copilotChats.id, chat.id));
+  const latestAnswer = 'Compare what you wrote before the trade with what you recorded afterward.';
+  await db.insert(copilotMessages).values(Array.from({ length: 16 }, (_, index) => ({
+    userId: account.id, chatId: chat.id, sequence: index + 1, role: index % 2 ? 'assistant' as const : 'user' as const,
+    content: index === 15 ? latestAnswer : `Synthetic message ${index + 1}. ${'Review the practice journal. '.repeat(56)}`,
+  })));
+  await grantCredits(db, account.id, operator.id, 2, randomUUID());
+
+  const summaryAttempts: string[][] = [];
+  const seenContext: { summary?: string; history: string[] }[] = [];
+  const reply = 'Start with the reason for the decision that you recorded before the trade.';
+  await createCopilotCheckpointer(pool).setup();
+  t.after(startCopilotChatWorker(db, pool, config, pino({ level: 'silent' }), {
+    classify: async () => 'coaching',
+    generate: async context => {
+      seenContext.push({ summary: context.summary, history: context.history.map(message => message.content) });
+      return { text: reply, model: 'fixture-main', inputTokens: 66, outputTokens: 14 };
+    },
+    approve: async () => true,
+    summarize: async (older, prior) => {
+      assert.equal(prior, priorSummary);
+      summaryAttempts.push(older.map(message => message.content));
+      if (summaryAttempts.length === 1) throw Object.assign(new Error('Fixture summary outage'), { status: 429 });
+      return newSummary;
+    },
+  }));
+
+  const send = async (text: string) => {
+    const { turnId } = await submitTurn(db, config, account.id, chat.id, { requestKey: randomUUID(), text });
+    for (let i = 0; i < 50; i++) {
+      const turn = await readTurn(db, account.id, turnId);
+      if (turn.state !== 'queued' && turn.state !== 'working') return turn;
+      await delay(100);
+    }
+    assert.fail('The chat worker did not finish the turn');
+  };
+
+  const firstQuestion = 'Can you explain that journal review more simply?';
+  const firstTurn = await send(firstQuestion);
+  assert.equal(firstTurn.state, 'replied');
+  const afterOutage = await findOwnedCopilotChat(db, account.id, chat.id);
+  assert.equal(afterOutage?.summary, priorSummary);
+  assert.equal(afterOutage?.summarizedThrough, 2);
+  assert.equal(seenContext[0]?.summary, priorSummary);
+  assert.equal(seenContext[0]?.history.length, 12);
+  assert.deepEqual(seenContext[0]?.history.slice(-2), [latestAnswer, firstQuestion]);
+
+  const secondQuestion = 'How can I organize the reflection in my journal?';
+  assert.equal((await send(secondQuestion)).state, 'replied');
+  assert.equal(summaryAttempts.length, 2);
+  assert.ok(summaryAttempts[0]!.length > 0);
+  assert.deepEqual(summaryAttempts[1]!.slice(0, summaryAttempts[0]!.length), summaryAttempts[0]);
+  const recovered = await findOwnedCopilotChat(db, account.id, chat.id);
+  assert.equal(recovered?.summary, newSummary);
+  assert.equal(recovered?.summarizedThrough, 7);
+  assert.equal(seenContext[1]?.summary, newSummary);
+  assert.deepEqual(seenContext[1]?.history.slice(-2), [reply, secondQuestion]);
+  const detail = await readConversation(db, config, account.id, chat.id);
+  assert.equal(detail.messages.length, 20);
+  assert.match(detail.messages[0]!.content, /^Synthetic message 1\./);
+});
+
+test('an authenticated 200th turn recalls original inputs and every archived message remains readable', async t => {
+  const config = readCopilotConfig({ COPILOT_ENABLED: 'true', COPILOT_CHAT_ENABLED: 'true', GROQ_COPILOT_API_KEY: 'fixture',
+    GROQ_MODEL_MAIN: 'fixture-main', GROQ_MODEL_FAST: 'fixture-fast', COPILOT_MAX_TURNS: '250' });
+  assert.ok(config.enabled);
+  const [owner, other] = await Promise.all([createAccount('long-memory-owner'), createAccount('long-memory-other')]);
+  await db.insert(copilotProfiles).values([owner, other].map(account => ({ userId: account.id,
+    answers: { residence: 'IN', adult: 'yes' }, bankVersion, consentVersion, consentedAt: sql`statement_timestamp()` })));
+  const [chat, unrelated, foreign] = await Promise.all([makeChat(owner.id), makeChat(owner.id), makeChat(other.id)]);
+  const example = 'Hypothetical ETH futures short: entry $1,600, quantity 10 ETH, stop-loss $2,000, target $1,500.';
+  const correction = 'Target ko 1450 kar dete hain, ab RR kya hai?';
+  const capital = 'My total trading capital is 80,000 INR. My risk tolerance is 1%.';
+  const riskProbe = 'What is 1% risk per trade on my current trading capital?';
+  const [foreignMessage] = await db.insert(copilotMessages).values([
+    { chatId: foreign.id, userId: other.id, sequence: 1, role: 'user', content: 'My trading capital is 99,000 INR.' },
+    { chatId: unrelated.id, userId: owner.id, sequence: 1, role: 'user', content: example },
+    { chatId: unrelated.id, userId: owner.id, sequence: 2, role: 'user', content: 'Hypothetical ETH futures short: entry $1,500, stop $1,650, target $1,200.' },
+  ]).returning();
+  const createdAt = new Date(Date.now() - 3 * 86_400_000);
+  const messages = (await db.insert(copilotMessages).values(Array.from({ length: 398 }, (_, index) => ({
+    userId: owner.id, chatId: chat.id, sequence: index + 1, role: index % 2 ? 'assistant' as const : 'user' as const,
+    content: index === 0 ? example : index === 2 ? capital
+      : index % 2 ? 'Consider how spread changes execution.' : 'How does spread work?', createdAt,
+  }))).returning()).sort((a, b) => a.sequence - b.sequence);
+  await db.insert(copilotTurns).values(messages.filter(message => message.role === 'user').map((message, index) => ({
+    userId: owner.id, chatId: chat.id, requestKey: randomUUID(), messageId: message.id, replyId: messages[index * 2 + 1]!.id,
+    state: 'replied' as const, inputTokens: 300, outputTokens: 50, createdAt,
+  })));
+  await db.update(copilotChats).set({ summary: 'The user had an ETH example. Some values were omitted.', summarizedThrough: 375 })
+    .where(eq(copilotChats.id, chat.id));
+  const sessions = createSessionService({ db, accessSecret: Buffer.alloc(32, 51), rateSecret: Buffer.alloc(32, 52), issuer: 'https://app.example.test' });
+  const tokens = await Promise.all([owner, other].map(async account => {
+    const session = await sessions.signIn(account.email, password, '192.0.2.35');
+    assert.ok('accessToken' in session);
+    return session.accessToken;
+  }));
+  const logger = pino({ level: 'silent' });
+  const app = createApp({ logger, checkDatabase: () => pool.query('SELECT 1'), copilotRouter: createCopilotRouter(db, sessions, config, pool) });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const call = (path: string, token = tokens[0], body?: object) => fetch(`http://127.0.0.1:${address.port}/api/v1/copilot${path}`, {
+    method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(10_000),
+  });
+  let providerCalls = 0;
+  const unavailable = async (): Promise<never> => { providerCalls++; throw new Error('Fixture provider is unavailable'); };
+  await createCopilotCheckpointer(pool).setup();
+  t.after(startCopilotChatWorker(db, pool, config, logger, {
+    classify: unavailable, generate: unavailable, approve: unavailable,
+    summarize: async () => { throw new Error('Fixture compactor is unavailable'); },
+  }));
+
+  const submitted = await call(`/chats/${chat.id}/turns`, tokens[0], { text: correction, requestKey: randomUUID() });
+  assert.equal(submitted.status, 202);
+  const { turnId } = await submitted.json();
+  let turn;
+  for (let i = 0; i < 50; i++) {
+    turn = await readTurn(db, owner.id, turnId);
+    if (turn.state !== 'queued' && turn.state !== 'working') break;
+    await delay(100);
+  }
+  assert.equal(turn?.state, 'replied');
+  assert.match(turn?.reply ?? '', /0\.375.*1,600.*2,000.*1,450/s);
+  assert.equal(providerCalls, 0);
+
+  const recent = `/chats/${chat.id}?history=recent`;
+  assert.equal((await call(recent, tokens[1])).status, 404);
+  assert.equal((await call(`${recent}&before=${foreignMessage!.id}`)).status, 404);
+  const readPage = async (path: string): Promise<Awaited<ReturnType<typeof readConversation>>> => {
+    const response = await call(path);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  let page = await readPage(recent);
+  assert.equal(page.turns, 200);
+  assert.equal(page.locked, false);
+  assert.equal(page.messages.at(-1)?.id, turn.replyId);
+  const ids = page.messages.map(message => message.id);
+  while (page.olderCursor) {
+    page = await readPage(`${recent}&before=${page.olderCursor}`);
+    assert.ok(page.messages.length <= 24);
+    ids.unshift(...page.messages.map(message => message.id));
+  }
+  assert.equal(ids.length, 400);
+  assert.deepEqual(ids.slice(0, 398), messages.map(message => message.id));
+  assert.equal(page.messages[0]?.content, example);
+  const ask = async (id: string, userId: string, token: string, text: string) => {
+    const response = await call(`/chats/${id}/turns`, token, { text, requestKey: randomUUID() });
+    assert.equal(response.status, 202);
+    const job = await response.json();
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const result = await readTurn(db, userId, job.turnId);
+      if (result.state !== 'queued' && result.state !== 'working') return result;
+      await delay(100);
+    }
+    assert.fail('Financial follow-up did not reach a terminal state.');
+  };
+  const compound = await ask(chat.id, owner.id, tokens[0]!, 'What is my current trading capital? Also explain what an invalidation rule is.');
+  assert.equal(compound.state, 'replied');
+  assert.match(compound.reply ?? '', /80,000 INR.*observable condition/s);
+  assert.doesNotMatch(compound.reply ?? '', /99,000 INR/);
+  const mixed = await ask(chat.id, owner.id, tokens[0]!, 'I lost 300 INR; what is leverage and what is 1% risk per trade on my current trading capital?');
+  assert.equal(mixed.state, 'replied');
+  assert.match(mixed.reply ?? '', /loss.*800 INR.*Leverage/s);
+  assert.doesNotMatch(mixed.reply ?? '', /99,000 INR/);
+  const isolated = await ask(unrelated.id, owner.id, tokens[0]!, riskProbe);
+  assert.match(isolated.reply ?? '', /What trading capital should I use/);
+  assert.equal((await call(`/chats/${chat.id}/turns`, tokens[1], { text: riskProbe, requestKey: randomUUID() })).status, 404);
+  const clarify = await ask(unrelated.id, owner.id, tokens[0]!, correction);
+  assert.match(clarify.reply ?? '', /1,600 entry wala ya 1,500 entry wala/);
+  assert.equal(clarify.presentation, null);
+  const selected = await ask(unrelated.id, owner.id, tokens[0]!, '1600 wala');
+  assert.equal(selected.state, 'replied');
+  assert.match(selected.reply ?? '', /0\.375.*1,600.*2,000.*1,450/s);
+  assert.equal(providerCalls, 0);
+  assert.equal(page.title, 'Hypothetical ETH futures short entry 1');
+  assert.equal((await readPage(`/chats/${chat.id}`)).messages.length, 120);
+});
+
+test('the worker uses onboarding and current-chat messages without legacy cross-chat personalization', async t => {
+  const owner = await createAccount('anchor-legacy-personalization');
+  const config = readCopilotConfig({ COPILOT_ENABLED: 'true', COPILOT_CHAT_ENABLED: 'true', COPILOT_LEARNING_ENABLED: 'true', GROQ_COPILOT_API_KEY: 'fixture' });
+  assert.ok(config.enabled);
+  const original = await makeChat(owner.id);
+  const reopened = await makeChat(owner.id);
+  await db.insert(copilotProfiles).values({ userId: owner.id, answers: { residence: 'IN', adult: 'yes', experience: 'new', chatLanguage: 'hinglish' },
+    bankVersion, consentVersion, consentedAt: new Date() });
+  await updateLearning(db, owner.id, 'moved_stop', true);
+  await editPreference(db, owner.id, 'experience', { field: 'experience', value: 'advanced' });
+  await db.insert(copilotMessages).values([
+    { chatId: original.id, userId: owner.id, sequence: 1, role: 'user', content: 'ORIGINAL_CHAT_SENTINEL' },
+    { chatId: reopened.id, userId: owner.id, sequence: 2, role: 'user', content: 'OWNED_CHAT_SENTINEL' },
+  ]);
+  await db.update(copilotChats).set({ carriedFrom: original.id, carriedContext: 'CARRIED_SENTINEL',
+    summary: 'LEGACY_SUMMARY_SENTINEL', summarizedThrough: 1 }).where(eq(copilotChats.id, reopened.id));
+  await createCopilotCheckpointer(pool).setup();
+  let observed = '';
+  const provider = {
+    classify: async (_text: string, _signal: AbortSignal, input?: object) => {
+      observed = JSON.stringify(input);
+      return 'coaching' as const;
+    },
+    generate: async () => ({ text: 'A robust rule is one you can review across different markets.', model: 'fixture' }),
+    approve: async () => true,
+    summarize: async () => assert.fail('A short fresh exchange should not invoke compaction.'),
+  };
+  t.after(startCopilotChatWorker(db, pool, config, pino({ level: 'silent' }), provider));
+  const admitted = await submitTurn(db, config, owner.id, reopened.id, { text: 'How can I review my decision?', requestKey: randomUUID() }, true);
+  assert.ok('turnId' in admitted);
+  for (let i = 0; i < 50; i++) {
+    const state = await readTurn(db, owner.id, admitted.turnId);
+    if (state.state === 'replied') break;
+    await delay(100);
+  }
+  assert.equal((await readTurn(db, owner.id, admitted.turnId)).state, 'replied');
+  assert.match(observed, /OWNED_CHAT_SENTINEL/);
+  assert.match(observed, /"experience":"new"/);
+  assert.doesNotMatch(observed, /CARRIED_SENTINEL|ORIGINAL_CHAT_SENTINEL|LEGACY_SUMMARY_SENTINEL|advanced|moved_stop/);
+  assert.equal((await readConversation(db, config, owner.id, original.id)).messages[0]?.content, 'ORIGINAL_CHAT_SENTINEL');
 });
 
 test('LangGraph checkpoints persist across saver instances, isolate threads and can be deleted', async () => {

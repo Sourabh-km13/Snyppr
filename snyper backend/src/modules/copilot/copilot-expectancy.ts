@@ -84,10 +84,10 @@ export function expectancyReply(history: ChatMessage[], language: ReplyLanguage)
     if (target === undefined) return { text: roman ? 'Agar win rate zero hai, koi bhi average win break-even nahi bana sakti.' : hindi
       ? 'शून्य जीत दर पर किसी औसत जीत से ब्रेक-ईवन संभव नहीं है।' : 'At a zero win rate, no average win can bring this sample to break-even.', blocks: [] };
     return { text: hindi ? `ब्रेक-ईवन के लिए औसत जीत लगभग ${display(target)} चाहिए। इसमें आपके बताए औसत नुकसान और प्रति ट्रेड की कुल फीस शामिल हैं।`
-      : roman ? `Break-even ke liye average win lagbhag ${display(target)} honi chahiye. Isme tumhara average loss aur entry-exit ki total fee dono shamil hain.`
+      : roman ? `Break-even ke liye average win lagbhag ${display(target)} honi chahiye. Isme aapka average loss aur entry-exit ki total fee dono shamil hain.`
         : `You need an average win of about ${display(target)} to break even at that win rate, given your average loss and round-trip fee.`, blocks: [] };
   }
   return { text: hindi ? `आपके आँकड़ों से फीस के बाद प्रति ट्रेड औसत नतीजा ${display(net)} है। जीत और नुकसान को उनकी आवृत्ति से भार देकर कुल फीस घटाई गई है।`
-    : roman ? `Tumhare diye numbers par fees ke baad har trade ka average result ${display(net)} hai. Jeet aur loss kitni baar hote hain, dono ko gin kar phir fees ghatai hain.`
+    : roman ? `Aapke diye numbers par fees ke baad har trade ka average result ${display(net)} hai. Jeet aur loss kitni baar hote hain, dono ko gin kar phir fees ghatai hain.`
       : `With these numbers, your average result after fees is ${display(net)} per trade. The calculation counts how often you win and lose, then subtracts the fees.`, blocks: [tool] };
 }

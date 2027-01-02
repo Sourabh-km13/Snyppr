@@ -1,9 +1,8 @@
 import { memo, useId, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronDown, FileText } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, FileText } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { deleteCopilotLearning, deleteCopilotPreference, getCopilotLearning,
-  saveCopilotPreference } from '../../../api/copilot';
+import { deleteCopilotLearning, deleteCopilotPreference, getCopilotLearning } from '../../../api/copilot';
 import { Button } from '../../../components/workspace-ui/button';
 import { useAuthStore } from '../../../state/useAuthStore';
 import { CoinMark } from '../../charts/InstrumentControls';
@@ -62,8 +61,9 @@ function formatEventTime(event: NonNullable<Extract<ReplyBlock, { kind: 'source'
 }
 
 const chartNavigationCopy = {
-  en: { link: 'Open Chart', available: 'Select Find Setup to check for published analysis.', admin: 'View the selected market in Admin Charts.' },
-  hi: { link: 'चार्ट खोलें', available: 'प्रकाशित विश्लेषण देखने के लिए Find Setup चुनें।', admin: 'इस बाज़ार को Admin Charts में देखें।' },
+  en: { link: 'Open Chart', available: 'Use Snyprr’s AI chart analysis (Find Setup) to check for a trading setup on this coin.', admin: 'View the selected market in Admin Charts.' },
+  hinglish: { link: 'Chart kholiye', available: 'AI chart analysis ke liye Charts mein Find Setup chuniye.', admin: 'Is market ko Admin Charts mein dekhiye.' },
+  hi: { link: 'चार्ट खोलें', available: 'इस कॉइन में ट्रेडिंग सेटअप देखने के लिए Snyprr के AI चार्ट एनालिसिस (Find Setup) का इस्तेमाल करें।', admin: 'इस बाज़ार को Admin Charts में देखें।' },
 };
 
 function ChartNavigation({ block }: { block: Extract<ReplyBlock, { kind: 'chart_navigation' }> }) {
@@ -71,7 +71,8 @@ function ChartNavigation({ block }: { block: Extract<ReplyBlock, { kind: 'chart_
   const descriptionId = useId();
   const market = findMarket(block.symbol);
   if (!market) return null;
-  const copy = chartNavigationCopy[block.language === 'hi' ? 'hi' : 'en'];
+  const copy = chartNavigationCopy[block.language];
+  const htmlLanguage = block.language === 'hinglish' ? 'hi-Latn' : block.language;
   const pair = `${market.coin}/USDT`;
   return <section className="copilot-reply-block copilot-chart-navigation" data-kind={block.kind}>
     <div className="copilot-chart-navigation-content">
@@ -82,13 +83,13 @@ function ChartNavigation({ block }: { block: Extract<ReplyBlock, { kind: 'chart_
           <p translate="no">{market.name} · Spot</p>
         </div>
       </div>
-      <p id={descriptionId} className="copilot-chart-navigation-instruction" lang={block.language === 'hi' ? 'hi' : 'en'}>
+      <p id={descriptionId} className="copilot-chart-navigation-instruction" lang={htmlLanguage}>
         {admin ? copy.admin : copy.available}
       </p>
     </div>
     <Button asChild className="copilot-chart-navigation-link">
       <Link to={{ pathname: '/dashboard', search: `?pair=${market.symbol}` }} aria-label={`${copy.link} · ${pair}`}
-        aria-describedby={descriptionId} lang={block.language === 'hi' ? 'hi' : 'en'}>
+        aria-describedby={descriptionId} lang={htmlLanguage}>
         {copy.link} <ArrowRight aria-hidden="true" />
       </Link>
     </Button>
@@ -152,31 +153,6 @@ function Series({ block }: { block: Extract<ReplyBlock, { kind: 'series' }> }) {
   </ul>;
 }
 
-function ConfirmReplyAction({ block, queryKey }: { block: Extract<ReplyBlock, { kind: 'memory' }>; queryKey: string[] }) {
-  const client = useQueryClient();
-  const [state, setState] = useState<'idle' | 'pending' | 'saved' | 'error'>('idle');
-
-  async function confirm() {
-    setState('pending');
-    try {
-      await saveCopilotPreference(block.change);
-      void client.invalidateQueries({ queryKey: [...queryKey, 'learning'] });
-      setState('saved');
-    } catch { setState('error'); }
-  }
-
-  return <div className="copilot-reply-preference">
-    <dl><dt>{fieldLabels[block.change.field]}</dt><dd>{preferenceValue(block.change)}</dd></dl>
-    <Button type="button" variant="outline" loading={state === 'pending'} aria-disabled={state === 'saved'}
-      onClick={() => { if (state !== 'saved') void confirm(); }}>
-      {state === 'saved' && <Check aria-hidden="true" />} {state === 'saved' ? 'Preference saved' : 'Confirm preference'}
-    </Button>
-    <p role="status" className="copilot-reply-inline-status">
-      {state === 'error' ? 'Couldn’t save. Try again.' : state === 'saved' ? 'Your preference was saved.' : ''}
-    </p>
-  </div>;
-}
-
 function MemorySettings({ queryKey }: { queryKey: string[] }) {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -186,7 +162,6 @@ function MemorySettings({ queryKey }: { queryKey: string[] }) {
   const learningKey = [...queryKey, 'learning'];
   const settings = useQuery({ queryKey: learningKey, queryFn: ({ signal }) => getCopilotLearning(signal), enabled: open, gcTime: 0 });
   const preferences = settings.data?.preference?.preferences ?? [];
-  const [editing, setEditing] = useState<MemoryChange>();
 
   async function remove(signal: AbortSignal) {
     if (removing === 'all') await deleteCopilotLearning();
@@ -203,66 +178,38 @@ function MemorySettings({ queryKey }: { queryKey: string[] }) {
       {open && (settings.isPending ? <p role="status">Loading saved preferences…</p> : settings.isError
         ? <Button type="button" variant="ghost" onClick={() => void settings.refetch()}>Retry loading</Button>
         : <>
-          {!preferences.length && !settings.data?.preference?.focus && <p>No preferences saved across chats.</p>}
+          {!preferences.length && !settings.data?.preference?.focus && <p>There are no older chat preferences to remove.</p>}
+          {settings.data?.preference?.focus && <p>Previously saved focus: {settings.data.preference.focus.replaceAll('_', ' ')}</p>}
           {preferences.map(item => <div className="copilot-reply-memory-row" key={item.field}>
             <div><strong>{fieldLabels[item.field]}</strong><p>{preferenceValue(item)} · Confirmed {dateTime.format(new Date(item.updatedAt))}</p></div>
-            <Button type="button" variant="ghost" onClick={() => setEditing(item)} disabled={!settings.data?.enabled}>Change…</Button>
             <Button type="button" variant="ghost" onClick={() => setRemoving(item.field)}>Remove…</Button>
           </div>)}
-          {editing && <MemoryEdit change={editing} onClose={() => setEditing(undefined)} onSaved={() => { setEditing(undefined); setNotice('Preference updated.'); void client.invalidateQueries({ queryKey: learningKey }); }} />}
           {settings.data?.preference && <Button type="button" variant="ghost" onClick={() => setRemoving('all')}>Clear all preferences…</Button>}
         </>)}
     </div>
     <p role="status" className="copilot-reply-inline-status">{notice}</p>
     <CopilotDeleteDialog open={Boolean(removing)} onOpenChange={next => { if (!next) setRemoving(undefined); }}
       title="Remove saved preference data?"
-      description="Anchor will stop retrieving this saved information in future chats." remove={remove} />
+      description="This removes the stored preference from your account." remove={remove} />
   </>;
-}
-
-const choicesByField = {
-  markets: ['spot', 'futures', 'options'], language: ['en', 'hi', 'hinglish'], experience: ['beginner', 'intermediate', 'advanced'],
-  focus: ['risk', 'discipline', 'strategy'],
-} as const;
-
-function MemoryEdit({ change, onClose, onSaved }: { change: MemoryChange; onClose: () => void; onSaved: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  return <form className="copilot-reply-memory-edit" onSubmit={async event => {
-    event.preventDefault();
-    const selected = new FormData(event.currentTarget).getAll('preference');
-    if (!selected.length) { setFailed(true); return; }
-    setBusy(true); setFailed(false);
-    try {
-      await saveCopilotPreference({ field: change.field, value: change.field === 'markets' ? selected : selected[0] } as MemoryChange);
-      onSaved();
-    } catch { setFailed(true); }
-    finally { setBusy(false); }
-  }}>
-    <fieldset disabled={busy}><legend>{fieldLabels[change.field]}</legend>
-      {choicesByField[change.field].map(value => <label key={value}>
-        <input type={change.field === 'markets' ? 'checkbox' : 'radio'} name="preference" value={value}
-          defaultChecked={Array.isArray(change.value) ? (change.value as string[]).includes(value) : change.value === value} /> {preferenceLabels[value]}
-      </label>)}
-    </fieldset>
-    {failed && <p role="status">Choose an option or try saving again.</p>}
-    <Button type="submit" variant="outline" loading={busy}>Save change</Button>
-    <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
-  </form>;
 }
 
 function ReplyMetrics({ block, digits }: { block: Extract<ReplyBlock, { kind: 'metrics' }>; digits?: number }) {
   const goal = block.purpose === 'return_goal';
+  const rewardRisk = block.purpose === 'risk' && block.metrics.some(metric => metric.label === 'Reward per unit of risk');
   const rows = block.metrics.map(metric => ({ ...metric,
     label: plainMetricLabels[metric.label] ?? marketDisplayCopy(metric.label).replace(/^(\d+) closed candles ka range$/, '$1-Candle Range'),
-    display: goal ? metric.value : formatCopilotMetric(metric.value, metric.label, digits) }));
+    display: goal || rewardRisk ? metric.value : formatCopilotMetric(metric.value, metric.label, digits) }));
   const futures = block.purpose === 'market' && /\b(?:futures|perpetual)\b/i.test(block.title);
-  const secondary = futures ? rows.filter(metric => /^(?:Index price|Open interest checked at|इंडेक्स प्राइस|ओपन इंटरेस्ट का समय)$/iu.test(metric.label)) : [];
+  const hasPositionTotals = rewardRisk && rows.some(metric => metric.label === 'Reward at target');
+  const secondary = futures ? rows.filter(metric => /^(?:Index price|Open interest checked at|इंडेक्स प्राइस|ओपन इंटरेस्ट का समय)$/iu.test(metric.label))
+    : hasPositionTotals ? rows.filter(metric => metric.label === 'Risk distance' || metric.label === 'Reward distance') : [];
   const primary = rows.filter(metric => !secondary.includes(metric));
   const details = rows.filter(metric => secondary.includes(metric) || metric.display !== metric.value);
-  const lead = goal ? primary.find(metric => metric.label === 'Required return') : primary.find(metric => /^[-−+]?\s*\p{Sc}?\s*\d/u.test(metric.display) &&
+  const preferredLead = goal ? 'Required return' : rewardRisk ? 'Reward per unit of risk' : undefined;
+  const lead = preferredLead ? primary.find(metric => metric.label === preferredLead) : primary.find(metric => /^[-−+]?\s*\p{Sc}?\s*\d/u.test(metric.display) &&
     !/\b(?:time|checked at|as of)\b/i.test(metric.label) && !/\d:\d/u.test(metric.display));
-  const figures = goal && lead ? [lead, ...primary.filter(metric => metric !== lead)] : primary;
+  const figures = preferredLead && lead ? [lead, ...primary.filter(metric => metric !== lead)] : primary;
   return <><dl className="copilot-metric-figures" aria-label={marketDisplayCopy(block.title)}>
     {figures.map((metric, index) => <div key={index} data-lead={metric === lead}>
       <dt>{metric.label}</dt><dd data-movement={metric.movement}>
@@ -274,7 +221,7 @@ function ReplyMetrics({ block, digits }: { block: Extract<ReplyBlock, { kind: 'm
     </dl>
     {block.description && <p className="copilot-reply-source-detail">{marketDisplayCopy(block.description)}</p>}
     {details.length > 0 && <details className="copilot-figure-details">
-      <ReplyDetailLabel>{secondary.length ? 'View futures details' : 'View full numbers'}</ReplyDetailLabel>
+      <ReplyDetailLabel>{hasPositionTotals ? 'View price distances' : secondary.length ? 'View futures details' : 'View full numbers'}</ReplyDetailLabel>
       <table className="copilot-reply-metrics" aria-label={`Full numbers for ${marketDisplayCopy(block.title)}`}>
         <tbody>{details.map((metric, index) => <tr key={index}><th scope="row">{metric.label}</th><td>{metric.value}</td></tr>)}</tbody>
       </table>
@@ -310,13 +257,15 @@ function ReplyBlockContent({ block, queryKey, messageId, onChoice, disabled, dig
         </div>)}</dl>;
       }
       const timeframes = ['Timeframe', 'समयावधि'].includes(block.columns[0]!);
+      // Quoted comparison cells already carry verified precision and put units in the header.
+      const quoted = block.columns.map(column => /\((?:USD[TC]?|INR|EUR|GBP|price units|मूल्य इकाई)\)$/u.test(column));
       const numeric = block.columns.map((_, col) => col > 0 && block.rows.every(row => /^[+−-]?\s*\p{Sc}?\s*\d[\d,.]*\s*%?$/u.test(row[col] ?? '')));
       const wide = !timeframes && block.columns.length > 3;
       return <div className="copilot-table" data-wide={wide} data-timeframes={timeframes}
         tabIndex={wide ? 0 : undefined} role={wide ? 'region' : undefined} aria-label={wide ? replyBlockTitle(block) : undefined}>
         <table><thead><tr>{block.columns.map((column, col) => <th scope="col" key={col} data-numeric={numeric[col]}>{column}</th>)}</tr></thead>
           <tbody>{block.rows.map((row, index) => <tr key={index}>{block.columns.map((_, col) => col === 0
-            ? <th scope="row" key={col}>{row[col]}</th> : <td key={col} data-numeric={numeric[col]}>{formatCopilotMetric(row[col] ?? '', block.columns[col], digits)}</td>)}</tr>)}</tbody></table>
+            ? <th scope="row" key={col}>{row[col]}</th> : <td key={col} data-numeric={numeric[col]}>{quoted[col] ? row[col] : formatCopilotMetric(row[col] ?? '', block.columns[col], digits)}</td>)}</tr>)}</tbody></table>
       </div>;
     }
     case 'steps': return block.purpose === 'checklist'
@@ -331,18 +280,19 @@ function ReplyBlockContent({ block, queryKey, messageId, onChoice, disabled, dig
       return <Button key={index} type="button" variant="outline" disabled={disabled || !onChoice}
         onClick={() => onChoice?.(prompt)}><span>{label}</span><ArrowUp aria-hidden="true" /></Button>;
     })}</div>;
-    case 'memory': return <ConfirmReplyAction block={block} queryKey={queryKey} />;
+    case 'memory': return <MemorySettings queryKey={queryKey} />;
     case 'memory_settings': return <MemorySettings queryKey={queryKey} />;
   }
 }
 
-export const CopilotReplyBlocks = memo(function CopilotReplyBlocks({ presentation, queryKey, messageId, onChoice, disabled = false, reveal = false }: {
-  presentation: unknown; queryKey: string[]; messageId: string; onChoice?: (text: string) => void; disabled?: boolean; reveal?: boolean;
+export const CopilotReplyBlocks = memo(function CopilotReplyBlocks({ presentation, queryKey, messageId, onChoice, disabled = false, reveal = false, archived = false }: {
+  presentation: unknown; queryKey: string[]; messageId: string; onChoice?: (text: string) => void; disabled?: boolean; reveal?: boolean; archived?: boolean;
 }) {
   const parsed = useMemo(() => displayedReplyBlocks(presentation), [presentation]);
   const market = replyMarket(parsed);
   const alreadyShowsSpotPair = Boolean(market && parsed.some(block => block.kind === 'price_comparison'));
   const blocks = parsed.filter(block => block.kind !== 'journal')
+    .filter(block => !archived || !['memory', 'memory_settings', 'choices'].includes(block.kind))
     .filter(block => !(alreadyShowsSpotPair && block.kind === 'metrics' && block.purpose === 'trade_review'
       && block.metrics.every(metric => ['Reference pair', 'Market pair', 'Market', 'संदर्भ पेयर', 'मार्केट'].includes(metric.label))))
     .filter(block => !(block.kind === 'memory' && block.change.field === 'focus' && block.change.value === 'journaling'));

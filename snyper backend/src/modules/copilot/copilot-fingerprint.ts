@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { allQuestions, type Answers } from './copilot-onboarding.bank.ts';
 import type { ConversationIntent } from './copilot-conversation.ts';
-import type { SavedPreference } from './copilot-reply.ts';
 
 const experienceSchema = z.enum(['beginner', 'intermediate', 'advanced']);
 export type ExperienceLevel = z.infer<typeof experienceSchema>;
@@ -17,12 +16,6 @@ const onboardingExperience: Record<string, ExperienceLevel> = {
 const onboardingToReplyLanguage: Record<string, PreferredLanguage> = {
   english: 'en',
   hindi: 'hi',
-  hinglish: 'hinglish',
-};
-
-const replyToOnboardingLanguage: Record<PreferredLanguage, string> = {
-  en: 'english',
-  hi: 'hindi',
   hinglish: 'hinglish',
 };
 
@@ -73,9 +66,7 @@ export function wantsMarketPreferences(text: string): boolean {
   return marketPreferenceCue.test(text);
 }
 
-export function resolvePreferredLanguage(answers: Answers, preferences: readonly SavedPreference[] = []): PreferredLanguage | undefined {
-  const confirmed = preferences.find(preference => preference.field === 'language')?.value;
-  if (confirmed) return confirmed;
+export function resolvePreferredLanguage(answers: Answers): PreferredLanguage | undefined {
   const onboarding = answers.chatLanguage;
   if (typeof onboarding !== 'string') return undefined;
   const valid = validOptionsByField.get('chatLanguage');
@@ -90,7 +81,6 @@ export function teachingDepthFor(experience: ExperienceLevel | undefined, intent
 
 export function coachingFingerprint(
   answers: Answers,
-  preferences: readonly SavedPreference[],
   intents: readonly ConversationIntent[],
   options: boolean | FingerprintOptions = false,
 ): CoachingFingerprint {
@@ -119,9 +109,8 @@ export function coachingFingerprint(
     selected.add('executionFocus');
   }
 
-  const confirmedExperience = preferences.find(preference => preference.field === 'experience')?.value;
   const rawExperience = typeof answers.experience === 'string' ? onboardingExperience[answers.experience] : undefined;
-  const level = experienceSchema.safeParse(confirmedExperience ?? rawExperience);
+  const level = experienceSchema.safeParse(rawExperience);
 
   const confirmed: Answers = {};
   for (const field of allowedFields) {
@@ -136,12 +125,6 @@ export function coachingFingerprint(
       confirmed[field === 'language' ? 'terminology' : field] = answer;
     }
   }
-
-  const confirmedLanguage = preferences.find(preference => preference.field === 'language')?.value;
-  if (confirmedLanguage) confirmed.chatLanguage = replyToOnboardingLanguage[confirmedLanguage];
-
-  const confirmedMarkets = preferences.find(preference => preference.field === 'markets')?.value;
-  if (selected.has('instruments') && confirmedMarkets) confirmed.instruments = confirmedMarkets;
 
   return { version: 1 as const, experience: level.success ? level.data : undefined, confirmed };
 }

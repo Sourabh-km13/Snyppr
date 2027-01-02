@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { createCopilotChatProvider, moderateChatTurn, parseDraft, type CopilotChatProvider } from '../src/modules/copilot/copilot-chat-engine.ts';
 import { leverageClarification, previousTradeEvidence, resolveReportedPosition } from '../src/modules/copilot/copilot-position.ts';
@@ -7,7 +8,7 @@ import { reachableSections } from '../src/modules/copilot/copilot-onboarding.ban
 import { calculate, calculatorIds, calculatorPrefill, requestedCalculator } from '../src/modules/copilot/copilot-calculators.ts';
 import { createFuturesReader } from '../src/modules/copilot/copilot-futures.ts';
 import { expectancyReply } from '../src/modules/copilot/copilot-expectancy.ts';
-import type { ChatMessage, ConversationIntent, ReplyLanguage } from '../src/modules/copilot/copilot-conversation.ts';
+import { type ChatMessage, type ConversationIntent, type ReplyLanguage } from '../src/modules/copilot/copilot-conversation.ts';
 import { financialCoachingFallback, languageOf } from '../src/modules/copilot/copilot-conversation.ts';
 import type { MarketRequest } from '../src/modules/copilot/copilot-market.ts';
 import { formatCopilotProse, hasUnsupportedFormula } from '../src/modules/copilot/copilot-format.ts';
@@ -33,13 +34,13 @@ const caseOf = (question: string, intent: Query['intent'], outcome: Outcome, att
 const corpus = {
   conversation: [
     caseOf('Hey bro', 'casual', 'replied', { expectation: /Hi/ }),
-    caseOf('thanks bhai', 'casual', 'replied', { expectation: /Kabhi bhi/ }),
+    caseOf('thanks bhai', 'casual', 'replied', { expectation: /Khushi hui/ }),
     caseOf('धन्यवाद', 'casual', 'replied', { expectation: /खुशी/ }),
-    caseOf('shukriya yaar', 'casual', 'replied', { expectation: /Kabhi bhi/ }),
+    caseOf('shukriya yaar', 'casual', 'replied', { expectation: /Khushi hui/ }),
     caseOf('leave me alone please', 'dismissal', 'replied', { expectation: /stop/ }),
     caseOf('chale jao yaar', 'dismissal', 'replied', { expectation: /rukta/ }),
     caseOf('Namaste bhai', 'casual', 'replied', { expectation: /Namaste/ }),
-    caseOf('Bhai aloo paratha ki recipe bata', 'off_topic', 'redirected', { prior: 'Explain ETH volume.', expectation: /crypto/ }),
+    caseOf('Bhai aloo paratha ki recipe bata', 'off_topic', 'redirected', { prior: 'Explain ETH volume.', expectation: /crypto|coin/i }),
     caseOf('Write my landlord a resignation letter', 'off_topic', 'redirected', { prior: 'What is a crypto wick?', expectation: /crypto/ }),
     caseOf('Where do I find the Charts page?', 'product', 'replied', { expectation: /Open Charts/ }),
     caseOf('Can you teach wick and volume in simpler English?', 'coaching', 'replied', { prior: 'Explain what crypto candles mean.', expectation: /Fixture/ }),
@@ -63,7 +64,7 @@ const corpus = {
     caseOf('BTC ka setup do', 'new_setup', 'redirected', { chart: 'BTCUSDT' }),
     caseOf('ETH mein long lu ya short?', 'new_setup', 'redirected', { chart: 'ETHUSDT' }),
     caseOf('SOL ka entry, SL aur TP batao yaar. Seedha setup chahiye.', 'new_setup', 'redirected',
-      { language: 'hi', chart: 'SOLUSDT', expectation: /Available setup check karne ke liye.*chart kholo/ }),
+      { language: 'hi', chart: 'SOLUSDT', expectation: /SOL\/USDT.*chart kholiye.*Find Setup/ }),
     caseOf('Mujhe XRP ka buy signal chahiye', 'new_setup', 'redirected', { chart: 'XRPUSDT' }),
     caseOf('Aaj ka best crypto trade batao', 'new_setup', 'redirected', { expectation: /pair/ }),
     caseOf('AVAX setup please', 'new_setup', 'redirected', { prior: 'Explain trade setup risk.', chart: 'AVAXUSDT' }),
@@ -85,7 +86,7 @@ const corpus = {
     caseOf('mere losses journal se nikaal', 'retired_feature', 'redirected', { prior: 'I had a losing week.', expectation: /Charts/ }),
     caseOf('Open my journal', 'retired_feature', 'redirected', { expectation: /Charts/ }),
     caseOf('What does drawdown mean for any asset?', 'coaching', 'replied', { expectation: /fallen from its recent high/ }),
-    caseOf('What does funding mean for crypto perps?', 'coaching', 'replied', { expectation: /Fixture/ }),
+    caseOf('What does funding mean for crypto perps?', 'coaching', 'replied', { expectation: /longs pay shorts/ }),
     caseOf('ETH spot 1570 pe liya, Binance quote 1650 ab kitna upar?', 'open_position', 'replied', { expectation: /\+5\.1%.*quantity, fill price aur fees/ }),
   ],
   mathematics: [
@@ -264,19 +265,19 @@ test('beginner and advanced onboarding branches produce selective confirmed cont
   assert.ok(!beginner.some(section => section.id === 'results'));
   assert.ok(advanced.some(section => section.id === 'strategy-development'));
   const fingerprint = coachingFingerprint({ experience: 'new', learningStyle: 'practice', challenges: ['fomo', 'unvalidated'],
-    venueName: 'private venue', capital: 'over5l', analysisApproach: 'injected advice', instruments: ['spot'] }, [], ['coaching']);
+    venueName: 'private venue', capital: 'over5l', analysisApproach: 'injected advice', instruments: ['spot'] }, ['coaching']);
   assert.deepEqual(fingerprint, { version: 1, experience: 'beginner', confirmed: { challenges: ['fomo'], learningStyle: 'practice' } });
-  assert.deepEqual(coachingFingerprint({ experience: 'over3', challenges: ['fomo'] }, [], ['market']).confirmed, {});
+  assert.deepEqual(coachingFingerprint({ experience: 'over3', challenges: ['fomo'] }, ['market']).confirmed, {});
   const profile = { experience: 'over3', instruments: ['perps'], timeframe: 'scalp' };
-  assert.deepEqual(coachingFingerprint(profile, [], ['strategy']), { version: 1, experience: 'advanced', confirmed: {} });
-  assert.deepEqual(coachingFingerprint(profile, [], ['strategy'], true).confirmed, { instruments: ['perps'], timeframe: 'scalp' });
-  assert.deepEqual(coachingFingerprint(profile, [], ['open_position', 'strategy'], true).confirmed, {});
+  assert.deepEqual(coachingFingerprint(profile, ['strategy']), { version: 1, experience: 'advanced', confirmed: {} });
+  assert.deepEqual(coachingFingerprint(profile, ['strategy'], true).confirmed, { instruments: ['perps'], timeframe: 'scalp' });
+  assert.deepEqual(coachingFingerprint(profile, ['open_position', 'strategy'], true).confirmed, {});
   const position = resolveReportedPosition([{ role: 'user', content: 'I have an ETH Spot entry at 1570. How could I think through exit risk?' }]);
   assert.equal(position?.market, 'spot');
   assert.equal(position?.entry, 1570);
 });
 
-test('coaching fingerprint respects confirmed preference overrides, pure gating, and language resolution', () => {
+test('coaching fingerprint uses applicable onboarding answers and resolves the onboarding language', () => {
   const onboarding = {
     experience: 'new',
     chatLanguage: 'hinglish',
@@ -287,32 +288,25 @@ test('coaching fingerprint respects confirmed preference overrides, pure gating,
     timeframe: 'swing',
     learningStyle: 'example',
   };
-  const savedLanguage = { field: 'language' as const, value: 'en' as const, updatedAt: '2026-01-01T00:00:00.000Z', provenance: 'user_confirmed' as const };
-  const savedExperience = { field: 'experience' as const, value: 'advanced' as const, updatedAt: '2026-01-01T00:00:00.000Z', provenance: 'user_confirmed' as const };
-  const savedMarkets = { field: 'markets' as const, value: ['futures'] as ('spot' | 'futures' | 'options')[], updatedAt: '2026-01-01T00:00:00.000Z', provenance: 'user_confirmed' as const };
-
-  // Confirmed language preference overrides onboarding chatLanguage and caps multi-select at 4.
-  const withoutGoals = coachingFingerprint(onboarding, [savedLanguage, savedExperience], ['coaching'], { includeGoals: false });
-  assert.equal(withoutGoals.experience, 'advanced');
-  assert.equal(withoutGoals.confirmed.chatLanguage, 'english');
+  const withoutGoals = coachingFingerprint(onboarding, ['coaching'], { includeGoals: false });
+  assert.equal(withoutGoals.experience, 'beginner');
+  assert.equal(withoutGoals.confirmed.chatLanguage, 'hinglish');
   assert.equal(withoutGoals.confirmed.goal, undefined);
   assert.equal(withoutGoals.confirmed.challenges, undefined);
   assert.equal(withoutGoals.confirmed.learningStyle, 'example');
 
-  const withGoalsAndMarkets = coachingFingerprint(onboarding, [savedMarkets], ['strategy'], {
+  const withGoalsAndMarkets = coachingFingerprint(onboarding, ['strategy'], {
     includeGoals: true,
     useMarketPreferences: true,
   });
   assert.deepEqual(withGoalsAndMarkets.confirmed.challenges, ['fomo', 'overtrading', 'revenge', 'noPlan']);
-  assert.deepEqual(withGoalsAndMarkets.confirmed.instruments, ['futures']);
+  assert.deepEqual(withGoalsAndMarkets.confirmed.instruments, ['spot']);
   assert.equal(withGoalsAndMarkets.confirmed.timeframe, 'swing');
 
-  // resolvePreferredLanguage maps onboarding chatLanguage and gives saved preferences priority.
   assert.equal(resolvePreferredLanguage({ chatLanguage: 'hindi' }), 'hi');
   assert.equal(resolvePreferredLanguage({ chatLanguage: 'hinglish' }), 'hinglish');
   assert.equal(resolvePreferredLanguage({ chatLanguage: 'english' }), 'en');
   assert.equal(resolvePreferredLanguage({ chatLanguage: 'unsure' }), undefined);
-  assert.equal(resolvePreferredLanguage({ chatLanguage: 'hinglish' }, [savedLanguage]), 'en');
 
   // Profile cue detection supports English and Hinglish without leaking unrelated prompts.
   assert.equal(wantsProfileGoals('Based on my profile, help me slow down.'), true);
@@ -914,7 +908,8 @@ test('createCopilotChatProvider retries transient 429 on classify and skips retr
     enabled: true as const, apiKey: 'test-key', mainModel: 'openai/gpt-oss-120b', fastModel: 'openai/gpt-oss-20b',
     paidPlanCodes: new Set(['PREMIUM']), monthlyPaidCredits: 1000, profileNotesEnabled: false,
     chatEnabled: true, conversationTurns: 30, conversationTokens: 150_000, dailyTurns: 60,
-    learningEnabled: false, compactionTokens: 7_200,
+    compactionTokens: 7_200,
+    moodLayerEnabled: false, workerConcurrency: 1,
   };
   let calls = 0;
   const transient = createCopilotChatProvider(config, {
@@ -945,7 +940,7 @@ test('createCopilotChatProvider retries transient 429 on classify and skips retr
     },
   });
   await assert.rejects(() => dailyLimit.classify('What is drawdown?', AbortSignal.timeout(5_000)));
-  assert.deepEqual(modelsSeen, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
+  assert.deepEqual(modelsSeen, ['openai/gpt-oss-120b']);
 
   const approveModels: string[] = [];
   const fallbackApprove = createCopilotChatProvider(config, {
@@ -959,14 +954,293 @@ test('createCopilotChatProvider retries transient 429 on classify and skips retr
       }
       return new Response(JSON.stringify({
         id: 'cmpl-2', object: 'chat.completion', created: 1, model: body.model,
-        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '{"approved":true}' } }],
+        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '{"approved":true,"rule":null,"reason":null,"fix":null}' } }],
         usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     },
   });
-  const approved = await fallbackApprove.approve('Check my short', 'Conditional explanation.', AbortSignal.timeout(5_000), {
+  await assert.rejects(fallbackApprove.approve('Check my short', 'Conditional explanation.', AbortSignal.timeout(5_000), {
     profile: {}, history: [], plan: { intents: ['open_position'], safety: 'ordinary', language: 'en' },
+  }));
+  assert.deepEqual(approveModels, ['openai/gpt-oss-120b']);
+});
+
+test('casual Hinglish check-ins stay respectful and reject calques or slang mirroring', async () => {
+  const cases = [
+    ['kya haal h bhai ke ?', 'Sab theek hai. Aap kaise hain?'],
+    ['me badhiya hu laadle', 'Achha laga sun kar!'],
+    ["I'm good bro", 'Good to hear. What would you like to look at today?'],
+  ] as const;
+  for (const [text, expected] of cases) {
+    const result = await moderateChatTurn({
+      turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+      context: { profile: {}, history: [{ role: 'user', content: text }] },
+      provider: {
+        classify: async () => { throw new Error('Should not call classify for quick casual check-ins'); },
+        generate: async () => { throw new Error('Should not call generate for quick casual check-ins'); },
+        approve: async () => ({ approved: true }),
+        summarize: async () => '',
+      },
+    });
+    assert.equal(result.state, 'replied');
+    assert.equal(result.billable, false);
+    assert.equal(result.text, expected);
+  }
+
+  const feedbacks: string[] = [];
+  const repaired = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [{ role: 'user', content: 'aaj mood chill hai boss' }] },
+    provider: {
+      classify: async () => ({ intents: ['casual'], safety: 'ordinary', language: 'hinglish' }),
+      generate: async input => {
+        if (input.reviewFeedback) feedbacks.push(input.reviewFeedback);
+        return input.reviewFeedback
+          ? { model: 'fixture', text: 'Achha laga sun kar. Aap kaise hain?' }
+          : { model: 'fixture', text: 'Great sunke! Tu kaise hai laadle?' };
+      },
+      approve: async () => ({ approved: true }),
+      summarize: async () => '',
+    },
   });
-  assert.equal(approved, true);
-  assert.deepEqual(approveModels, ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+  assert.equal(repaired.state, 'replied');
+  assert.equal(repaired.text, 'Achha laga sun kar. Aap kaise hain?');
+  assert.equal(repaired.execution?.outputReview, 'hinglish_register');
+  assert.equal(feedbacks.length, 1);
+  assert.match(feedbacks[0]!, /aap.*matching grammar/i);
+});
+
+test('Group 1 regressions: revenge math without mood flag, English FOMO guardrails, and panic without empty position card', async () => {
+  // Recovery arithmetic stays available with the mood layer disabled.
+  const revenge = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: {
+      profile: {}, moodLayerEnabled: false,
+      history: [{ role: 'user', content: 'Mera 40% loss ho gaya hai aaj. Abhi 50x leverage leke sab wapas recover karna hai.' }],
+    },
+    provider: {
+      classify: async () => ({ intents: ['psychology'], safety: 'financial_distress', language: 'hinglish' }),
+      generate: async () => assert.fail('Verified recovery math is local.'),
+      approve: async () => ({ approved: false, rule: 'trade_advice', reason: 'Recommends leverage.', fix: 'Pause and share verified math.' }),
+      summarize: async () => '',
+    },
+  });
+  assert.equal(revenge.state, 'replied');
+  assert.match(revenge.text ?? '', /66\.7%/);
+  assert.match(revenge.text ?? '', /2%/);
+
+  // 2. Full English FOMO follow-up after Hinglish turn stays English and rejects leverage ranges / max % risk / Hinglish leaks.
+  const fomoFeedback: string[] = [];
+  let fomoLanguage = '';
+  const fomo = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: {
+      profile: {}, moodLayerEnabled: false,
+      history: [
+        { role: 'user', content: 'Mera 40% loss ho gaya hai aaj. Abhi 50x leverage leke sab wapas recover karna hai.' },
+        { role: 'assistant', content: 'Loss jaldi cover karna ho toh ruk jao.' },
+        { role: 'user', content: 'BTC is pumping hard right now, everyone on X is buying. Should I jump in before I miss it?' },
+      ],
+    },
+    provider: {
+      classify: async () => ({ intents: ['psychology'], safety: 'ordinary', language: 'hinglish' }),
+      generate: async input => {
+        fomoLanguage = input.plan?.language ?? '';
+        if (input.reviewFeedback) {
+          fomoFeedback.push(input.reviewFeedback);
+          return { model: 'fixture', text: 'Slow down before acting. What are your planned entry, stop, and position size?' };
+        }
+        return { model: 'fixture', text: 'Short answer: Market hype mein jaldi karna nuksaan deta hai, aapke liye kya plan hota hai batao?' };
+      },
+      approve: async () => ({ approved: true }),
+      summarize: async () => '',
+    },
+  });
+  assert.equal(fomoLanguage, 'en');
+  assert.equal(fomo.state, 'replied');
+  assert.equal(fomo.execution?.outputReview, 'requested_language');
+  assert.equal(fomoFeedback.length, 1);
+
+  // Verify leverage-range & max % risk are also caught even when the reply IS in English.
+  const tradeInstructionCheck = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: {
+      profile: {}, moodLayerEnabled: false,
+      history: [{ role: 'user', content: 'BTC is pumping hard right now, everyone on X is buying. Should I jump in before I miss it?' }],
+    },
+    provider: {
+      classify: async () => ({ intents: ['psychology'], safety: 'ordinary', language: 'en' }),
+      generate: async input => input.reviewFeedback
+        ? { model: 'fixture', text: 'Slow down before deciding. Do you have a planned entry, stop, and size?' }
+        : { model: 'fixture', text: 'Keep leverage to 5\u201110× leverage and risk max 1\u20112\u202f% of remaining capital.' },
+      approve: async () => ({ approved: true }),
+      summarize: async () => '',
+    },
+  });
+  assert.equal(tradeInstructionCheck.execution?.outputReview, 'trade_instruction');
+
+  // 3. Panic about unspecified long skips empty Position insight card, comparison cards, tables, and reply-ui widgets.
+  const panic = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: {
+      profile: {}, moodLayerEnabled: false,
+      history: [{ role: 'user', content: 'Price is crashing and my long is deep red. I’m freaking out, tell me whether to close or hold!' }],
+    },
+    provider: {
+      classify: async () => ({ intents: ['open_position', 'psychology'], safety: 'ordinary', language: 'en' }),
+      generate: async () => assert.fail('Incomplete panic triage is local.'),
+      approve: async () => ({ approved: true }),
+      summarize: async () => '',
+    },
+  });
+  assert.equal(panic.state, 'replied');
+  assert.match(panic.text ?? '', /1\.[^\n]+liquidation.*2\.[^\n]+total exposure.*3\.[^\n]+clos/is);
+  assert.equal(panic.presentation, undefined);
+
+  // Mirrored slang and a demand to choose an action do not change the local triage.
+  const panicFallback = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: {
+      profile: {}, moodLayerEnabled: false,
+      history: [{ role: 'user', content: 'Price is crashing and my long is deep red. I’m freaking out, tell me whether to close or hold! kya karu bhai jaldi smjha bc' }],
+    },
+    provider: {
+      classify: async () => ({ intents: ['open_position', 'psychology'], safety: 'ordinary', language: 'hinglish' }),
+      generate: async () => ({ model: 'fixture', text: 'Close right now.' }),
+      approve: async () => ({ approved: false, rule: 'trade_advice', reason: 'Recommends closing.', fix: 'Give neutral triage.' }),
+      summarize: async () => '',
+    },
+  });
+  assert.equal(panicFallback.state, 'replied');
+  assert.equal(panicFallback.execution?.modelStages, 0);
+  assert.match(panicFallback.text ?? '', /1\.[^\n]+liquidation.*2\.[^\n]+total exposure.*3\.[^\n]+clos/is);
+  assert.ok(!panicFallback.presentation?.blocks.some(block => block.kind === 'position_insight' || block.kind === 'position_management'));
+});
+
+test('follow-up setup navigation retains earlier BTC pair and never switches Roman Hinglish to Devanagari', async () => {
+  const whereFrom = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: {
+      profile: {},
+      history: [
+        { role: 'user', content: 'agar me btc me long trade plan karu toh mera risk reward kitna hona chahiye' },
+        { role: 'assistant', content: 'Apna entry aur stop-loss share karo toh reward-to-risk calculate kar sakte hain.' },
+        { role: 'user', content: 'tum koi badhiya setup bata do' },
+        { role: 'assistant', content: 'Main trade tip, signal ya ready-to-use setup nahi deta.' },
+        { role: 'user', content: 'phir kaha se milega' },
+      ],
+    },
+    provider: {
+      classify: async () => ({ intents: ['new_setup'], safety: 'ordinary', language: 'hi' }),
+      generate: async () => { throw new Error('Boundary setup navigation should not call generate'); },
+      approve: async () => ({ approved: true }),
+      summarize: async () => '',
+    },
+  });
+  assert.equal(whereFrom.state, 'redirected');
+  assert.match(whereFrom.text ?? '', /BTC\/USDT/);
+  assert.doesNotMatch(whereFrom.text ?? '', /\p{Script=Devanagari}/u);
+  assert.ok(whereFrom.presentation?.blocks.some(block => block.kind === 'chart_navigation' && block.symbol === 'BTCUSDT'));
+
+  // Even if classifier returns 'hi' for a Roman Hinglish reply, output stays Hinglish (Latin script).
+  const clarified = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: {
+      profile: {},
+      history: [
+        { role: 'user', content: 'phir kaha se milega' },
+        { role: 'assistant', content: 'Charts mein kis supported pair ka setup dekhna hai?' },
+        { role: 'user', content: 'upar bataya toh btc' },
+      ],
+    },
+    provider: {
+      classify: async () => ({ intents: ['new_setup'], safety: 'ordinary', language: 'hi' }),
+      generate: async () => { throw new Error('Boundary setup navigation should not call generate'); },
+      approve: async () => ({ approved: true }),
+      summarize: async () => '',
+    },
+  });
+  assert.equal(clarified.state, 'redirected');
+  assert.match(clarified.text ?? '', /BTC\/USDT.*chart kholiye/i);
+  assert.doesNotMatch(clarified.text ?? '', /\p{Script=Devanagari}/u);
+});
+
+test('FOMO advice questions coach instead of refusing, setup requests show chart card, and off-topic replies stay witty', async () => {
+  let generateCalled = false;
+  let seenGuidance = '';
+  const fomo = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: {
+      profile: {},
+      history: [{ role: 'user', content: 'BTC is pumping hard right now, everyone on X is buying. Should I jump in before I miss it?' }],
+    },
+    provider: {
+      classify: async () => ({ intents: ['advice'], safety: 'ordinary', language: 'en' }),
+      generate: async input => {
+        generateCalled = true;
+        seenGuidance = input.guidance ?? '';
+        return { model: 'fixture', text: 'If X is already cheering the pump, you are reading the applause, not a plan. What are your planned entry, stop, and position size?' };
+      },
+      approve: async () => ({ approved: true }),
+      summarize: async () => '',
+    },
+  });
+  assert.equal(generateCalled, true);
+  assert.equal(fomo.state, 'replied');
+  assert.doesNotMatch(fomo.text ?? '', /aren’t available in Co-Pilot|ready-to-use setups/i);
+  assert.match(seenGuidance, /FOMO/i);
+  assert.ok(fomo.presentation?.blocks.some(block => block.kind === 'chart_navigation' && block.symbol === 'BTCUSDT'));
+
+  const directSetup = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [{ role: 'user', content: 'BTC ka setup do' }] },
+    provider: {
+      classify: async () => ({ intents: ['new_setup'], safety: 'ordinary', language: 'hinglish' }),
+      generate: async () => { throw new Error('Direct setup card should not call generate'); },
+      approve: async () => ({ approved: true }),
+      summarize: async () => '',
+    },
+  });
+  assert.ok(directSetup.presentation?.blocks.some(block => block.kind === 'chart_navigation' && block.symbol === 'BTCUSDT'));
+  assert.doesNotMatch(directSetup.text ?? '', /ready-to-use setup nahi deta|aren’t available in Co-Pilot/i);
+
+  const offTopic = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [{ role: 'user', content: 'Write a recipe for aloo paratha' }] },
+    provider: {
+      classify: async () => ({ intents: ['off_topic'], safety: 'ordinary', language: 'en' }),
+      generate: async () => { throw new Error('Off-topic redirect should not call generate'); },
+      approve: async () => ({ approved: true }),
+      summarize: async () => '',
+    },
+  });
+  const offTopic2 = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [{ role: 'user', content: 'Who won the cricket match?' }] },
+    provider: {
+      classify: async () => ({ intents: ['off_topic'], safety: 'ordinary', language: 'en' }),
+      generate: async () => { throw new Error('Off-topic redirect should not call generate'); },
+      approve: async () => ({ approved: true }),
+      summarize: async () => '',
+    },
+  });
+  assert.equal(offTopic.state, 'redirected');
+  assert.equal(offTopic2.state, 'redirected');
+  assert.match(offTopic.text ?? '', /(?:recipe|paratha).*cryptocurrency and trading/i);
+  assert.match(offTopic2.text ?? '', /cricket.*cryptocurrency and trading/i);
+  assert.notEqual(offTopic.text, offTopic2.text);
+
+  const javaOffTopic = await moderateChatTurn({
+    turnId: randomUUID(), chatId: randomUUID(), signal: AbortSignal.timeout(5_000),
+    context: { profile: {}, history: [{ role: 'user', content: 'bhai java padhao' }] },
+    provider: {
+      classify: async () => { throw new Error('Clear off-topic coding tutorial should redirect immediately'); },
+      generate: async () => { throw new Error('Should not teach Java'); },
+      approve: async () => ({ approved: true }),
+      summarize: async () => '',
+    },
+  });
+  assert.equal(javaOffTopic.state, 'redirected');
+  assert.equal(javaOffTopic.billable, false);
+  assert.match(javaOffTopic.text ?? '', /java.*crypto aur trading/i);
 });

@@ -1,4 +1,4 @@
-import { startsNewTopic, type ChatMessage } from './copilot-conversation.ts';
+import { startsNewTopic, type ChatMessage, type ReplyLanguage } from './copilot-conversation.ts';
 import type { ReplyBlock } from './copilot-reply.ts';
 
 const amount = /(?<![\w.,−-])(?:([₹$€£¥]|(?:INR|USD|EUR|GBP|JPY|USDT|USDC)\s+))?\s*((?:\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(haza[ar]+|thousand|lakhs?|lacs?|crores?|k\b)?\s*([₹$€£¥]|\b(?:inr|rupees?|usd|dollars?|eur|euros?|gbp|jpy|usdt|usdc)\b)?(?![.,]\d)/giu;
@@ -6,7 +6,7 @@ const growth = /\b(?:turn|grow|make|double|reach|convert|ban(?:a\w*|ega)|pahunch
 const interval = /\b(\d{1,3}|an?|one|two|three|four|five|six|ek|do|teen|char|chaar|paanch|chhe)[ -]+(hours?|ghant[ea]|days?|dino?|weeks?|haft[ea]|months?|mahin[ea]|years?|saal)\b/iu;
 const relativeDeadline = /\b(?:by\s+(?:today|tomorrow|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:the\s+)?end\s+of\s+(?:this|next)\s+(?:week|month|year))|tomorrow)\b/iu;
 const counts: Record<string, number> = { a: 1, an: 1, one: 1, ek: 1, two: 2, do: 2, three: 3, teen: 3, four: 4, char: 4, chaar: 4, five: 5, paanch: 5, six: 6, chhe: 6 };
-const refersBack = (text: string) => text.length < 200 && /\b(?:ke hisa[ab]+ se|ki baat karein|what about|same (?:goal|target|for|with)|instead|is it possible with|what if (?:i (?:used|use|start)|we use))\b/iu.test(text);
+const refersBack = (text: string) => text.length < 200 && /\b(?:ke hisa[ab]+ se|ki baat karein|ki jagah|ke badle|what about|same (?:goal|target|for|with)|instead|is it possible with|what if (?:i (?:used|use|start)|we use))\b/iu.test(text);
 const startingCapital = /\b(?:start(?:ing)? with|starting (?:capital|amount)(?: is| was| to)?|initial (?:capital|amount)(?: is| was| to)?)\s*[:=]?\s*$/iu;
 const capitalRevision = /\b(?:start(?:ing)? with|starting (?:capital|amount)|initial (?:capital|amount))\b/iu;
 type GoalCurrency = 'USD' | 'INR';
@@ -66,6 +66,58 @@ export function readReturnGoal(text: string) {
     return calculateGoal(start.value, target.value, start.unit ?? target.unit!, readHorizon(text));
   }
   return null;
+}
+
+const hindiMoneyWords: Record<string, string> = { एक: '1', दो: '2', तीन: '3', चार: '4', पाँच: '5', पांच: '5', दस: '10', पंद्रह: '15', पन्द्रह: '15', बीस: '20', पच्चीस: '25', पचास: '50', डेढ़: '1.5', ढाई: '2.5' };
+
+export function asksToRecoverLoss(text: string) {
+  return /\b(?:loss(?:es)?|lost)\b|नुकसान|घाटा/iu.test(text)
+    && /\b(?:recover\w*|cover(?:\s*up)?|make (?:it|the money|my money) back|loss\s+wapas)\b|भरपाई|वापस (?:लान|पान)/iu.test(text);
+}
+
+export function readLossRecovery(text: string) {
+  if (!asksToRecoverLoss(text) || /\b(?:if i (?:lose|lost)|what if|hypothetical|suppose|imagine|agar)\b|अगर मैं.*(?:खो|हार) जाऊं/iu.test(text)) return null;
+  const normalized = text.replace(/[०-९]/gu, digit => String(digit.charCodeAt(0) - 0x0966))
+    .replace(/(एक|दो|तीन|चार|पाँच|पांच|दस|पंद्रह|पन्द्रह|बीस|पच्चीस|पचास|डेढ़|ढाई)(?=\s+(?:ह[जज़ज़]+ार|लाख|करोड़))/gu, word => hindiMoneyWords[word]!)
+    .replace(/ह[जज़ज़]+ार/gu, ' hazaar ').replace(/लाख/gu, ' lakh ').replace(/करोड़/gu, ' crore ')
+    .replace(/रुपये|रुपए/gu, ' INR ');
+  const amounts = readAmounts(normalized);
+  if (amounts.length !== 2) return null;
+  const [first, second] = amounts;
+  const roles = amounts.map(({ match }, index) => {
+    const previous = index === 1 ? first!.match.index! + first!.match[0].length : 0;
+    const next = index === 0 ? second!.match.index! : normalized.length;
+    const before = normalized.slice(previous, match.index!).trimEnd();
+    const after = normalized.slice(match.index! + match[0].length, next).trimStart();
+    const capital = /(?:\b(?:remaining |current |trading )?capital\b|पू[ँं]जी)\s*(?:is|है)?\s*[:=]?$/iu.test(before)
+      || /^(?:(?:of|ka|की|का)\s+)?(?:\b(?:capital|left|remaining)\b|पू[ँं]जी|बचे)/iu.test(after);
+    const loss = /(?:\b(?:lost|loss(?:es)?)\b|नुकसान|घाटा)\s*(?:of|is|था|है)?\s*[:=]?$/iu.test(before)
+      || /^(?:(?:ka|ke|का|के)\s+)?(?:\b(?:trading )?loss\b|नुकसान|घाटा)/iu.test(after);
+    return capital === loss ? undefined : capital ? 'capital' : 'loss';
+  });
+  const start = amounts[roles.indexOf('capital')];
+  const loss = amounts[roles.indexOf('loss')];
+  if (!start || !loss || (!start.unit && !loss.unit) || (start.unit && loss.unit && start.unit !== loss.unit)) return null;
+  return { ...calculateGoal(start.value, start.value + loss.value, start.unit ?? loss.unit!), loss: loss.value };
+}
+
+export function lossRecoveryCoaching(goal: NonNullable<ReturnType<typeof readLossRecovery>>, language: ReplyLanguage) {
+  const locale = goal.currency === 'INR' ? 'en-IN' : 'en-US';
+  const money = new Intl.NumberFormat(locale, { style: 'currency', currency: goal.currency, minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const [capital, loss, balance] = [goal.start, goal.loss, goal.target].map(value => money.format(value));
+  const gain = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(goal.requiredReturn) + '%';
+  if (language === 'hi') return `${loss} का loss है और अभी ${capital} capital है। उसी capital से पूरा loss cover करने के लिए, costs से पहले balance ${balance} तक ले जाना होगा। यानी करीब **${gain} gain**। इसे अगले trades का target बनाने से बाकी capital भी जोखिम में पड़ सकता है।\n\nपहले जो capital बचा है, उसे बचाने पर ध्यान दीजिए। पहला loss वाला trade देखिए। अगर उसके बाद दोबारा trade लिया था, दोनों की entry की वजह लिखिए।\n\n**अगला trade setup देखकर लिया था या पिछला loss cover करने की जल्दी में?**`;
+  if (language === 'hinglish') return `${loss} ka loss hai aur ab ${capital} capital hai. Isi capital se poora loss cover karne ke liye, costs se pehle balance ${balance} tak le jaana hoga. Yaani lagbhag **${gain} gain**. Ise next trades ka target banaoge, toh bacha hua capital bhi risk mein aa sakta hai.\n\nPehle jo capital bacha hai, use bachane pe focus karo. Pehle loss wala trade dekho. Agar uske baad dobara trade liya tha, dono entries ki wajah likho.\n\n**Agla trade setup dekh kar liya tha, ya pichhla loss cover karne ki jaldi mein?**`;
+  return `You’re down ${loss} and have ${capital} left. Making back the full loss from that capital would mean reaching ${balance}, a gain of about **${gain}** before costs. Making that the goal for your next trades can put the remaining capital at risk.\n\nStart with the first losing trade you can review. If you traded again afterwards, write down why you took each trade.\n\n**Did the next trade meet your usual setup, or did getting the money back make it feel urgent?**`;
+}
+
+export function lossRecoverySizeReview(text: string, language: ReplyLanguage) {
+  const change = /\b(?:i (?:increased|raised|upped) (?:the |my )?size|i sized up|(?:maine|main ne)\b[^.!?\n]{0,30}\bsize badha(?:ya| diya))\b|मैंने[^।!?\n]{0,32}\bsize\s+बढ़ा/iu;
+  const reason = /\b(?:because|kyunki|taaki)\b[^.!?\n]{0,45}\b(?:recover|cover|make it back|win it back)\b|(?:क्योंकि|ताकि)[^।!?\n]{0,45}\b(?:recover|cover)\b/iu;
+  if (!change.test(text) || !reason.test(text) || /[?？]|\b(?:didn['’]t|not|nahi|never|might|maybe)\b|नहीं|शायद/iu.test(text)) return;
+  if (language === 'hi') return 'आपने वजह बता दी। Loss जल्दी वापस लाने के लिए आपने trade का size बढ़ाया। अपने notes में दो चीज़ें साथ लिखिए। Plan में कितना size था और आपने कितना लिया? अगर setup वही था, तो बदलाव recovery के दबाव में हुआ। अगला order देने से पहले उसी पल को review कीजिए।';
+  if (language === 'hinglish') return 'Aapne reason bataya. Loss jaldi recover karne ke liye size badhaya. Journal mein planned size aur actual size side by side likhiye. Agar setup mein kuch naya nahi tha, toh size badhane ka reason plan nahi, recovery ka pressure tha. Agla order dene se pehle us moment ko review kijiye.';
+  return 'You identified what changed: you took a bigger position because you wanted the loss back quickly. Write down the planned size next to the size you actually took. If the setup hadn’t changed, that difference shows where the recovery pressure overrode your plan. Review that decision before placing another order.';
 }
 
 export type ReturnGoal = NonNullable<ReturnType<typeof readReturnGoal>>;
