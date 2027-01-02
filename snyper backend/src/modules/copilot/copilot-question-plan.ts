@@ -51,26 +51,36 @@ export type QuestionAnswer = { title: string; text: string; blocks?: ReplyBlock[
   habit?: { example?: string } };
 export type PlannedQuestion = { number: number; question: string; answer?: QuestionAnswer };
 
+export function markAndLastPriceLesson(language: ReplyLanguage, brief = false) {
+  const definition = questionCopy(language,
+    'Last price is the price of the most recent trade. Mark price is a separate reference a Futures venue can use to value positions and assess liquidation.',
+    'Last price sabse recent trade ka price hai. Mark price ek alag reference hai jise Futures exchange position ki value aur liquidation check karne ke liye use kar sakta hai.',
+    'लास्ट प्राइस सबसे हाल के सौदे का भाव है। मार्क प्राइस एक अलग संदर्भ भाव है, जिसका उपयोग फ़्यूचर्स एक्सचेंज पोज़िशन का मूल्य और लिक्विडेशन तय करने में कर सकता है।');
+  if (brief) return definition;
+  return definition + questionCopy(language,
+    '\n\nImagine a single trade fills above the mark price. The last price shows that higher fill, while the venue can still use the mark price to value a position.\n\nWhen checking a stop or liquidation, look at which price the exchange uses for that trigger.',
+    '\n\nMaan lijiye ek trade mark price se upar fill hua. Last price woh fill dikhayega, par position ki value ke liye exchange abhi bhi mark price use kar sakta hai.\n\nStop ya liquidation ke liye dekhiye ki exchange kis price ko trigger ke liye dekhta hai.',
+    '\n\nमान लीजिए एक ट्रेड मार्क प्राइस से ऊपर भरा। लास्ट प्राइस वह फ़िल दिखाएगा, जबकि एक्सचेंज पोज़िशन का मूल्य तय करने के लिए मार्क प्राइस का इस्तेमाल कर सकता है।\n\nस्टॉप या लिक्विडेशन के लिए देखें कि एक्सचेंज किस भाव के आधार पर उसे सक्रिय करता है।');
+}
+
 export function questionLesson(text: string, language: ReplyLanguage): QuestionAnswer | undefined {
   const copy = (en: string, roman: string, hi: string) => questionCopy(language, en, roman, hi);
   if (!hasAsk.test(text) || /\b(?:live|latest|right now|today|calculate|compute|kitna)\b/iu.test(text)) return;
   if (/\bmaker\b/iu.test(text) && /\btaker\b/iu.test(text) && /\b(?:fees?|orders?)\b/iu.test(text)) {
     return { title: copy('Maker and taker fees', 'Maker aur taker fees', 'मेकर और टेकर शुल्क'),
-      text: copy('A maker adds an order to the book and waits for it to match. A taker matches an order already on the book. A limit order can still pay a taker fee if it matches immediately. The exchange’s fee schedule determines the rate.',
-        'Maker order book mein liquidity add karta hai. Taker book par maujood order se match karta hai. Limit order turant match ho toh taker fee lag sakti hai. Rate exchange ki fee schedule se pata chalta hai.',
-        'मेकर ऑर्डर बुक में ऑर्डर जोड़ता है। टेकर पहले से मौजूद ऑर्डर से मैच करता है। लिमिट ऑर्डर तुरंत मैच हो तो उस पर भी टेकर शुल्क लग सकता है। दर एक्सचेंज की शुल्क सूची से तय होती है।') };
+      text: copy('A maker adds an order to the book for someone else to match. A taker matches an order already on the book.\n\nFor example, a limit buy that matches a waiting seller immediately takes liquidity and can pay a taker fee.\n\nWhether the order waits or matches an existing order matters for the fee. The exchange’s fee schedule gives you the rate.',
+        'Maker order book mein aisa order add karta hai jo match hone ka wait karta hai. Taker book par maujood order se match karta hai.\n\nMisal ke liye agar limit buy turant kisi maujood sell order se match ho jaye, toh taker fee lag sakti hai.\n\nFee ke liye dekhiye order book mein ruka tha ya turant match hua. Rate exchange ki fee schedule se pata chalta hai.',
+        'मेकर ऑर्डर बुक में ऐसा ऑर्डर जोड़ता है जो मैच होने की प्रतीक्षा करता है। टेकर पहले से मौजूद ऑर्डर से मैच करता है।\n\nमान लीजिए लिमिट खरीद ऑर्डर पहले से मौजूद बिक्री ऑर्डर से तुरंत मैच हो गया। उस पर टेकर शुल्क लग सकता है।\n\nशुल्क के लिए देखें कि ऑर्डर बुक में रुका या पहले से मौजूद ऑर्डर से मैच हुआ। दर एक्सचेंज की शुल्क सूची से तय होती है।') };
   }
   if (/\bmark price\b/iu.test(text) && /\b(?:last|trade|traded) price\b/iu.test(text)) {
     return { title: copy('Mark price and last price', 'Mark price aur last price', 'मार्क प्राइस और आखिरी ट्रेड भाव'),
-      text: copy('Last price is the price of the most recent trade. Mark price is a separate reference that a Futures venue can use to value positions and assess liquidation. Check which price your venue uses to trigger each order.',
-        'Last price sabse recent trade ka price hai. Mark price alag reference hai, jise Futures exchange position ki value aur liquidation check karne mein use kar sakta hai. Har order ka trigger kis price par based hai, exchange par check kijiye.',
-        'लास्ट प्राइस सबसे हाल के ट्रेड का भाव है। मार्क प्राइस अलग संदर्भ भाव है, जिसका उपयोग फ़्यूचर्स एक्सचेंज पोज़िशन का मूल्य और लिक्विडेशन तय करने में कर सकता है। ऑर्डर का ट्रिगर किस भाव पर आधारित है, एक्सचेंज पर देखिए।') };
+      text: markAndLastPriceLesson(language) };
   }
   if (/\b(?:compare|difference|vs\.?|versus|farak)\b/iu.test(text) && /\bspot\b/iu.test(text) && /\b(?:perps?|perpetuals?|futures)\b/iu.test(text)) {
     return { title: copy('Spot and Futures', 'Spot aur Futures', 'स्पॉट और फ़्यूचर्स'),
-      text: copy('Spot trades exchange the asset itself. Futures give price exposure through a contract and can involve margin and liquidation. Dated futures expire. Perpetual futures have no expiry and generally use funding payments.',
-        'Spot trade mein asset khud kharida ya becha jaata hai. Futures contract se price exposure milta hai aur margin aur liquidation ka risk ho sakta hai. Dated futures expire hote hain. Perpetual futures ki expiry nahi hoti aur aam taur par funding payment hoti hai.',
-        'स्पॉट में एसेट खुद खरीदा या बेचा जाता है। फ़्यूचर्स में कॉन्ट्रैक्ट से कीमत का एक्सपोज़र मिलता है और मार्जिन व लिक्विडेशन लागू हो सकते हैं। तय तारीख वाले फ़्यूचर्स एक्सपायर होते हैं। परपेचुअल फ़्यूचर्स की एक्सपायरी नहीं होती और आम तौर पर फ़ंडिंग भुगतान होता है।') };
+      text: copy('Spot means buying or selling the asset itself. Futures give you exposure to its price through a contract.\n\nFor example, a Spot BTC buyer receives BTC. A BTC futures trader holds a contract whose value changes with BTC’s price.\n\nFutures can involve margin and liquidation. Dated futures expire, while perpetual futures generally use funding payments and have no expiry.',
+        'Spot mein aap asset kharidte ya bechte hain. Futures mein contract ke zariye asset ke price ka asar aapki position par padta hai.\n\nMisal ke liye Spot mein BTC kharidne wale ko BTC milta hai. BTC Futures mein trader ke paas contract hota hai jiski value BTC ke price ke saath badalti hai.\n\nFutures mein margin aur liquidation ka risk ho sakta hai. Dated Futures expire hote hain aur Perpetual Futures mein aam taur par funding payments hoti hain.',
+        'स्पॉट में एसेट खुद खरीदा या बेचा जाता है। फ़्यूचर्स में कॉन्ट्रैक्ट के ज़रिए एसेट के भाव का असर आपकी पोज़िशन पर पड़ता है।\n\nमान लीजिए कोई स्पॉट में BTC खरीदता है। उसे BTC मिलता है। BTC फ़्यूचर्स में उसके पास कॉन्ट्रैक्ट होगा जिसकी कीमत BTC के भाव के साथ बदलेगी।\n\nफ़्यूचर्स में मार्जिन और लिक्विडेशन लागू हो सकते हैं। तय तारीख वाले फ़्यूचर्स एक्सपायर होते हैं और परपेचुअल फ़्यूचर्स में आम तौर पर फ़ंडिंग भुगतान होता है।') };
   }
   if (/^(?:(?:explain )?what (?:an? )?invalidation rule (?:is|means)|what is (?:an? )?invalidation rule|explain (?:an? )?invalidation rule|invalidation rule (?:kya hai|ka matlab))[?.!\s]*$/iu.test(text)) {
     return { title: copy('Invalidation rule', 'Invalidation ka rule', 'इनवैलिडेशन का नियम'),

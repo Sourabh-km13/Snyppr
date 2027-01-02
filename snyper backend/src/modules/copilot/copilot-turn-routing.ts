@@ -62,10 +62,16 @@ export function resolveSetupMarket(text: string, history: ChatMessage[]) {
   return {};
 }
 
-export function fundingExplanation(language: ReplyLanguage) {
-  if (language === 'hi') return 'परपेचुअल फ़्यूचर्स में फ़ंडिंग लॉन्ग और शॉर्ट पक्षों के बीच भुगतान है। दर पॉज़िटिव हो तो लॉन्ग वाले शॉर्ट वालों को देते हैं। दर नेगेटिव हो तो शॉर्ट वाले लॉन्ग वालों को देते हैं। इससे कॉन्ट्रैक्ट का भाव स्पॉट के पास रहने में मदद मिलती है।';
-  if (language === 'hinglish') return 'Perpetual Futures mein funding longs aur shorts ke beech payment hai. Rate positive ho toh longs shorts ko pay karte hain. Rate negative ho toh shorts longs ko pay karte hain. Isse contract ka price Spot ke paas rehne mein madad milti hai.';
-  return 'Funding is a payment between long and short holders of a perpetual futures contract. When the rate is positive, longs pay shorts. When it’s negative, shorts pay longs. This helps keep the contract price close to Spot.';
+export function fundingExplanation(language: ReplyLanguage, brief = false) {
+  const definition = language === 'hi' ? 'फ़ंडिंग परपेचुअल फ़्यूचर्स में लॉन्ग और शॉर्ट रखने वाले ट्रेडरों के बीच तय समय पर होने वाला भुगतान है।'
+    : language === 'hinglish' ? 'Perpetual Futures mein funding longs aur shorts ke beech tay waqt par hone wali payment hai.'
+      : 'Funding is a scheduled payment between traders who hold long and short positions in a perpetual futures contract.';
+  if (brief) return definition + (language === 'hi' ? ' पॉज़िटिव दर पर लॉन्ग वाले शॉर्ट वालों को देते हैं और नेगेटिव दर पर उलटा होता है।'
+    : language === 'hinglish' ? ' Positive rate par longs shorts ko pay karte hain aur negative rate par ulta hota hai.'
+      : ' When the rate is positive, longs pay shorts. When it’s negative, shorts pay longs.');
+  return definition + (language === 'hi' ? '\n\nदर पॉज़िटिव हो तो लॉन्ग वाले शॉर्ट वालों को देते हैं। दर नेगेटिव हो तो शॉर्ट वाले लॉन्ग वालों को देते हैं। मान लीजिए फ़ंडिंग के समय आपकी ₹200 की लॉन्ग पोज़िशन खुली है और दर +0.1% है। उस बार आप ₹0.20 देंगे।\n\nफ़ंडिंग पूरी पोज़िशन की कीमत पर गिनी जाती है। उतनी ही बड़ी पोज़िशन पर कम मार्जिन लगाने से वही भुगतान आपके मार्जिन का बड़ा हिस्सा बन जाता है।'
+    : language === 'hinglish' ? '\n\nRate positive ho toh longs shorts ko pay karte hain. Rate negative ho toh shorts longs ko pay karte hain. Maan lijiye funding ke waqt aapki ₹200 ki long position open hai aur rate +0.1% hai. Us baar aap ₹0.20 pay karenge.\n\nFunding poori position ki value par lagti hai. Position size same rahe aur margin kam ho, toh wahi payment margin ka bada hissa ban jaati hai.'
+      : '\n\nIf the rate is positive, longs pay shorts. If it’s negative, shorts pay longs. Say you have a ₹200 long open at a funding time and the rate is +0.1%. You pay ₹0.20 that time.\n\nFunding is based on the full value of your position. For the same position, using less margin makes the same payment a bigger share of your margin.');
 }
 
 export function newsSourceLesson(text: string, previous: string | undefined, language: ReplyLanguage) {

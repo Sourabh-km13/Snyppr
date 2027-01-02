@@ -535,6 +535,8 @@ test('the model stages read the same bounded prior exchange and retain the entir
   assert.equal(classification.text, latest);
   assert.equal(review.text, latest);
   assert.equal(draft.latestRequest, latest);
+  assert.match(requests[1]!.messages[0]!.content, /plain definition.*concrete hypothetical example.*practical takeaway/u);
+  assert.match(requests[2]!.messages[0]!.content, /clear definition.*concrete hypothetical example.*practical takeaway/u);
 });
 
 test('an explicit quick fact gets one line even after a market topic', async () => {
@@ -881,7 +883,7 @@ test('a tight spread and expensive fills can coexist without implying a market r
 test('the Hindi follow-up preserves the earlier concept and exact example without model arithmetic', async () => {
   const { result, providerCalls } = await replay(benchmarkHistory('beginner-switch-language'));
   assert.equal(result.state, 'replied');
-  assert.match(result.text ?? '', /ड्रॉडाउन.*100.*90.*10%/);
+  assert.match(result.text ?? '', /ड्रॉडाउन.*100.*90.*10%/su);
   assert.equal(providerCalls, 0);
 });
 
@@ -1133,18 +1135,59 @@ async function templateTurn(text: string, variant: 'dynamic' | 'plain') {
   return { result, trace };
 }
 
-test('the stop lesson adjusts depth and preserves the example and execution caveats', async () => {
+test('the stop lesson explains the trigger and fill with an example by default', async () => {
+  const { result: english } = await templateTurn('What is a stop-loss?', 'dynamic');
+  const [definition, example, takeaway] = english.text!.split('\n\n');
+  assert.match(definition!, /^A stop-loss helps limit your losses/);
+  assert.match(example!, /paper trade.*₹100.*₹95.*market sell order.*might fill at ₹94/u);
+  assert.match(takeaway!, /₹6 per unit before fees.*₹95.*triggers.*₹94.*actually sells/u);
+
   const dynamic = await templateTurn(replyTemplatePrompts.learning, 'dynamic');
   const plain = await templateTurn(replyTemplatePrompts.learning, 'plain');
   assert.equal(dynamic.trace?.replyTemplate?.id, 'learning');
-  assert.match(dynamic.result.text!, /aap trade lene ki wajah/iu);
+  assert.equal(dynamic.result.text!.split('\n\n').length, 3);
   assert.doesNotMatch(plain.result.text!, /\n/u);
-  for (const { result } of [dynamic, plain]) assert.match(result.text!, /activate.*58,000.*200 USDT.*worse price.*shayad fill hi na ho/su);
+  for (const { result } of [dynamic, plain]) assert.match(result.text!, /loss limit.*paper trade.*₹100.*₹95.*₹94.*₹6.*trigger price/su);
+
   const hindi = await templateTurn('स्टॉप-लॉस क्या होता है? एक लाइन में।', 'dynamic');
-  assert.match(hindi.result.text!, /सक्रिय.*खराब भाव.*अधूरा/u);
-  assert.doesNotMatch(hindi.result.text!, /\n|200 USDT/u);
-  const english = await templateTurn('What is a stop-loss? Give me a worked example.', 'dynamic');
-  assert.match(english.result.text!, /activates an exit order.*loss is 200 USDT.*may stay unfilled/su);
+  assert.match(hindi.result.text!, /सक्रिय.*खराब भाव/u);
+  assert.doesNotMatch(hindi.result.text!, /\n|₹/u);
+
+  const detailed = await templateTurn('What is a stop-loss? In detail.', 'dynamic');
+  assert.match(detailed.result.text!, /₹95 is where the sell order triggers.*stop-limit.*stay unfilled/su);
+});
+
+test('short concept questions get a definition, example and takeaway without Groq', async () => {
+  const cases = [
+    ['What is leverage?', /^Leverage lets you.*called margin/, /₹100.*₹200.*2×.*rises 1%.*make ₹2.*falls 1%.*lose ₹2.*2% of your margin before costs/u, /more a small price move affects your margin/],
+    ['What is drawdown?', /^Drawdown is.*highest point so far/, /₹100.*₹90.*10%/u, /From ₹90, you need about 11\.1% to reach ₹100/u],
+    ['What is liquidity?', /^Liquidity is/, /sell 2 units.*only 1 at ₹100.*next buyer offers ₹98.*₹198 before fees/u, /Check how much you can sell at the displayed price/],
+    ['How does perpetual futures funding work?', /^Funding is a scheduled payment/, /positive, longs pay shorts.*negative, shorts pay longs.*₹200 long open.*\+0\.1%.*pay ₹0\.20/u, /full value of your position.*same payment a bigger share of your margin/],
+    ['Why can a market order fill at a different price?', /^A market order matches/, /half of a paper buy.*higher price/, /called slippage/],
+    ['Compare mark price and last price.', /^Last price is/, /Imagine a single trade fills above the mark price/, /which price the exchange uses/],
+  ] as const;
+  for (const [prompt, ...expected] of cases) {
+    const { result } = await templateTurn(prompt, 'dynamic');
+    const paragraphs = result.text!.split('\n\n');
+    assert.equal(paragraphs.length, expected.length, prompt);
+    for (const [index, pattern] of expected.entries()) assert.match(paragraphs[index]!, pattern, prompt);
+  }
+});
+
+test('worked concept examples agree with the hypothetical calculators', () => {
+  const exposure = { collateral: 100, leverage: 2, changePct: 1, side: 'long' };
+  assert.deepEqual(calculate('exposure', exposure).values.map(item => item.value), [200, 2, 2]);
+  assert.deepEqual(calculate('exposure', { ...exposure, changePct: -1 }).values.map(item => item.value), [200, -2, -2]);
+  assert.equal(calculate('drawdown', { lossPct: 10 }).values[0]!.value.toFixed(1), '11.1');
+
+  const fills = calculate('partial_exit', { entry: 100, quantity: 2, firstExit: 100, firstPct: 50, finalExit: 98, side: 'long', feePct: 0 });
+  assert.equal(fills.values.find(item => item.label === 'Weighted exit price')!.value * 2, 198);
+
+  const funding = { notional: 200, leverage: 2, changePct: 0, fundingPct: 0.1, intervals: 1, side: 'long' };
+  assert.equal(calculate('funding', funding).values.find(item => item.label === 'Funding cash flow')!.value, -0.2);
+  const higherLeverage = calculate('funding', { ...funding, leverage: 4 });
+  assert.equal(higherLeverage.values.find(item => item.label === 'Funding cash flow')!.value, -0.2);
+  assert.equal(higherLeverage.values.find(item => item.label === 'Combined change relative to collateral')!.value, -0.4);
 });
 
 test('same-chat paper review distinguishes a planned add from an impulsive add', async () => {

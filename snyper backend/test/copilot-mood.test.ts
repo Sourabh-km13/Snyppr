@@ -121,4 +121,5 @@ test('config parses moodLayerEnabled and workerConcurrency safely and prompt sta
     language: 'hinglish', script: 'latin', state: 'calm', confidence: 0.9,
   });
   assert.ok(prompt.length < 1_000);
+  assert.match(prompt, /plain definition.*concrete hypothetical example.*practical takeaway/u);
 });

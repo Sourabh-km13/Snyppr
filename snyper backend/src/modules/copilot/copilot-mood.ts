@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { calculate } from './copilot-calculators.ts';
-import { anchorVoice, type ConversationIntent, type IntentPlan, type ReplyLanguage } from './copilot-conversation.ts';
+import { anchorVoice, conceptWriting, type ConversationIntent, type IntentPlan, type ReplyLanguage } from './copilot-conversation.ts';
 
 export const userStates = ['calm', 'curious', 'fomo', 'revenge', 'panic', 'euphoria', 'shame', 'distress'] as const;
 export const replyScripts = ['latin', 'devanagari', 'mixed'] as const;
@@ -138,7 +138,7 @@ export function selectResponseMode(plan: IntentPlan, mood?: MoodRead): ModeDecis
   if (!hasHighRiskIntent && plan.safety === 'ordinary' && (!mood || mood.state === 'calm' || mood.state === 'curious')) {
     return {
       mode: 'teach_direct',
-      goal: 'Follow their curiosity. Explain the concept simply and use a small example when it helps.',
+      goal: conceptWriting,
       avoid: 'Emotional commentary, unsolicited topic menus, or filler.',
       highRiskReview: false,
       clarifyingLowConfidence: false,

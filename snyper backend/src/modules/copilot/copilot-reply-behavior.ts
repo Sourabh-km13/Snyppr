@@ -1,6 +1,7 @@
 import { explainTradingConcept, startsNewTopic, tradingConcept, type ChatMessage, type ReplyLanguage } from './copilot-conversation.ts';
 import { financialHistoryReply, isCapitalRiskRequest } from './copilot-financial-history.ts';
 import type { ReplyTemplate } from './copilot-reply-templates.ts';
+import { fundingExplanation } from './copilot-turn-routing.ts';
 
 const shorter = /^(?:(?:please\s+|(?:can|could) you\s+)?(?:keep it (?:short|brief)|make (?:it|that) shorter|shorter|too (?:long|wordy)|get to the point|give me the short version|one sentence)(?: please)?|(?:itna (?:lamba|long) (?:mat (?:bata|bolo|samjhao)|nahi)|seedha point pe aa|short mein (?:bata|samjha)|aur short)(?:[, ]+(?:seedha point pe aa|bas main point))?|(?:इतना लंबा मत बताओ|सीधे मुद्दे पर आओ|और छोटा करो))[.!?।\s]*$/iu;
 const simpler = /^(?:(?:please\s+)?(?:(?:can|could) you\s+)?(?:say (?:it|that) (?:more simply|in simpler words)|explain (?:it |that )?(?:again|more simply|in simple words)|put (?:it|that) (?:another way|more simply))|(?:(?:isko|usko|yeh|ye)\s+)?(?:simple (?:words|language) (?:mein|me) (?:samjha|bata)o?|dobara samjhao?)|(?:फिर से समझाओ|आसान भाषा में समझाओ))[.!?।\s]*$/iu;
@@ -13,18 +14,19 @@ export function replyRevision(text: string) {
 }
 
 // Simple definitions do not require a model or current market observations.
-export function plainExecutionExplanation(question: string, language: ReplyLanguage) {
+export function plainExecutionExplanation(question: string, language: ReplyLanguage, brief = false) {
   const text = question.trim().replace(/[.!?।]+$/u, '');
   if (/^(?:(?:what (?:is|does)|explain) (?:a )?funding(?: (?:payment|rate))?(?: in (?:a )?perpetual(?: futures?| contract)?)?(?: mean)?|funding(?: rate)? (?:ka matlab(?: kya (?:hai|hota hai))?|kya (?:hai|hota hai)))$/iu.test(text)) {
-    if (language === 'hinglish') return 'Perpetual futures mein funding ek payment hai jo long aur short traders ke beech hoti hai. Rate positive ho toh longs pay karte hain. Negative ho toh shorts.';
-    if (language === 'hi') return 'परपेचुअल फ़्यूचर्स में लॉन्ग और शॉर्ट ट्रेडर समय-समय पर एक-दूसरे को भुगतान करते हैं। रेट पॉज़िटिव हो तो लॉन्ग देते हैं। नेगेटिव हो तो शॉर्ट।';
-    return 'Funding is a regular payment between traders on opposite sides of a perpetual futures trade. When the rate is positive, longs pay shorts. When it’s negative, shorts pay longs.';
+    return fundingExplanation(language, brief);
   }
   const fillQuestion = text.replace(/^(?:bhai[,\s]+)?(?:screen (?:pe|par) [^.!?\d]{1,40}\.\s*)?/iu, '');
   const asksAboutFill = /^(?:why|how) (?:can|could|might|does|would) (?:an?|the) (?:market )?order fill at (?:a price (?:i|you) (?:didn[’']t|did not) expect|a different price(?: than (?:i|you) expected)?)$/iu.test(fillQuestion)
     || /^market order (?:ka |ki )?fill (?:us(?:se)? |price se )?(?:alag|different) (?:kyu+n?|kaise)(?: (?:aata hai|aa sakta hai|milta hai|ho sakta hai))?$/iu.test(fillQuestion);
   if (asksAboutFill) {
-    return marketFillExplanation(language);
+    if (brief) return marketFillExplanation(language);
+    if (language === 'hinglish') return 'Market order aate hi available buy ya sell orders se match hota hai.\n\nMaan lijiye dikh rahe price par aapke buy order ki sirf aadhi quantity milti hai. Tab kuch hissa doosre price par fill ho sakta hai, jahan sellers zyada maang rahe hain.\n\nExpected price aur average fill ke farq ko slippage kehte hain.';
+    if (language === 'hi') return 'मार्केट ऑर्डर पहुँचते ही उस वक्त उपलब्ध खरीद या बिक्री ऑर्डरों से मैच होता है।\n\nमान लीजिए स्क्रीन पर दिख रहे भाव पर आपके खरीद ऑर्डर की आधी मात्रा ही उपलब्ध है। बाकी हिस्सा ऊँचे भाव पर भर सकता है।\n\nउम्मीद के भाव और असल औसत भाव के फ़र्क को स्लिपेज कहते हैं।';
+    return 'A market order matches the buy or sell orders available when it arrives.\n\nSay there’s only enough for half of a paper buy at the displayed price. The rest might fill at a higher price.\n\nThe gap between the price you expected and your average fill is called slippage.';
   }
 }
 

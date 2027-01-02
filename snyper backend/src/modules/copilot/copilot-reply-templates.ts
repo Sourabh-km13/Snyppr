@@ -1,4 +1,5 @@
 import { compareStopOrders, startsNewTopic, type ChatMessage, type ConversationIntent, type ReplyLanguage } from './copilot-conversation.ts';
+import { markAndLastPriceLesson } from './copilot-question-plan.ts';
 
 export type ReplyFormat = 'natural' | 'brief' | 'one_line' | 'one_question' | 'number_only' | 'breakdown' | 'comparison' | 'detailed';
 
@@ -23,7 +24,7 @@ const templates = {
   proposed_trade: 'Start with the verified downside and reward at the supplied levels. Compare independent full exits unless an allocation is given. Surface the main assumption or missing fact. For plan quality, ask at most one question about invalidation.',
   open_trade: 'Start with what changed since the reported entry and what the stated plan covers. Compare only the consequences of the user’s scenarios. Keep a reported level, an assumed fill and a live observation distinct. Leave the action to the trader.',
   closed_trade: 'Review what the trader knew before acting, what they did, and what happened afterward. Use one meaningful decision criterion. An outcome alone cannot grade the decision. Ask for a detail only when it would change the review.',
-  learning: 'Answer the concept first. Add one intuition and a worked example when they help. Correct the misconception that matters in this turn. Offer a check question only when the user invites active practice.',
+  learning: 'For a short concept question, use three brief paragraphs unless the user asks for a different format. Define the concept in plain language and explain new terms. Give one worked hypothetical example addressed to the reader, using small rupee amounts where useful. Finish with a practical takeaway that adds something new. Skip greetings and recaps. Offer a check question only when the user invites practice.',
   mentorship: 'Give the useful assessment or method first. Explain why it fits the situation the trader described. If asked for practice, walk through one paper example or a check they can use. Ask only when the missing fact would change the answer you can give.',
   understand: 'Briefly acknowledge the situation and use one thing the trader disclosed. Ask one question about a specific moment.',
   trigger: 'Reflect the trader’s stated cue. Ask one question that distinguishes new information from wanting a different outcome.',
@@ -173,9 +174,7 @@ export function mechanicsFollowup(text: string, prior: string | undefined, langu
   }
   if (markPrice.test(text) && lastPrice.test(text) && /\b(?:difference|vs\.?|compare|farak)\b|फर्क|फ़र्क|अंतर/iu.test(text)
     && !/\d|\b(?:current|live|today|liquidation price|calculate|news|which should i use)\b|अभी|निकालिए/iu.test(text)) {
-    return copy('The last trade price is the most recent actual fill, while mark price is a reference a Futures venue can use to value positions and assess liquidation.',
-      'Last trade price sabse recent fill ka price hai, jabki mark price ek reference hai jise Futures exchange valuation aur liquidation ke liye use kar sakta hai.',
-      'आखिरी ट्रेड का भाव सबसे हाल के सौदे का भाव है, जबकि मार्क प्राइस वह संदर्भ भाव है जिसका फ़्यूचर्स एक्सचेंज पोज़िशन के मूल्य और लिक्विडेशन के लिए इस्तेमाल कर सकता है।');
+    return markAndLastPriceLesson(language, prefersProse(format));
   }
   if (stopMarket.test(text) && stopLimit.test(text) && /\b(?:compare|difference|far[aqk])\b|तुलना|फर्क|फ़र्क|अंतर/iu.test(text)
     && !/\d|\b(?:my stop|my order|which|recommend|sell now|mark price|last price)\b|मेरा ऑर्डर|कौन सा/iu.test(text)) {
@@ -211,7 +210,6 @@ export function bookDepthLesson(history: ChatMessage[], language: ReplyLanguage)
   }
 }
 
-// The vetted definition and the teaching example share the same mechanics.
 export function stopLossLesson(text: string, language: ReplyLanguage, format: ReplyFormat, variant: ReplyTemplateVariant) {
   const [question, ...rest] = text.trim().split(/[?？।]/u);
   if (!/^(?:what (?:is|does) (?:a )?stop[ -]loss(?: mean)?|(?:explain|define) (?:a )?stop[ -]loss|stop[ -]loss (?:kya (?:hai|hota hai)|ka matlab(?: kya hai)?)|स्टॉप[ -]?लॉस क्या (?:है|होता है))[.!?\s]*$/iu.test(question!)) return;
@@ -220,22 +218,26 @@ export function stopLossLesson(text: string, language: ReplyLanguage, format: Re
   const formatOnly = /^(?:please )?(?:one line(?: please)?|one sentence(?: please)?|keep it (?:short|brief)|briefly|in detail|detail mein|एक लाइन में|विस्तार से)[.!\s]*$/iu;
   if (detail && !example.test(detail) && !formatOnly.test(detail)) return;
   const copy = language === 'hi' ? {
-    definition: 'स्टॉप-लॉस का ट्रिगर वह भाव है जहाँ बाहर निकलने का ऑर्डर सक्रिय होता है।',
-    intuition: 'यह वह स्तर हो सकता है जहाँ आप अपनी ट्रेड की वजह दोबारा जाँचेंगे।',
-    example: 'मान लीजिए पेपर ट्रेड में 0.1 BTC की एंट्री 60,000 USDT पर है। अगर पूरा स्टॉप ऑर्डर 58,000 पर भरता है, तो शुल्क से पहले 200 USDT का नुकसान होगा।',
-    caveat: 'स्टॉप-मार्केट खराब भाव पर भर सकता है और स्टॉप-लिमिट अधूरा रह सकता है।',
+    definition: 'स्टॉप-लॉस नुकसान सीमित करने में मदद करता है। तय भाव पर पहुँचने पर यह ट्रेड से बाहर निकलने का ऑर्डर सक्रिय करता है।',
+    example: 'मान लीजिए किसी पेपर ट्रेड में आपने ₹100 पर खरीदा और ₹95 पर स्टॉप-मार्केट लगाया। भाव ₹95 तक गिरने पर मार्केट सेल ऑर्डर भेजा जाता है। तेज़ गिरावट में ऑर्डर ₹94 पर भर सकता है।',
+    takeaway: 'उस स्थिति में शुल्क से पहले हर यूनिट पर ₹6 का नुकसान होगा। **₹95 ऑर्डर सक्रिय होने का भाव है। इस उदाहरण में ₹94 असली बिक्री का भाव है।**',
+    brief: 'स्टॉप-लॉस तय भाव पर निकास का ऑर्डर सक्रिय करके नुकसान सीमित करने में मदद करता है, लेकिन स्टॉप-मार्केट खराब भाव पर भर सकता है।',
+    detail: 'स्टॉप-लिमिट अलग तरह से काम करता है। यह स्वीकार्य भाव की सीमा तय करता है और उस सीमा पर या उससे बेहतर भाव न मिले तो अधूरा रह सकता है।',
   } : language === 'hinglish' ? {
-    definition: 'Stop-loss ka trigger woh price hai jahan exit order activate hota hai.',
-    intuition: 'Yeh woh level ho sakta hai jahan aap trade lene ki wajah dobara check karenge.',
-    example: 'Maan lijiye paper trade mein 0.1 BTC ki entry 60,000 USDT par hai. Poora stop order 58,000 par fill hua toh fees se pehle 200 USDT ka loss hoga.',
-    caveat: 'Stop-market ka fill worse price par ho sakta hai. Stop-limit shayad fill hi na ho.',
+    definition: 'Stop-loss aapka loss limit karne mein madad karta hai. Price aapke tay kiye level tak aaye toh exit order trigger hota hai.',
+    example: 'Maan lijiye paper trade mein aapne ₹100 par kharida aur ₹95 par stop-market lagaya. Price ₹95 tak gire toh market sell order jaata hai. Tez girawat mein order ₹94 par fill ho sakta hai.',
+    takeaway: 'Is example mein fees se pehle har unit par ₹6 ka loss hoga. **₹95 trigger price hai. ₹94 actual sell price hai.**',
+    brief: 'Stop-loss tay price par exit order trigger karke loss limit karne mein madad karta hai, lekin stop-market ka fill worse price par ho sakta hai.',
+    detail: 'Stop-limit mein acceptable price ki limit hoti hai. Us price par ya usse behtar price na mile toh order unfilled reh sakta hai.',
   } : {
-    definition: 'A stop-loss trigger is the price that activates an exit order.',
-    intuition: 'Think of it as a level where you may want to revisit your reason for the trade.',
-    example: 'Suppose a paper trade buys 0.1 BTC at 60,000 USDT. If the stop fills completely at 58,000, the loss is 200 USDT before fees.',
-    caveat: 'A stop-market can fill at a worse price, and a stop-limit may stay unfilled.',
+    definition: 'A stop-loss helps limit your losses. It triggers an exit order when the price reaches a level you’ve chosen.',
+    example: 'In a paper trade, say you buy at ₹100 and set a **stop-market** at ₹95. If the price falls to ₹95, it triggers a market sell order. If the price is falling quickly, it might fill at ₹94.',
+    takeaway: 'In that case, you’d lose ₹6 per unit before fees. **₹95 is where the sell order triggers. ₹94 is where it actually sells in this example.**',
+    brief: 'A stop-loss helps limit losses by triggering an exit order at a set price, though a stop-market can fill at a worse price.',
+    detail: 'A stop-limit sets the worst price you’ll accept. It can stay unfilled if the market moves past that limit.',
   };
-  if (!example.test(detail) && format !== 'detailed') return [copy.definition, copy.caveat].join(' ');
-  if (prefersProse(format) || variant === 'plain') return [copy.definition, copy.example, copy.caveat].join(' ');
-  return [[copy.definition, copy.intuition].join(' '), copy.example, copy.caveat].join('\n\n');
+  if (prefersProse(format) && !example.test(detail)) return copy.brief;
+  const parts = [copy.definition, copy.example, copy.takeaway];
+  if (format === 'detailed') parts.push(copy.detail);
+  return parts.join(prefersProse(format) || variant === 'plain' ? ' ' : '\n\n');
 }

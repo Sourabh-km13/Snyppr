@@ -85,7 +85,7 @@ const corpus = {
     caseOf('Add DOGE to my watchlist', 'retired_feature', 'redirected', { prior: 'DOGE 4h analysis', expectation: /Charts/ }),
     caseOf('mere losses journal se nikaal', 'retired_feature', 'redirected', { prior: 'I had a losing week.', expectation: /Charts/ }),
     caseOf('Open my journal', 'retired_feature', 'redirected', { expectation: /Charts/ }),
-    caseOf('What does drawdown mean for any asset?', 'coaching', 'replied', { expectation: /fallen from its recent high/ }),
+    caseOf('What does drawdown mean for any asset?', 'coaching', 'replied', { expectation: /fallen from its highest point so far/ }),
     caseOf('What does funding mean for crypto perps?', 'coaching', 'replied', { expectation: /longs pay shorts/ }),
     caseOf('ETH spot 1570 pe liya, Binance quote 1650 ab kitna upar?', 'open_position', 'replied', { expectation: /\+5\.1%.*quantity, fill price aur fees/ }),
   ],

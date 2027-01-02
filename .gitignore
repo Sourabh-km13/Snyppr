@@ -5,7 +5,10 @@
 
 # Personal development notes
 /scratchpad/
-/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/anchor-copilot-expert/
 
 # Local frontend agent tooling
 /snyperfrontend/.agents/skills/
@@ -40,3 +43,4 @@ Thumbs.db
 
 design-workflow/
 scratchpad/
+docs/
