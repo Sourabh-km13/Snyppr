@@ -91,11 +91,15 @@ export function createContactRouter(config: {
       res.json(await listContactRequests(db, res.locals.auth.userId, Number(page)));
     };
     const create: AuthenticatedHandler = async (req, res) => {
-      const input = parseContactMessage(req.body);
+      const { userId, fullName, email } = res.locals.auth;
+      const body = req.body;
+      const input = parseContactMessage(body && typeof body === 'object' && !Array.isArray(body)
+        ? { ...body, name: fullName, email }
+        : body);
       if (input.source !== 'in-app' && input.source !== 'developer') {
         throw new AuthError(400, 'INVALID_INPUT', 'Select a valid source for this support request.');
       }
-      res.status(202).json(await send(input, { db, userId: res.locals.auth.userId }));
+      res.status(202).json(await send(input, { db, userId }));
     };
     router.get('/requests', authenticate, customer, list);
     router.post('/requests', csrf, authenticate, customer, json, create);

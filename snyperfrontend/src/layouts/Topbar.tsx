@@ -34,7 +34,7 @@ export function Topbar() {
   return (
     <header className="workspace-topbar">
       <div className="workspace-topbar-inner mx-auto max-w-[1920px]">
-        <Link to={admin ? '/admin' : '/dashboard'} aria-label="Snyprr home" className="workspace-brand">
+        <Link to="/" aria-label="Snyprr home" className="workspace-brand">
           <Logo className="workspace-brand-mark" />
         </Link>
         <nav aria-label="Workspace" className="workspace-topbar-nav">
@@ -78,7 +78,9 @@ export function Topbar() {
               <DropdownMenuItem asChild><NavLink to="/profile" end><Settings size={17} strokeWidth={1.7} aria-hidden="true" />Settings</NavLink></DropdownMenuItem>
               {!admin && <>
                 <DropdownMenuItem asChild><NavLink to="/contact" end><LifeBuoy size={17} strokeWidth={1.7} aria-hidden="true" />Support</NavLink></DropdownMenuItem>
-                <DropdownMenuItem asChild><Link to="/#pricing"><ArrowUpRight size={17} strokeWidth={1.7} aria-hidden="true" />Upgrade your plan</Link></DropdownMenuItem>
+                {user?.subscriptionTier !== 'PREMIUM' && (
+                  <DropdownMenuItem asChild><Link to="/#pricing"><ArrowUpRight size={17} strokeWidth={1.7} aria-hidden="true" />Upgrade your plan</Link></DropdownMenuItem>
+                )}
               </>}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => { void logout().then(() => navigate('/login')); }}><LogOut size={17} strokeWidth={1.7} aria-hidden="true" />Sign out</DropdownMenuItem>

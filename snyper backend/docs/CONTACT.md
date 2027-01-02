@@ -1,14 +1,15 @@
 ﻿# Contact email
 
 The public contact page and assistant escalation use `POST /api/v1/contact`.
-Signed-in Support uses `POST /api/v1/contact/requests`. Both accept JSON with `name`, `email`, `category`,
-`subject`, `message`, and `source`. Source is a form label and carries no account
+Signed-in Support uses `POST /api/v1/contact/requests`. Both accept JSON with `category`, `subject`, `message`,
+and `source`. Public contact also requires `name` and `email`. Signed-in Support takes the name and email
+from the authenticated account and ignores any identity fields supplied by the client. Source is a form label and carries no account
 identity or privileges. The route uses the same allowed origins and
 `X-Snyper-Request: 1` header as the sign-in API.
 
 Set `CONTACT_EMAIL_TO` to the support inbox on the backend. Delivery uses the
 existing `RESEND_API_KEY` and verified `AUTH_EMAIL_FROM` sender. The visitor's
-validated email address becomes Reply-To. The message is delivered as plain text.
+validated email address or the signed-in account email becomes Reply-To. The message is delivered as plain text.
 The recipient is set exclusively by backend configuration.
 
 On provider acceptance, the API returns `202` with `{ "id": "<uuid>" }`. This

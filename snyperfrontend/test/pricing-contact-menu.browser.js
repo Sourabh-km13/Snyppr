@@ -9,7 +9,9 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/contact/requests') && signedIn) {
       if (route.request().method() === 'POST') {
-        const { subject, message, category } = route.request().postDataJSON();
+        const payload = route.request().postDataJSON();
+        check(!('name' in payload) && !('email' in payload), 'Signed-in Support leaves identity to the server');
+        const { subject, message, category } = payload;
         const now = new Date().toISOString();
         supportRequests.unshift({ id: 'support-request-id', subject, message, category, createdAt: now, sentAt: now });
         return route.fulfill({ status: 202, json: { id: 'support-request-id' } });
@@ -71,8 +73,9 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
           await page.keyboard.press('Escape');
           await page.waitForFunction(() => document.activeElement?.classList.contains('landing-chat__launcher'));
 
-          await page.getByRole('link', { name: 'Ask about Edge' }).press('Enter');
+          await page.getByRole('link', { name: 'Buy Now for Edge' }).press('Enter');
           await page.waitForURL(origin + '/contact-us?plan=edge');
+          await page.getByRole('heading', { name: 'Contact us', level: 1 }).waitFor();
           await checkWidth(page.locator('main form'));
           await page.getByRole('button', { name: 'Topic, Plans and subscriptions', exact: true }).waitFor();
           check(await page.getByLabel('Subject').inputValue() === 'Question about Edge', 'Selected plan is prefilled');
@@ -94,6 +97,19 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
               const heading = document.querySelector('#help h2')?.getBoundingClientRect();
               return heading && heading.top >= 0 && heading.bottom <= innerHeight;
             });
+            await page.locator('#help').getByRole('link', { name: 'Contact us' }).press('Enter');
+            await page.waitForURL(origin + '/#contact');
+            const inlineForm = page.locator('#contact form');
+            await checkWidth(inlineForm);
+            await inlineForm.getByLabel('Name', { exact: true }).fill('Preview Tester');
+            await inlineForm.getByLabel('Email', { exact: true }).fill('preview@example.test');
+            await inlineForm.getByLabel('Contact Number').fill('9876543210');
+            await inlineForm.getByLabel('Subject').fill('Landing page inquiry');
+            await inlineForm.getByLabel('Question', { exact: true }).fill('I have a question for the support team.');
+            const sending = page.waitForRequest(origin + '/api/v1/contact');
+            await inlineForm.getByRole('button', { name: 'Send Question' }).press('Enter');
+            check((await sending).postDataJSON().message.endsWith('Contact number: 9876543210'), 'The number is included in the support message');
+            await page.locator('#contact').getByRole('status').filter({ hasText: 'Message sent!' }).waitFor();
           }
 
           signedIn = true;
@@ -133,9 +149,8 @@ async (page, { origin = 'http://127.0.0.1:5173' } = {}) => {
           await checkWidth(composer);
           const expectedPanel = theme === 'dark' ? 'rgb(10, 10, 10)' : 'rgb(255, 255, 255)';
           check(await composer.evaluate(element => getComputedStyle(element).backgroundColor) === expectedPanel, 'The composer uses the matching panel color');
-          check(!await composer.getByLabel('Email address').isVisible(), 'Account fields start collapsed');
-          await composer.getByText('Contact details', { exact: false }).click();
-          check(await composer.getByLabel('Email address').inputValue() === email, 'Signed-in composer prefills the account email');
+          check(await composer.getByLabel('Email address').count() === 0, 'The composer does not render an email input');
+          check(await composer.getByLabel('Full name').count() === 0, 'The composer does not render a name input');
           check(await page.getByText(/@tradebeast\.io/).count() === 0, 'Legacy emails are absent');
           const topic = composer.getByRole('button', { name: 'Topic, General inquiry', exact: true });
           const topicMenu = page.getByRole('menu', { name: 'Topic options' });

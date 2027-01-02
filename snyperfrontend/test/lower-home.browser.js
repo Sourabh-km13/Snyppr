@@ -22,8 +22,8 @@ async (page, { root = 'http://127.0.0.1:5173' } = {}) => {
   await trial.press('Enter');
   await page.getByText(/one free seven-day Explorer trial with 20 credits/).waitFor();
   check(await page.getByText('Is the platform live?', { exact: true }).count() === 0, 'Platform status question removed');
-  check(await page.locator('#help form').count() === 0, 'Contact does not duplicate the FAQ');
-  check(await page.locator('#help').getByRole('link', { name: 'Contact us' }).getAttribute('href') === '/contact-us', 'FAQ links to contact');
+  check(await page.locator('#contact form').count() === 1, 'The homepage has a contact form');
+  check(await page.locator('#help').getByRole('link', { name: 'Contact us' }).getAttribute('href') === '/#contact', 'FAQ links to the inline contact form');
   check(await page.getByRole('heading', { name: 'Ready to study smarter?' }).count() === 0, 'Duplicate pricing CTA removed');
 
   const testimonials = page.locator('#testimonials');
@@ -165,7 +165,7 @@ async (page, { root = 'http://127.0.0.1:5173' } = {}) => {
       }
     }
   }
-  for (const [label, path] of [['Start free trial', '/signup'], ['Ask about Edge', '/contact-us?plan=edge'], ['Ask about Elite', '/contact-us?plan=elite']]) {
+  for (const [label, path] of [['Start free trial', '/signup'], ['Buy Now for Edge', '/contact-us?plan=edge'], ['Buy Now for Elite', '/contact-us?plan=elite']]) {
     await page.locator('#pricing').getByRole('link', { name: label }).click();
     await page.waitForURL(root + path);
     await page.goBack();

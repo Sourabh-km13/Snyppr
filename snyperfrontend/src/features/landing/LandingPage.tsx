@@ -6,6 +6,7 @@ import { ThemeToggle } from '../../components/ui/ThemeToggle';
 import { TestimonialsSection } from './TestimonialsSection';
 import './lower-home.css';
 import { explorerTrial, plans } from '../account/plans';
+import { LandingContactForm } from './LandingContactForm';
 
 // The chat engine and its classifier load as a separate chunk alongside, not inside, the landing bundle.
 const LandingChatbot = lazy(() => import('../../components/chatbot/LandingChatbot').then(module => ({ default: module.LandingChatbot })));
@@ -16,6 +17,19 @@ import { useAuthStore } from '../../state/useAuthStore';
 import { useUIStore } from '../../state/useUIStore';
 import { Logo } from '../../components/ui/Logo';
 import SEO from '../../components/seo/SEO';
+
+function GuestActions() {
+  return (
+    <>
+      <Button asChild variant="outline" className="min-h-11 rounded-xl border-[var(--border-strong)] bg-transparent px-4 text-sm text-[var(--text-primary)] shadow-[0_0_14px_var(--brand-glow)] hover:bg-[var(--brand-glow)] md:rounded-full">
+        <Link to="/login">Sign In</Link>
+      </Button>
+      <Button asChild className="min-h-11 gap-1.5 rounded-xl bg-linear-to-br from-[var(--brand-primary)] to-[var(--brand-vivid)] px-4 text-sm text-white shadow-[0_4px_18px_-4px_var(--brand-primary)] md:rounded-full">
+        <Link to="/signup">Sign Up <ArrowRight aria-hidden="true" className="hidden size-3.5 md:block" /></Link>
+      </Button>
+    </>
+  );
+}
 
 function FAQRow({ question, answer }: { question: string; answer: string }) {
   const [open, setOpen] = useState(false);
@@ -54,7 +68,7 @@ function PricingSection() {
               ? { to: '/profile', label: 'View current plan' }
               : trial
                 ? { to: '/signup', label: 'Start free trial' }
-                : { to: contactPath + '?plan=' + plan.name.toLowerCase(), label: 'Ask about ' + plan.name };
+                : { to: contactPath + '?plan=' + plan.name.toLowerCase(), label: 'Buy Now' };
           return (
             <article className="comparison-plan" data-featured={code === 'STANDARD'} key={code}>
               <header>
@@ -64,7 +78,7 @@ function PricingSection() {
               <p className="plan-rate"><strong className="plan-price">{plan.price}</strong> <span>{plan.period}</span></p>
               <div className="plan-action">
                 <Button asChild variant={code === 'STANDARD' ? 'default' : 'outline'} className="plan-button w-full">
-                  <Link to={action.to}>
+                  <Link to={action.to} aria-label={action.label === 'Buy Now' ? `Buy Now for ${plan.name}` : undefined}>
                     {action.label}<ArrowRight className="action-arrow" aria-hidden="true" />
                   </Link>
                 </Button>
@@ -77,7 +91,7 @@ function PricingSection() {
           );
         })}
       </div>
-      <p className="pricing-note">Prices are in Indian rupees. Online checkout is currently unavailable.</p>
+      <p className="pricing-note">Prices are in Indian rupees. Buy Now opens a purchase inquiry with support. Online checkout is currently unavailable.</p>
     </section>
   );
 }
@@ -98,7 +112,7 @@ function LandingContent() {
   const showGuestActions = !signedIn;
 
   useEffect(() => {
-    if (hash === '#help' || hash === '#pricing') {
+    if (hash === '#help' || hash === '#pricing' || hash === '#contact') {
       document.getElementById(hash.slice(1))?.scrollIntoView();
     }
   }, [hash]);
@@ -161,18 +175,7 @@ function LandingContent() {
               )}
               {showGuestActions && (
                 <div className="hidden md:flex items-center gap-2">
-                  <Link to="/login" className="px-4 py-2 rounded-full text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/10 transition-all duration-200">
-                    Sign In
-                  </Link>
-                  <Link to="/signup"
-                    className="px-4 py-2 rounded-full text-sm font-semibold text-white flex items-center gap-1.5 transition-all duration-200 hover:opacity-90"
-                    style={{
-                      background: 'linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-vivid) 100%)',
-                      boxShadow: '0 4px 18px -4px var(--brand-primary)',
-                    }}
-                  >
-                    Sign Up <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
+                  <GuestActions />
                 </div>
               )}
 
@@ -215,12 +218,7 @@ function LandingContent() {
                 ))}
                 {showGuestActions && (
                   <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-col gap-2">
-                    <Link to="/login" className="block rounded-xl px-3 py-2 text-center text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                      Sign In
-                    </Link>
-                    <Link to="/signup" className="block rounded-xl bg-[var(--brand-primary)] px-3 py-2 text-center text-sm font-medium text-white">
-                      Sign Up
-                    </Link>
+                    <GuestActions />
                   </div>
                 )}
               </div>
@@ -276,10 +274,14 @@ function LandingContent() {
               { q: 'Is there a free trial?', a: explorerTrial },
             ].map(faq => <FAQRow key={faq.q} question={faq.q} answer={faq.a} />)}
           </div>
-          <Link to="/contact-us" className="home-link mt-5">Contact us <ArrowRight size={16} aria-hidden="true" /></Link>
+          <Link to="/#contact" className="home-link mt-5">Contact us <ArrowRight size={16} aria-hidden="true" /></Link>
         </section>
         <TestimonialsSection />
         <PricingSection />
+        <section id="contact" className="home-section" aria-labelledby="contact-title">
+          <header className="section-heading"><h2 id="contact-title">Contact us</h2></header>
+          <LandingContactForm />
+        </section>
       </div>
 
       {/* ── Footer ── */}

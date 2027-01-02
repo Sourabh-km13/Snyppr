@@ -158,24 +158,6 @@
 }
 .support-dialog-fields :is(input, textarea)::placeholder { color: var(--desk-muted); }
 .support-dialog-fields textarea { resize: vertical; min-height: 6.25rem; }
-.support-dialog-contact { border-block: 1px solid var(--desk-border); }
-.support-dialog-contact summary {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  min-height: 44px;
-  gap: .65rem;
-  padding-block: .5rem;
-  cursor: pointer;
-  list-style: none;
-  font-size: .875rem;
-}
-.support-dialog-contact summary::-webkit-details-marker { display: none; }
-.support-dialog-contact summary > span { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .5rem; }
-.support-dialog-contact summary small { color: var(--desk-muted); overflow-wrap: anywhere; font-size: .8125rem; }
-.support-dialog-contact summary > svg { flex: none; color: var(--desk-muted); }
-.support-dialog-contact[open] summary > svg { transform: rotate(180deg); }
-.support-dialog-identity { display: grid; gap: .75rem; padding-bottom: .75rem; }
 .support-dialog-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
 .support-dialog-actions button { min-height: 44px; padding-inline: .9rem; border-radius: .625rem; }
 
@@ -196,7 +178,4 @@
   .support-request-icon { width: 1.75rem; height: 1.75rem; }
   .support-request-icon svg { width: .875rem; }
   .support-request-details { padding-inline-start: .75rem; }
-}
-@media (min-width: 520px) {
-  .support-dialog-identity { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }

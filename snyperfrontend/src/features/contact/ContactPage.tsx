@@ -4,7 +4,7 @@ import { ArrowUpRight, ChevronDown, CircleHelp, CreditCard, History, MessageSqua
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/workspace-ui/button';
 import { notify } from '../../components/feedback/notify';
-import { getSupportRequests, submitSupportRequest, type ContactPayload, type ContactReceipt } from './contact-api';
+import { getSupportRequests, submitSupportRequest, type ContactReceipt, type SupportPayload } from './contact-api';
 import { useAuthStore } from '../../state/useAuthStore';
 import { getPlanInquirySubject } from '../account/plans';
 import { ContactForm, contactTopics } from './ContactForm';
@@ -60,7 +60,7 @@ export default function ContactPage() {
   });
   const history = data?.items ?? [];
 
-  async function sendRequest(payload: ContactPayload) {
+  async function sendRequest(payload: SupportPayload) {
     try {
       return await submitSupportRequest(payload);
     } finally {
@@ -70,7 +70,7 @@ export default function ContactPage() {
   }
 
   function requestSent() {
-    notify.success({ title: 'Request sent', description: 'Support can reply to the email address you provided.' });
+    notify.success({ title: 'Request sent', description: 'Support replies to your account email.' });
   }
 
   return (
@@ -141,12 +141,9 @@ export default function ContactPage() {
       <ContactForm
         key={JSON.stringify([currentUser?.id, subject])}
         source={isDevDept ? 'developer' : 'in-app'}
-        name={currentUser?.name}
-        email={currentUser?.email}
         subject={subject}
         category={isDevDept ? 'TECHNICAL' : planSubject ? 'SUBSCRIPTION' : 'GENERAL'}
-        dialog={{ open: composerOpen, onOpenChange: setComposerOpen, returnFocus: createButton }}
-        sendMessage={sendRequest}
+        dialog={{ open: composerOpen, onOpenChange: setComposerOpen, returnFocus: createButton, sendMessage: sendRequest }}
         onSent={requestSent}
       />
     </div>

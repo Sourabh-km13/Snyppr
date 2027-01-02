@@ -38,7 +38,9 @@ export default function CopilotOnboardingPage({ standalone = false }: { standalo
   if (!standalone) return content;
   return <div className="trading-workspace copilot-standalone">
     <a href="#mentor-content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-3">Skip to content</a>
-    <header className="copilot-standalone-head"><Logo className="h-8 w-auto" /></header>
+    <header className="copilot-standalone-head">
+      <Link to="/" aria-label="Snyprr home"><Logo className="h-8 w-auto" /></Link>
+    </header>
     <main id="mentor-content" tabIndex={-1}>{content}</main>
   </div>;
 }

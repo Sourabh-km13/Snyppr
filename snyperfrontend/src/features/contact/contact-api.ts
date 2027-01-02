@@ -23,7 +23,9 @@ export function submitContactMessage(payload: ContactPayload) {
   return post<{ id: string }>('/contact', payload);
 }
 
-export function submitSupportRequest(payload: ContactPayload) {
+export type SupportPayload = Omit<ContactPayload, 'name' | 'email'>;
+
+export function submitSupportRequest(payload: SupportPayload) {
   return authenticatedRequest<{ id: string }>('/contact/requests', {
     method: 'POST', body: JSON.stringify(payload),
   });

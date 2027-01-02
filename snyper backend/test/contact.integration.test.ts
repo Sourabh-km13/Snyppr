@@ -31,10 +31,11 @@ test('sign-in support requests persist across API restarts and belong to their s
 
   let failDelivery = false;
   let deliveries = 0;
+  let delivered: { replyTo?: string; text: string } | undefined;
   async function startApi() {
     const router = createContactRouter({
       allowedOrigins: [origin], from: 'sender@example.test', to: 'support@example.test',
-      transport: { async send() { deliveries++; if (failDelivery) throw new Error('Provider failure'); } },
+      transport: { async send(message) { deliveries++; if (failDelivery) throw new Error('Provider failure'); delivered = message; } },
       history: { db, sessions, onStatusUpdateFailure: () => assert.fail('Could not update status') },
       onDeliveryFailure: () => {},
     });
@@ -67,10 +68,13 @@ test('sign-in support requests persist across API restarts and belong to their s
   assert.equal((await request('/requests', owner, { ...input, userId: 'untrusted' })).status, 400);
   assert.equal(deliveries, 0);
   assert.equal((await request('', undefined, { ...input, source: 'public' })).status, 202);
+  assert.equal(delivered?.replyTo, input.email);
   assert.deepEqual(await (await request('/requests', owner)).json(), { items: [], hasMore: false });
 
   const sent = await request('/requests', owner, input);
   assert.equal(sent.status, 202);
+  assert.equal(delivered?.replyTo, 'support-owner@example.test');
+  assert.match(delivered?.text ?? '', /^Name: support-owner\nEmail: support-owner@example\.test\n/);
   const { id } = await sent.json() as { id: string };
   base = await startApi();
   const history = await (await request('/requests', owner)).json();
@@ -82,7 +86,9 @@ test('sign-in support requests persist across API restarts and belong to their s
   assert.deepEqual(await (await request('/requests', other)).json(), { items: [], hasMore: false });
 
   failDelivery = true;
-  assert.equal((await request('/requests', owner, { ...input, subject: 'Unconfirmed send' })).status, 502);
+  assert.equal((await request('/requests', owner, {
+    category: input.category, subject: 'Unconfirmed send', message: input.message, source: input.source,
+  })).status, 502);
   const afterFailure = await (await request('/requests', owner)).json();
   assert.equal(afterFailure.items.length, 2);
   assert.equal(afterFailure.items[0].sentAt, null);

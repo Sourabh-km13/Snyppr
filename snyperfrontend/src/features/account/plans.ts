@@ -14,7 +14,7 @@ export const plans = {
     price: '₹999',
     period: '/ month',
     credits: '500 monthly credits',
-    features: ['160+ market analyses for entries, targets and stop-loss levels', 'AI Copilot', 'Global market news and calendar'],
+    features: ['160+ market analyses for entries, targets and stop-loss levels', 'AI Copilot', 'Global market news and calendar', 'Sign in on two devices at once'],
   },
   PREMIUM: {
     name: 'Elite',
@@ -22,7 +22,7 @@ export const plans = {
     price: '₹1,499',
     period: '/ month',
     credits: '1,500 monthly credits',
-    features: ['500+ market analyses for entries, targets and stop-loss levels', 'AI Copilot', 'Global market news and calendar', 'Telegram alerts for expert setups', 'One-on-one consultations'],
+    features: ['500+ market analyses for entries, targets and stop-loss levels', 'AI Copilot', 'Global market news and calendar', 'Telegram alerts for expert setups', 'One-on-one consultations', 'Sign in on two devices at once'],
   },
 } as const;
 
