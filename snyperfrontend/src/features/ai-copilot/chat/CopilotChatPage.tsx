@@ -20,6 +20,7 @@ import { CopilotMessageArchive, historyCursorParam } from './CopilotMessageArchi
 import { CopilotCalculators } from './CopilotUtilities';
 import { useCopilotReplyCue, useCopilotReplyPlayback } from './useCopilotReplyPlayback';
 import { marketDisplayCopy } from './copilot-display';
+import { resolveCopilotViewport } from './copilot-viewport';
 import './copilot-chat.css';
 
 const prompts = ['Help me stick to my stop', 'Analyze BTC on the 4h chart', 'Help me size a trade'];
@@ -94,6 +95,7 @@ export function CopilotChatPage({ queryKey, answers, focusHeading }: { queryKey:
   const [rowAction, setRowAction] = useState<{ id: string; title: string; action: 'rename' | 'delete' }>();
   const [rowBusy, setRowBusy] = useState(false);
   const [rowError, setRowError] = useState('');
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focusHeading) layout.current?.querySelector('h1')?.focus({ preventScroll: true });
@@ -115,18 +117,100 @@ export function CopilotChatPage({ queryKey, answers, focusHeading }: { queryKey:
     const viewport = window.visualViewport;
     const shell = layout.current?.closest<HTMLElement>('.copilot-shell');
     if (!viewport || !shell) return;
-    function update() {
-      const editing = document.activeElement?.matches('.copilot-composer textarea');
-      if (editing && viewport!.scale === 1 && viewport!.height < window.innerHeight) {
-        shell!.style.setProperty('--copilot-viewport-height', Math.floor(viewport!.height) + 'px');
-      } else {
-        shell!.style.removeProperty('--copilot-viewport-height');
-      }
+    const compactQuery = window.matchMedia('(max-width: 1199px), (pointer: coarse)');
+    let baselineHeight = Math.max(Math.floor(viewport.height), Math.floor(window.innerHeight));
+    let lastWidth = Math.floor(window.innerWidth);
+    let raf = 0;
+    let blurTimer = 0;
+    const settleTimers: number[] = [];
+
+    function clearSettleTimers() {
+      while (settleTimers.length) window.clearTimeout(settleTimers.pop());
     }
-    viewport.addEventListener('resize', update);
+
+    function apply() {
+      raf = 0;
+      const width = Math.floor(window.innerWidth);
+      if (Math.abs(width - lastWidth) > 2) {
+        lastWidth = width;
+        baselineHeight = Math.max(Math.floor(viewport!.height), Math.floor(window.innerHeight));
+      }
+      const isEditing = Boolean(document.activeElement?.closest('.copilot-composer'));
+      const state = resolveCopilotViewport({
+        visualHeight: viewport!.height,
+        offsetTop: viewport!.offsetTop,
+        innerHeight: window.innerHeight,
+        scale: viewport!.scale,
+        isEditing,
+        baselineHeight,
+        compactViewport: compactQuery.matches,
+      });
+      baselineHeight = state.nextBaselineHeight;
+      if (state.keyboardOpen && state.heightPx !== null) {
+        shell!.dataset.keyboardOpen = 'true';
+        shell!.style.setProperty('--copilot-viewport-height', state.heightPx + 'px');
+        shell!.style.setProperty('--copilot-viewport-top', state.topPx + 'px');
+        if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: 'instant' });
+      } else {
+        delete shell!.dataset.keyboardOpen;
+        shell!.style.removeProperty('--copilot-viewport-height');
+        shell!.style.removeProperty('--copilot-viewport-top');
+      }
+      setKeyboardOpen(current => current === state.keyboardOpen ? current : state.keyboardOpen);
+    }
+
+    function schedule() {
+      if (raf) return;
+      raf = window.requestAnimationFrame(apply);
+    }
+
+    function onFocusIn(event: FocusEvent) {
+      if (!(event.target instanceof Element) || !event.target.closest('.copilot-composer')) return;
+      window.clearTimeout(blurTimer);
+      clearSettleTimers();
+      schedule();
+      settleTimers.push(window.setTimeout(apply, 150), window.setTimeout(apply, 350));
+    }
+
+    function onFocusOut(event: FocusEvent) {
+      if (!(event.target instanceof Element) || !event.target.closest('.copilot-composer')) return;
+      window.clearTimeout(blurTimer);
+      // Delay briefly so tapping Send or moving focus inside the composer keeps the layout steady.
+      blurTimer = window.setTimeout(() => {
+        if (!document.activeElement?.closest('.copilot-composer')) apply();
+      }, 150);
+    }
+
+    function onOrientationChange() {
+      baselineHeight = Math.max(Math.floor(viewport!.height), Math.floor(window.innerHeight));
+      lastWidth = Math.floor(window.innerWidth);
+      clearSettleTimers();
+      settleTimers.push(window.setTimeout(apply, 100), window.setTimeout(apply, 300));
+      schedule();
+    }
+
+    apply();
+    viewport.addEventListener('resize', schedule);
+    viewport.addEventListener('scroll', schedule);
+    window.addEventListener('resize', schedule);
+    window.addEventListener('orientationchange', onOrientationChange);
+    compactQuery.addEventListener('change', schedule);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
     return () => {
-      viewport.removeEventListener('resize', update);
+      if (raf) window.cancelAnimationFrame(raf);
+      window.clearTimeout(blurTimer);
+      clearSettleTimers();
+      viewport.removeEventListener('resize', schedule);
+      viewport.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('orientationchange', onOrientationChange);
+      compactQuery.removeEventListener('change', schedule);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      delete shell.dataset.keyboardOpen;
       shell.style.removeProperty('--copilot-viewport-height');
+      shell.style.removeProperty('--copilot-viewport-top');
     };
   }, []);
 
@@ -172,6 +256,7 @@ export function CopilotChatPage({ queryKey, answers, focusHeading }: { queryKey:
     <link rel="preload" as="font" type="font/woff2" href="/fonts/copilot/newsreader-latin-normal.woff2" crossOrigin="anonymous" />
     {railOpen && <aside className="copilot-history" aria-label="Conversation history">{history()}</aside>}
     <Conversation key={identity.current.key} chatId={chatId} queryKey={queryKey} newChat={newChat} panelControls={panelControls} welcome={mentorWelcome(answers)}
+      keyboardOpen={keyboardOpen}
       creditRemaining={wallet.data?.available} openWallet={() => { setUtility('wallet'); void wallet.refetch(); }} onStarted={id => {
       if (!mounted.current || identity.current.key !== pageKey) return;
       startingChat.current = id;
@@ -219,11 +304,11 @@ const emptyConversation: Awaited<ReturnType<typeof getCopilotChat>> = {
   id: '', title: 'New chat', turns: 0, tokens: 0, nearLimit: false, locked: false, activeTurnId: null, messages: [],
 };
 
-function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onDeleted, creditRemaining, openWallet, welcome }: {
+function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onDeleted, creditRemaining, openWallet, welcome, keyboardOpen }: {
   chatId: string | null; queryKey: string[]; newChat: () => Promise<void>;
   panelControls: ReactNode; onStarted: (id: string) => void; onDeleted: () => void;
   creditRemaining?: number; openWallet: () => void;
-  welcome?: ReturnType<typeof mentorWelcome>;
+  welcome?: ReturnType<typeof mentorWelcome>; keyboardOpen: boolean;
 }) {
   const client = useQueryClient();
   const detailKey = [...queryKey, 'chat', chatId];
@@ -520,7 +605,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
           </li>;
         })}</ol>}
         <div className="copilot-anchor-reply" data-empty={empty} data-has-reply={Boolean(currentReply)}>
-          <motion.div className="copilot-orb-position" layout={!reducedMotion && !replyCue.settling} transition={{ layout: { duration: .35, ease: [.23, 1, .32, 1] } }}>
+          <motion.div className="copilot-orb-position" layout={!reducedMotion && !replyCue.settling && !keyboardOpen} transition={{ layout: { duration: .35, ease: [.23, 1, .32, 1] } }}>
             <CopilotAvatar phase={orbPhase} size={empty ? 112 : 40} focused={empty && focused} streamingRate={replyCue.settling ? replyCue.rate : 0} />
           </motion.div>
           {empty ? <><h2>{welcome ? 'Let’s work on your trading' : 'What’s on your mind about your trading?'}</h2>
@@ -559,7 +644,7 @@ function Conversation({ chatId, queryKey, newChat, panelControls, onStarted, onD
     {!activeTurn && (latest?.state === 'failed' || latest?.state === 'stopped') && !chat.locked && <div className="copilot-reply-status">
       <Button variant="outline" loading={sending} onClick={() => void send(undefined, latest.id)}>Retry reply</Button>
     </div>}
-    {!chat.locked && <motion.form layout={!reducedMotion && !replyCue.settling} transition={{ layout: { duration: .35, ease: [.23, 1, .32, 1] } }} className="copilot-composer" onSubmit={send} noValidate>
+    {!chat.locked && <motion.form layout={!reducedMotion && !replyCue.settling && !keyboardOpen} transition={{ layout: { duration: .35, ease: [.23, 1, .32, 1] } }} className="copilot-composer" onSubmit={send} noValidate>
       <textarea aria-label="Message Anchor" name="message" autoComplete="off" ref={composer} value={draft} maxLength={2000} rows={1}
         placeholder="Message Anchor" onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing && (!event.shiftKey || event.ctrlKey || event.metaKey)) {
